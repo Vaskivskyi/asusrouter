@@ -58,25 +58,34 @@ def update_pyproject(
 def sync_uv_lock() -> None:
     """Sync uv.lock file after version bump."""
 
+    uv_path = shutil.which("uv")
+    if uv_path is None:
+        print("Error: uv executable not found in PATH.")
+        sys.exit(1)
     try:
-        uv_path = shutil.which("uv")
-        if uv_path is None:
-            print("Warning: uv executable not found in PATH.")
-            return
-        subprocess.run([uv_path, "sync"], check=True)
-        print("uv.lock synced successfully.")
-    except Exception as e:
+        subprocess.run([uv_path, "lock"], check=True)
+    except subprocess.CalledProcessError as e:
         print(f"Failed to sync uv.lock: {e}")
+        sys.exit(1)
+    print("uv.lock synced successfully.")
 
 
 def main() -> None:
     """Bump version."""
 
-    if len(sys.argv) != 4:
-        print("Usage: python scripts/bump_version.py <MAJOR> <MINOR> <PATCH>")
+    # PATCH keeps any PEP 440 suffix: 2.0.0b0 -> 2, 0, "0b0"
+    args = sys.argv[1:]
+    match = (
+        re.fullmatch(r"(\d+)\.(\d+)\.(\d+\S*)", args[0])
+        if len(args) == 1
+        else None
+    )
+    if match is None:
+        print("Usage: python scripts/bump_version.py <VERSION>")
+        print("Example: python scripts/bump_version.py 2.0.0b0")
         sys.exit(1)
 
-    major, minor, patch = sys.argv[1:4]
+    major, minor, patch = match.groups()
 
     root = Path(__file__).parent.parent
     const_py = root / "asusrouter" / "const.py"
