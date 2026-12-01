@@ -19,25 +19,6 @@ from asusrouter.tools.types import ARCallbackType
 class ARClientsSource(ARDataSource):
     """Clients data source for the connected router."""
 
-    def __init__(self) -> None:
-        """Initialize the clients source."""
-
-        super().__init__()
-
-        self._prev: dict[MacAddress, ARClient] = {}
-
-    def merge_history(
-        self, current: dict[MacAddress, ARClient]
-    ) -> dict[MacAddress, ARClient]:
-        """Keep previously seen clients that vanished, marked offline."""
-
-        result = dict(current)
-        for mac, client in self._prev.items():
-            if mac not in result:
-                result[mac] = replace(client, online=False, connection=None)
-        self._prev = result
-        return result
-
 
 # Universal instance - preferred
 ARClientsSourceUniversal: ARClientsSource = ARClientsSource()
@@ -46,17 +27,37 @@ ARClientsSourceUniversal: ARClientsSource = ARClientsSource()
 async def fetch_state(
     callback: ARCallbackType,
     source: ARClientsSource,
-    *,
-    identity: ARDeviceIdentity | None = None,
     **kwargs: Any,
-) -> dict[MacAddress, ARClient]:
-    """Fetch and build the client list, retaining vanished clients."""
+) -> Any:
+    """Fetch the raw client list hooks."""
 
-    raw = await callback(
+    return await callback(
         endpoint=AREndpoint.FETCH_DATA,
         request=hook_request(ARHook.CLIENTLIST, ARHook.CLIENTLIST_DATABASE),
     )
-    return source.merge_history(build_clients(raw, identity))
 
 
-ARCallReg.register_source(ARClientsSource, fetch_state=fetch_state)
+def translate_state(
+    data: Any,
+    *,
+    identity: ARDeviceIdentity | None = None,
+    previous: Any = None,
+    **kwargs: Any,
+) -> dict[MacAddress, ARClient]:
+    """Build the client list, keeping vanished clients as offline.
+
+    The history is the device's previous result, so every device keeps
+    its own even though the source instance is shared.
+    """
+
+    result = build_clients(data, identity)
+    if isinstance(previous, dict):
+        for mac, client in previous.items():
+            if mac not in result:
+                result[mac] = replace(client, online=False, connection=None)
+    return result
+
+
+ARCallReg.register_source(
+    ARClientsSource, fetch_state=fetch_state, translate_state=translate_state
+)

@@ -5,13 +5,12 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from asusrouter.modules.clients.model import ARClient
+from asusrouter.modules.clients.model import ARClientsCount
 from asusrouter.modules.clients.translate import build_clients
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request
 from asusrouter.modules.source import ARDataSource
-from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.identifiers import MacAddress
@@ -24,9 +23,6 @@ _DIAG_POINT = 30
 _DIAG_REQUEST_TYPE = get_endpoint_request_type(
     AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT
 )
-
-# Don't count AI board (starts with prefix) when counting online clients
-_AIBOARD_NAME_PREFIX = "aiboard"
 
 
 class ARClientsCountSource(ARDataSource):
@@ -100,13 +96,6 @@ async def _fetch_modern_one(
     return last
 
 
-def _is_aiboard(client: ARClient) -> bool:
-    """Whether the client is the device's own AI board."""
-
-    name = client.name
-    return name is not None and name.lower().startswith(_AIBOARD_NAME_PREFIX)
-
-
 def _target_macs(
     source: ARClientsCountSource, identity: ARDeviceIdentity
 ) -> list[MacAddress]:
@@ -138,20 +127,17 @@ async def _fetch_legacy(
     identity: ARDeviceIdentity,
     macs: list[MacAddress],
 ) -> dict[MacAddress, int]:
-    """Count the online clients per node, excluding the AI board."""
+    """Count the online clients per node from the client list."""
 
     raw = await callback(
         endpoint=AREndpoint.FETCH_DATA,
         request=hook_request(ARHook.CLIENTLIST, ARHook.CLIENTLIST_DATABASE),
     )
     clients = build_clients(raw, identity)
-    skip_aiboard = bool(identity.support.get(ARSupportType.AI))
 
     per_node: dict[MacAddress, int] = {}
     for client in clients.values():
         if client.online is not True or client.connection is None:
-            continue
-        if skip_aiboard and _is_aiboard(client):
             continue
         node = client.connection.node
         if node is not None:
@@ -167,18 +153,18 @@ async def fetch_state(
     *,
     identity: ARDeviceIdentity,
     **kwargs: Any,
-) -> dict[MacAddress, int]:
+) -> ARClientsCount:
     """Fetch per-node connected clients counts, preferring diagnostics."""
 
     macs = _target_macs(source, identity)
     if not macs:
-        return {}
+        return ARClientsCount()
 
     modern = await _fetch_modern(callback, macs)
     if modern:
-        return modern
+        return ARClientsCount(nodes=modern)
 
-    return await _fetch_legacy(callback, identity, macs)
+    return ARClientsCount(nodes=await _fetch_legacy(callback, identity, macs))
 
 
 ARCallReg.register_source(ARClientsCountSource, fetch_state=fetch_state)

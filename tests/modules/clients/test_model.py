@@ -6,6 +6,8 @@ from asusrouter.modules.clients.model import (
     ARClient,
     ARClientConnection,
     ARClientLink,
+    ARClientsCount,
+    ARClientsSummary,
 )
 from asusrouter.modules.common.connection import ARConnectionType
 from asusrouter.modules.common.device import ARDeviceType
@@ -70,3 +72,31 @@ class TestARClient:
         assert client.device_type is ARDeviceType.UNKNOWN
         assert client.internet_mode is ARInternetMode.UNKNOWN
         assert client.connection is None
+
+
+class TestARClientsCount:
+    """Tests for ARClientsCount."""
+
+    def test_empty_has_no_total(self) -> None:
+        """Without any node there is no total."""
+
+        assert ARClientsCount().total is None
+
+    def test_total_sums_nodes(self) -> None:
+        """The total is the sum over the reported nodes."""
+
+        other = MacAddress.from_value("AA:BB:CC:DD:EE:01")
+
+        assert ARClientsCount(nodes={_MAC: 7, other: 3}).total == 10
+
+
+class TestARClientsSummary:
+    """Tests for ARClientsSummary."""
+
+    def test_defaults(self) -> None:
+        """A bare summary has no guests and no latest client."""
+
+        summary = ARClientsSummary()
+
+        assert summary.guest == 0
+        assert summary.latest is None

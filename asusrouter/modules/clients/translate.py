@@ -110,6 +110,12 @@ def _is_mesh_node(entry: dict[str, Any]) -> bool:
     return raw_to_bool(entry.get("amesh_isRe")) is True
 
 
+def _is_aiboard(entry: dict[str, Any]) -> bool:
+    """Whether the entry is the device's own AI board."""
+
+    return raw_to_bool(entry.get("isAiBoard")) is True
+
+
 def _name(*entries: dict[str, Any]) -> str | None:
     """Pick a display name: nickName, then name, across entries."""
 
@@ -282,14 +288,36 @@ def _entries(
     return result
 
 
+def _excluded(
+    live: dict[MacAddress, dict[str, Any]],
+    db: dict[MacAddress, dict[str, Any]],
+    identity: ARDeviceIdentity | None,
+) -> set[MacAddress]:
+    """Collect the MACs that are not clients: the router, nodes, AI board."""
+
+    excluded = {
+        mac
+        for section in (live, db)
+        for mac, entry in section.items()
+        if _is_mesh_node(entry) or _is_aiboard(entry)
+    }
+    if identity is not None:
+        if identity.mac is not None:
+            excluded.add(identity.mac)
+        # Nodes by topology too, so a node entry missing its flag is still
+        # not listed as a client
+        excluded.update(identity.aimesh.macs())
+    return excluded
+
+
 def build_clients(
     raw: Any, identity: ARDeviceIdentity | None
 ) -> dict[MacAddress, ARClient]:
     """Build all clients from the two hook payloads, merged.
 
     `get_clientlist` is the primary (live) source; the database adds
-    identity-only clients not present there. AiMesh nodes and the router
-    itself are excluded.
+    identity-only clients not present there. The router itself, AiMesh
+    nodes and the AI board are excluded, as in the device UI.
     """
 
     if not isinstance(raw, dict):
@@ -298,14 +326,13 @@ def build_clients(
     router = identity.mac if identity is not None else None
     live = _entries(raw, "get_clientlist")
     db = _entries(raw, "get_clientlist_from_json_database")
+    excluded = _excluded(live, db, identity)
 
     clients: dict[MacAddress, ARClient] = {}
     for mac, entry in live.items():
-        if _is_mesh_node(entry) or mac == router:
-            continue
-        clients[mac] = _build_client(mac, entry, db.get(mac, {}), router)
+        if mac not in excluded:
+            clients[mac] = _build_client(mac, entry, db.get(mac, {}), router)
     for mac, entry in db.items():
-        if mac in clients or _is_mesh_node(entry) or mac == router:
-            continue
-        clients[mac] = _build_client(mac, {}, entry, router)
+        if mac not in excluded and mac not in clients:
+            clients[mac] = _build_client(mac, {}, entry, router)
     return clients

@@ -10,6 +10,7 @@ import pytest
 
 from asusrouter.modules.aimesh import ARAiMeshNode, ARAiMeshTopology
 from asusrouter.modules.clients import (
+    ARClientsCount,
     ARClientsCountSource,
     ARClientsCountSourceUniversal,
 )
@@ -18,7 +19,6 @@ from asusrouter.modules.clients.count.source import fetch_state
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.source import ARDataSource
-from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.tools.identifiers import MacAddress
 
 _ROUTER = "AA:BB:CC:00:00:01"
@@ -28,13 +28,9 @@ _C2 = "AA:BB:CC:00:00:22"
 _AIBOARD = "AA:BB:CC:00:00:33"
 
 
-def _identity(
-    *, ai: bool = False, nodes: tuple[str, ...] = ()
-) -> ARDeviceIdentity:
+def _identity(*, nodes: tuple[str, ...] = ()) -> ARDeviceIdentity:
     identity = ARDeviceIdentity()
     identity._mac = MacAddress(_ROUTER)
-    if ai:
-        identity._support[ARSupportType.AI] = True
     if nodes:
         identity.update_aimesh(
             ARAiMeshTopology(
@@ -141,7 +137,7 @@ class TestModern:
             callback, ARClientsCountSource(_NODE), identity=_identity()
         )
 
-        assert result == {MacAddress(_NODE): 22}
+        assert result.nodes == {MacAddress(_NODE): 22}
         assert callback.await_args is not None
         kwargs = callback.await_args.kwargs
         assert kwargs["endpoint"] == (
@@ -158,7 +154,7 @@ class TestModern:
             callback, ARClientsCountSource(_NODE), identity=_identity()
         )
 
-        assert result == {MacAddress(_NODE): 20}
+        assert result.nodes == {MacAddress(_NODE): 20}
 
     async def test_two_trailing_zeros_are_zero(self) -> None:
         """Two zeros in a row are a real zero count."""
@@ -169,7 +165,7 @@ class TestModern:
             callback, ARClientsCountSource(_NODE), identity=_identity()
         )
 
-        assert result == {MacAddress(_NODE): 0}
+        assert result.nodes == {MacAddress(_NODE): 0}
 
     async def test_single_zero_point_is_zero(self) -> None:
         """A lone zero point has no previous point, so it stays zero."""
@@ -180,7 +176,7 @@ class TestModern:
             callback, ARClientsCountSource(_NODE), identity=_identity()
         )
 
-        assert result == {MacAddress(_NODE): 0}
+        assert result.nodes == {MacAddress(_NODE): 0}
 
     async def test_all_nodes_queried(self) -> None:
         """Every known node is queried and returned."""
@@ -193,7 +189,7 @@ class TestModern:
             identity=_identity(nodes=(_ROUTER, _NODE)),
         )
 
-        assert result == {MacAddress(_ROUTER): 7, MacAddress(_NODE): 7}
+        assert result.nodes == {MacAddress(_ROUTER): 7, MacAddress(_NODE): 7}
         assert callback.await_count == 2
 
     async def test_no_macs_returns_empty(self) -> None:
@@ -205,7 +201,7 @@ class TestModern:
             callback, ARClientsCountSource(), identity=ARDeviceIdentity()
         )
 
-        assert result == {}
+        assert result == ARClientsCount()
         callback.assert_not_awaited()
 
 
@@ -236,7 +232,7 @@ class TestLegacyFallback:
             identity=_identity(nodes=(_ROUTER, _NODE)),
         )
 
-        assert result == {MacAddress(_ROUTER): 1, MacAddress(_NODE): 1}
+        assert result.nodes == {MacAddress(_ROUTER): 1, MacAddress(_NODE): 1}
 
     async def test_requested_node_without_clients_is_zero(self) -> None:
         """A requested node with no online clients reports zero."""
@@ -257,10 +253,10 @@ class TestLegacyFallback:
             identity=_identity(nodes=(_ROUTER, _NODE)),
         )
 
-        assert result == {MacAddress(_ROUTER): 1, MacAddress(_NODE): 0}
+        assert result.nodes == {MacAddress(_ROUTER): 1, MacAddress(_NODE): 0}
 
     async def test_ai_board_excluded(self) -> None:
-        """On AI devices the AI board client is excluded from the count."""
+        """The AI board is not a client, so it is not counted."""
 
         async def _dispatch(**kwargs: Any) -> Any:
             if (
@@ -271,31 +267,7 @@ class TestLegacyFallback:
             return {
                 "get_clientlist": {
                     _C1: _online_wired(_C1),
-                    _AIBOARD: {**_online_wired(_AIBOARD), "name": "AiBoard-1"},
-                }
-            }
-
-        callback = AsyncMock(side_effect=_dispatch)
-
-        result = await fetch_state(
-            callback, ARClientsCountSource(), identity=_identity(ai=True)
-        )
-
-        assert result == {MacAddress(_ROUTER): 1}
-
-    async def test_ai_board_kept_without_ai_support(self) -> None:
-        """Without AI support the AI-board-named client is still counted."""
-
-        async def _dispatch(**kwargs: Any) -> Any:
-            if (
-                kwargs["endpoint"]
-                == AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT
-            ):
-                return {"count": []}
-            return {
-                "get_clientlist": {
-                    _C1: _online_wired(_C1),
-                    _AIBOARD: {**_online_wired(_AIBOARD), "name": "AiBoard-1"},
+                    _AIBOARD: {**_online_wired(_AIBOARD), "isAiBoard": "1"},
                 }
             }
 
@@ -305,7 +277,7 @@ class TestLegacyFallback:
             callback, ARClientsCountSource(), identity=_identity()
         )
 
-        assert result == {MacAddress(_ROUTER): 2}
+        assert result.nodes == {MacAddress(_ROUTER): 1}
 
     async def test_offline_and_nodeless_ignored(self) -> None:
         """Offline clients and clients without a node are not counted."""
@@ -329,7 +301,7 @@ class TestLegacyFallback:
             callback, ARClientsCountSource(), identity=_identity()
         )
 
-        assert result == {MacAddress(_ROUTER): 1}
+        assert result.nodes == {MacAddress(_ROUTER): 1}
 
 
 def test_registers_callable(monkeypatch: pytest.MonkeyPatch) -> None:
