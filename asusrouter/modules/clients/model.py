@@ -58,3 +58,26 @@ class ARClient:
     bound_node: MacAddress | None = None
     internet_mode: ARInternetMode = ARInternetMode.UNKNOWN
     connection: ARClientConnection | None = None
+
+
+@dataclass
+class ARClientsCount:
+    """Connected clients counts per node."""
+
+    nodes: dict[MacAddress, int] = field(default_factory=dict)
+
+    @property
+    def total(self) -> int | None:
+        """Clients of every reported node, or None when none reported."""
+
+        # Matches the device's own mesh total (an unfiltered request),
+        # so the total costs no request of its own
+        return sum(self.nodes.values()) if self.nodes else None
+
+
+@dataclass
+class ARClientsSummary:
+    """Summary of the client list."""
+
+    guest: int = 0
+    latest: ARClient | None = None

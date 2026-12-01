@@ -13,6 +13,7 @@ from asusrouter.modules.clients import (
     ARClientsSource,
     fetch_state,
     source as clients_source,
+    translate_state,
 )
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
@@ -21,6 +22,8 @@ from asusrouter.tools.identifiers import MacAddress
 
 _ROUTER = "AA:BB:CC:00:00:01"
 _C1 = "AA:BB:CC:00:00:11"
+_C2 = "AA:BB:CC:00:00:22"
+_RAW = {"get_clientlist": {_C1: {"mac": _C1, "isOnline": "1", "isWL": "0"}}}
 
 
 def _identity() -> ARDeviceIdentity:
@@ -49,55 +52,19 @@ class TestSource:
 
         assert repr(ARClientsSource()) == "<ARClientsSource>"
 
-    def test_merge_history_stashes(self) -> None:
-        """First merge returns and stores the current clients."""
 
-        source = ARClientsSource()
-        client = ARClient(mac=MacAddress(_C1), online=True)
-        current = {MacAddress(_C1): client}
-
-        result = source.merge_history(current)
-
-        assert result == current
-        assert source._prev == current
-
-    def test_merge_history_marks_vanished_offline(self) -> None:
-        """A previously seen client that vanished is kept, offline."""
-
-        source = ARClientsSource()
-        client = ARClient(
-            mac=MacAddress(_C1),
-            online=True,
-            connection=ARClientConnection(),
-        )
-        source.merge_history({MacAddress(_C1): client})
-
-        result = source.merge_history({})
-
-        kept = result[MacAddress(_C1)]
-        assert kept.online is False
-        assert kept.connection is None
-
-
-class TestGetState:
+class TestFetchState:
     """Tests for fetch_state."""
 
-    async def test_fetches_and_builds(self) -> None:
-        """The two hooks are fetched and the clients built."""
+    async def test_fetches_both_hooks(self) -> None:
+        """The two hooks are requested and the raw reply returned."""
 
-        callback = AsyncMock(
-            return_value={
-                "get_clientlist": {
-                    _C1: {"mac": _C1, "isOnline": "1", "isWL": "0"}
-                }
-            }
-        )
+        raw = {"get_clientlist": {}}
+        callback = AsyncMock(return_value=raw)
 
-        result = await fetch_state(
-            callback, ARClientsSource(), identity=_identity()
-        )
+        result = await fetch_state(callback, ARClientsSource())
 
-        assert MacAddress(_C1) in result
+        assert result is raw
         assert callback.await_args is not None
         kwargs = callback.await_args.kwargs
         assert kwargs["endpoint"] == AREndpoint.FETCH_DATA
@@ -105,20 +72,53 @@ class TestGetState:
             "hook=get_clientlist();get_clientlist_from_json_database()"
         )
 
-    async def test_without_identity(self) -> None:
+
+class TestTranslateState:
+    """Tests for translate_state."""
+
+    def test_builds_clients(self) -> None:
+        """The raw reply is built into clients."""
+
+        result = translate_state(_RAW, identity=_identity())
+
+        assert result[MacAddress(_C1)].online is True
+
+    def test_without_identity(self) -> None:
         """Builds even without an identity (no router to exclude)."""
 
-        callback = AsyncMock(
-            return_value={
-                "get_clientlist": {
-                    _C1: {"mac": _C1, "isOnline": "1", "isWL": "0"}
-                }
-            }
-        )
+        assert MacAddress(_C1) in translate_state(_RAW)
 
-        result = await fetch_state(callback, ARClientsSource())
+    def test_vanished_client_kept_offline(self) -> None:
+        """A client of the previous result that vanished is kept, offline."""
 
-        assert MacAddress(_C1) in result
+        previous = {
+            MacAddress(_C2): ARClient(
+                mac=MacAddress(_C2),
+                online=True,
+                connection=ARClientConnection(),
+            )
+        }
+
+        result = translate_state(_RAW, previous=previous)
+
+        kept = result[MacAddress(_C2)]
+        assert kept.online is False
+        assert kept.connection is None
+        assert previous[MacAddress(_C2)].online is True
+
+    def test_current_client_wins_over_previous(self) -> None:
+        """A client in the reply replaces its previous state."""
+
+        previous = {MacAddress(_C1): ARClient(mac=MacAddress(_C1))}
+
+        result = translate_state(_RAW, previous=previous)
+
+        assert result[MacAddress(_C1)].online is True
+
+    def test_non_dict_previous_ignored(self) -> None:
+        """A missing previous result adds nothing."""
+
+        assert list(translate_state(_RAW, previous=None)) == [MacAddress(_C1)]
 
 
 def test_registers_callable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,4 +135,5 @@ def test_registers_callable(monkeypatch: pytest.MonkeyPatch) -> None:
     mock_register.assert_called_once_with(
         module.ARClientsSource,
         fetch_state=module.fetch_state,
+        translate_state=module.translate_state,
     )

@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from asusrouter.modules.aimesh import ARAiMeshNode, ARAiMeshTopology
 from asusrouter.modules.clients import translate
 from asusrouter.modules.clients.model import ARClientConnection
 from asusrouter.modules.clients.translate import build_clients
@@ -110,6 +111,13 @@ class TestHelpers:
         assert translate._is_mesh_node({"amesh_isRe": "0"}) is False
         assert translate._is_mesh_node({}) is False
 
+    def test_is_aiboard(self) -> None:
+        """IsAiBoard marks the AI board."""
+
+        assert translate._is_aiboard({"isAiBoard": "1"}) is True
+        assert translate._is_aiboard({"isAiBoard": "0"}) is False
+        assert translate._is_aiboard({}) is False
+
     @pytest.mark.parametrize(
         ("tag", "expected"),
         [
@@ -199,6 +207,38 @@ class TestBuildClients:
         }
 
         assert build_clients(raw, _identity()) == {}
+
+    def test_excludes_topology_node_without_flag(self) -> None:
+        """A topology node is excluded even when its entry lacks the flag."""
+
+        identity = _identity()
+        identity.update_aimesh(
+            ARAiMeshTopology(
+                nodes={MacAddress(_NODE): ARAiMeshNode(mac=MacAddress(_NODE))}
+            )
+        )
+        raw = {
+            "get_clientlist": {
+                _NODE: {"mac": _NODE, "isOnline": "1"},
+                _C1: {"mac": _C1, "isOnline": "1", "isWL": "0"},
+            },
+            "get_clientlist_from_json_database": {_NODE: {"mac": _NODE}},
+        }
+
+        assert list(build_clients(raw, identity)) == [MacAddress(_C1)]
+
+    def test_excludes_ai_board(self) -> None:
+        """The AI board is excluded, its database entry too."""
+
+        raw = {
+            "get_clientlist": {
+                _C2: {"mac": _C2, "isOnline": "1", "isAiBoard": "1"},
+                _C1: {"mac": _C1, "isOnline": "1", "isWL": "0"},
+            },
+            "get_clientlist_from_json_database": {_C2: {"mac": _C2}},
+        }
+
+        assert list(build_clients(raw, _identity())) == [MacAddress(_C1)]
 
     def test_online_wireless_client_with_db_merge(self) -> None:
         """Online wireless client merges DB extras into the model."""
