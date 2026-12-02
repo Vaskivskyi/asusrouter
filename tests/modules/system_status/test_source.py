@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 from unittest.mock import AsyncMock, Mock
+from urllib.parse import unquote
 
 import pytest
 
@@ -26,6 +27,7 @@ from asusrouter.modules.system_status import (
 from asusrouter.tools.identifiers import MacAddress
 
 _MAC = "12:34:56:78:9A:BC"
+_NODE = "AA:BB:CC:DD:EE:FF"
 _MEM = {"mem_free": "400", "mem_total": "1000", "mem_used": "600"}
 _KIB = 1024
 
@@ -75,8 +77,8 @@ class TestARSystemStatusSource:
 
         assert issubclass(ARSystemStatusSource, ARDataSource)
 
-    def test_universal_targets_router(self) -> None:
-        """The universal instance has no explicit target."""
+    def test_universal_targets_all_nodes(self) -> None:
+        """The universal instance has no target, so it covers every node."""
 
         assert ARSystemStatusSourceUniversal.target is None
 
@@ -132,38 +134,52 @@ class TestARSystemStatusSource:
 class TestGetState:
     """Tests for fetch_state."""
 
-    async def test_uses_identity_mac_without_target(self) -> None:
-        """Without a target the request filters on the device MAC."""
+    async def test_all_nodes_without_target(self) -> None:
+        """Without a target one unfiltered request covers every node."""
 
-        callback = AsyncMock(return_value={"contents": [["5", "26"]]})
+        callback = AsyncMock(
+            return_value={
+                "contents": [
+                    [_MAC, "5", "26"],
+                    [_NODE, "2", "53"],
+                    [_MAC, "4", "27"],
+                ]
+            }
+        )
 
         result = await fetch_state(
             callback, ARSystemStatusSourceUniversal, identity=_identity()
         )
 
-        assert result == {_MAC: [["5", "26"]]}
+        assert result == {
+            _MAC: [["5", "26"], ["4", "27"]],
+            _NODE: [["2", "53"]],
+        }
         assert callback.await_args is not None
         call = callback.await_args.kwargs
         assert call["endpoint"] == AREndpoint.FETCH_DIAGNOSTICS_DATA
-        assert "filter=node_mac" in call["request"]
-        assert "content=cpu_usage" in call["request"]
+        assert "filter=" not in call["request"]
+        assert "content=node_mac%3Bcpu_usage%3Bmem_usage" in call["request"]
 
-    async def test_uses_explicit_target(self) -> None:
-        """An explicit target overrides the device MAC."""
+    async def test_target_filters_request(self) -> None:
+        """A target asks the device for that node only."""
 
-        node = "AA:BB:CC:DD:EE:FF"
-        callback = AsyncMock(return_value={"contents": [["1", "2"]]})
+        callback = AsyncMock(return_value={"contents": [[_NODE, "1", "2"]]})
 
         result = await fetch_state(
-            callback, ARSystemStatusSource(node), identity=_identity()
+            callback, ARSystemStatusSource(_NODE), identity=_identity()
         )
 
-        assert result == {node: [["1", "2"]]}
+        assert result == {_NODE: [["1", "2"]]}
+        assert callback.await_args is not None
+        assert f"node_mac>txt>{_NODE}>0" in unquote(
+            callback.await_args.kwargs["request"]
+        )
 
-    async def test_no_mac_returns_empty(self) -> None:
-        """No target and no device MAC yields an empty result."""
+    async def test_all_nodes_without_identity_mac(self) -> None:
+        """Every node is fetched even before the device MAC is known."""
 
-        callback = AsyncMock(return_value={"contents": [["5", "26"]]})
+        callback = AsyncMock(return_value={"contents": [[_MAC, "5", "26"]]})
 
         result = await fetch_state(
             callback,
@@ -171,21 +187,34 @@ class TestGetState:
             identity=_identity(mac=None),
         )
 
-        assert result == {}
-        callback.assert_not_awaited()
+        assert result == {_MAC: [["5", "26"]]}
 
     @pytest.mark.parametrize(
         "response",
-        [{"contents": []}, {}, "not-a-dict", None],
-        ids=["empty_contents", "no_contents", "str", "none"],
+        [
+            {"contents": []},
+            {"contents": [[], "row", [None, "1"]]},
+            {"contents": "rows"},
+            {},
+            "not-a-dict",
+            None,
+        ],
+        ids=[
+            "empty_contents",
+            "bad_rows",
+            "str_contents",
+            "no_contents",
+            "str",
+            "none",
+        ],
     )
     async def test_empty_or_bad_response(self, response: Any) -> None:
-        """An empty or non-dict response yields an empty result."""
+        """An empty or malformed response yields an empty result."""
 
         callback = AsyncMock(return_value=response)
 
         result = await fetch_state(
-            callback, ARSystemStatusSourceUniversal, identity=_identity()
+            callback, ARSystemStatusSource(_NODE), identity=_identity()
         )
 
         assert result == {}
@@ -364,8 +393,15 @@ class TestLegacyGetState:
         core_types = [t for t in node if t.value.startswith("core_")]
         assert len(core_types) == 8
 
-    async def test_node_target_skips_legacy(self) -> None:
-        """Legacy appGet is not queried for a node target."""
+    @pytest.mark.parametrize(
+        ("target", "mac"),
+        [(_NODE, _MAC), (None, None)],
+        ids=["node_target", "no_router_mac"],
+    )
+    async def test_legacy_skipped(
+        self, target: str | None, mac: str | None
+    ) -> None:
+        """Legacy appGet is queried only for the known connected router."""
 
         callback = _legacy_callback(
             {"cpu1_total": "100", "cpu1_usage": "10"}, _MEM
@@ -373,13 +409,27 @@ class TestLegacyGetState:
 
         result = await fetch_state(
             callback,
-            ARSystemStatusSource("AA:BB:CC:DD:EE:FF"),
-            identity=_identity(),
+            ARSystemStatusSource(target),
+            identity=_identity(mac),
             connection_config=_force_config(),
         )
 
         assert result == {}
         callback.assert_not_awaited()
+
+    async def test_router_target_uses_legacy(self) -> None:
+        """A target equal to the connected router may use legacy data."""
+
+        callback = _legacy_callback({}, _MEM)
+
+        result = await fetch_state(
+            callback,
+            ARSystemStatusSource(_MAC),
+            identity=_identity(),
+            connection_config=_force_config(),
+        )
+
+        assert list(result) == [_MAC]
 
     async def test_non_dict_response(self) -> None:
         """A non-dict legacy response yields an empty result."""
@@ -413,7 +463,7 @@ class TestLegacyGetState:
 
         config = Mock()
         config.get.side_effect = KeyError
-        callback = AsyncMock(return_value={"contents": [["5", "26"]]})
+        callback = AsyncMock(return_value={"contents": [[_MAC, "5", "26"]]})
 
         result = await fetch_state(
             callback,
