@@ -154,6 +154,36 @@ class TestTranslateState:
 
         assert translate_state(data).nodes == {}
 
+    @pytest.mark.parametrize(
+        "data",
+        [{}, {"get_cfg_clientlist": []}],
+        ids=["empty", "empty_list"],
+    )
+    def test_empty_keeps_previous(self, data: Any) -> None:
+        """A read without nodes keeps the previous topology."""
+
+        previous = translate_state(read_js_variables(_RAW))
+
+        assert translate_state(data, previous=previous) is previous
+
+    def test_new_read_replaces_previous(self) -> None:
+        """A read with nodes replaces the previous topology."""
+
+        previous = ARAiMeshTopology()
+
+        topo = translate_state(read_js_variables(_RAW), previous=previous)
+
+        assert topo is not previous
+        assert topo.root() is not None
+
+    def test_previous_not_a_topology(self) -> None:
+        """A previous value of another type is not kept."""
+
+        topo = translate_state({}, previous={"x": 1})
+
+        assert isinstance(topo, ARAiMeshTopology)
+        assert topo.nodes == {}
+
 
 def test_reader_registered() -> None:
     """The onboarding endpoint uses the JS-variable reader."""

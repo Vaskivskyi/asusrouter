@@ -53,19 +53,27 @@ async def fetch_state(
 
 def translate_state(
     data: dict[str, Any],
+    previous: Any = None,
     **kwargs: Any,
 ) -> ARAiMeshTopology:
     """Translate raw onboarding data into the AiMesh topology."""
 
-    if not isinstance(data, dict) or not data:
-        return ARAiMeshTopology()
-
-    return translate_topology(
-        read_js_section(data, "get_cfg_clientlist"),
-        status=translate_onboarding_status(
-            read_js_section(data, "get_onboardingstatus")
-        ),
+    topology = (
+        translate_topology(
+            read_js_section(data, "get_cfg_clientlist"),
+            status=translate_onboarding_status(
+                read_js_section(data, "get_onboardingstatus")
+            ),
+        )
+        if isinstance(data, dict) and data
+        else ARAiMeshTopology()
     )
+
+    # The router always lists itself, so no nodes means a failed read
+    if not topology.nodes and isinstance(previous, ARAiMeshTopology):
+        return previous
+
+    return topology
 
 
 ARCallReg.register_source(

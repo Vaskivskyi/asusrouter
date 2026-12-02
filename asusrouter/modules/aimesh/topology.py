@@ -20,7 +20,7 @@ from asusrouter.modules.ports.enums import ARPortSpeed
 from asusrouter.modules.ports.legacy import read_ethernet_port_speed
 from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int
-from asusrouter.tools.identifiers import IpAddress, MacAddress
+from asusrouter.tools.identifiers import IpAddress, MacAddress, Ssid
 
 # === Radio ===
 
@@ -64,8 +64,8 @@ class ARAiMeshRadio:
     mac_fh: MacAddress | None = None
     mac_iot: MacAddress | None = None
     mac_sta: MacAddress | None = None
-    ssid: str | None = None
-    ssid_fh: str | None = None
+    ssid: Ssid | None = None
+    ssid_fh: Ssid | None = None
     unit: int | None = None
     state: bool | None = None
     dwb: bool = False
@@ -117,8 +117,8 @@ def _translate_radios(raw: dict[str, Any]) -> dict[ARWiFiBand, ARAiMeshRadio]:
             mac_sta=MacAddress.from_value_safe(
                 raw.get(f"sta{_BAND_STA[band]}")
             ),
-            ssid=raw.get(f"ap{suffix}_ssid") or None,
-            ssid_fh=raw.get(f"ap{suffix}_ssid_fh") or None,
+            ssid=Ssid.from_value_safe(raw.get(f"ap{suffix}_ssid")),
+            ssid_fh=Ssid.from_value_safe(raw.get(f"ap{suffix}_ssid_fh")),
             unit=unit,
             state=state,
             dwb=dwb_mac is not None and dwb_mac == mac_ap,
@@ -301,7 +301,7 @@ class ARAiMeshBackhaul:
 
     medium: ARAiMeshMedium
     mac_parent: MacAddress | None = None
-    ssid_parent: str | None = None
+    ssid_parent: Ssid | None = None
     band: ARWiFiBand | None = None
     mac_sta: MacAddress | None = None
     rssi: int | None = None
@@ -399,7 +399,7 @@ def _translate_backhaul(
     return ARAiMeshBackhaul(
         medium=ARAiMeshMedium.WIRELESS,
         mac_parent=_parent_wireless(raw, suffix, ap_fields, nodes),
-        ssid_parent=raw.get(f"pap{suffix}_ssid") or None,
+        ssid_parent=Ssid.from_value_safe(raw.get(f"pap{suffix}_ssid")),
         band=band,
         mac_sta=MacAddress.from_value_safe(raw.get(sta_field)),
         rssi=raw_to_int(raw.get(f"rssi{suffix}")),
@@ -498,7 +498,7 @@ def _raw_dict(value: Any) -> dict[str, Any] | None:
 
 
 def _translate_node(
-    raw: dict[str, Any], nodes: list[dict[str, Any]]
+    raw: dict[str, Any], nodes: list[dict[str, Any]], *, root: bool
 ) -> ARAiMeshNode | None:
     """Build a single node description."""
 
@@ -506,10 +506,14 @@ def _translate_node(
     if mac is None:
         return None
 
+    # An offline node also reports `re_path` 0, so only the list position
+    # tells the router apart
+    role = ARAiMeshRole.ROUTER if root else ARAiMeshRole.NODE
     re_path = raw_to_int(raw.get("re_path")) or 0
-    role = ARAiMeshRole.ROUTER if re_path == 0 else ARAiMeshRole.NODE
     backhaul = (
-        None if re_path == 0 else _translate_backhaul(raw, re_path, nodes)
+        None
+        if root or re_path == 0
+        else _translate_backhaul(raw, re_path, nodes)
     )
 
     # An alias that is a MAC is wrapped so it can be masked when logged
@@ -616,6 +620,12 @@ class ARAiMeshTopology:
         key = MacAddress.from_value_safe(mac)
         return self.nodes.get(key) if key is not None else None
 
+    @property
+    def online(self) -> int:
+        """Number of online nodes, the router included."""
+
+        return sum(node.online for node in self.nodes.values())
+
     def macs(self) -> list[MacAddress]:
         """All node MACs (for `all nodes` discovery)."""
 
@@ -686,8 +696,9 @@ def translate_topology(
         else []
     )
     result: dict[MacAddress, ARAiMeshNode] = {}
-    for raw in raw_nodes:
-        node = _translate_node(raw, raw_nodes)
+    # The router is always listed first (`aimesh_topology.html` cap_obj)
+    for index, raw in enumerate(raw_nodes):
+        node = _translate_node(raw, raw_nodes, root=index == 0)
         if node is not None:
             result[node.mac] = node
 

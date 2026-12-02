@@ -31,7 +31,7 @@ from asusrouter.modules.common.region import ARRegion
 from asusrouter.modules.firmware import ARFirmware
 from asusrouter.modules.ports.enums import ARPortSpeed
 from asusrouter.modules.wifi import ARWiFiBand
-from asusrouter.tools.identifiers import MacAddress
+from asusrouter.tools.identifiers import MacAddress, Ssid
 
 _ROOT = "AA:00:00:00:00:00"
 _WIRED = "BB:00:00:00:00:00"
@@ -497,7 +497,7 @@ class TestSmallHelpers:
     def test_node_requires_mac(self) -> None:
         """A node without a MAC is dropped."""
 
-        assert _translate_node({"alias": "x"}, []) is None
+        assert _translate_node({"alias": "x"}, [], root=False) is None
 
     def test_node_dataclasses(self) -> None:
         """Dataclasses are constructible and typed."""
@@ -612,8 +612,8 @@ class TestEnrichedFields:
             .radios[ARWiFiBand.BAND_2G1]
         )
 
-        assert radio.ssid == "S2"
-        assert radio.ssid_fh == "S2FH"
+        assert radio.ssid == Ssid("S2")
+        assert radio.ssid_fh == Ssid("S2FH")
 
     def test_wireless_node_config(self) -> None:
         """The wireless node decodes lacp, led and preferred parent."""
@@ -629,7 +629,7 @@ class TestEnrichedFields:
 
         node = translate_topology([_root_raw(), _wl_raw()]).get(_WL)
 
-        assert node.backhaul.ssid_parent == "PARENT_SSID"
+        assert node.backhaul.ssid_parent == Ssid("PARENT_SSID")
 
     def test_wired_link_rate(self) -> None:
         """Wired backhaul link rate maps the letter code to ARPortSpeed."""
@@ -801,3 +801,64 @@ class TestEnrichmentHelpers:
         """Missing wired link rate is UNKNOWN."""
 
         assert _wired_link_rate(raw) is ARPortSpeed.UNKNOWN
+
+
+class TestRouterRole:
+    """Tests for telling the router apart from the nodes."""
+
+    def _offline_raw(self) -> dict[str, Any]:
+        """Build an offline node, reported with `re_path` 0."""
+
+        return {"mac": _WIRED, "online": "0", "level": "0", "re_path": "0"}
+
+    def test_first_entry_is_router(self) -> None:
+        """Only the first entry is the router, every other one a node."""
+
+        topo = translate_topology(
+            [_root_raw(), _wl_raw(), self._offline_raw()]
+        )
+
+        assert topo.get(_ROOT).role is ARAiMeshRole.ROUTER
+        assert topo.get(_WL).role is ARAiMeshRole.NODE
+        assert topo.get(_WIRED).role is ARAiMeshRole.NODE
+
+    def test_offline_node_not_root(self) -> None:
+        """An offline node listed first among nodes is never the root."""
+
+        topo = translate_topology([_root_raw(), self._offline_raw()])
+
+        assert topo.root() is topo.get(_ROOT)
+        assert topo.get(_WIRED).backhaul is None
+
+    def test_router_has_no_backhaul(self) -> None:
+        """The router has no uplink, whatever its `re_path`."""
+
+        raw = _wl_raw()
+
+        node = _translate_node(raw, [raw], root=True)
+
+        assert node is not None
+        assert node.role is ARAiMeshRole.ROUTER
+        assert node.backhaul is None
+
+
+class TestOnline:
+    """Tests for the online node count."""
+
+    @pytest.mark.parametrize(
+        ("online", "expected"),
+        [(("1", "1", "1"), 3), (("1", "0", "1"), 2), (("0", "0", "0"), 0)],
+    )
+    def test_count(self, online: tuple[str, ...], expected: int) -> None:
+        """Every online node counts, the router included."""
+
+        raws = [_root_raw(), _wl_raw(), _wired_raw()]
+        for raw, value in zip(raws, online, strict=True):
+            raw["online"] = value
+
+        assert translate_topology(raws).online == expected
+
+    def test_empty(self) -> None:
+        """An empty topology has no online nodes."""
+
+        assert ARAiMeshTopology().online == 0
