@@ -7,6 +7,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.action import ARAction
+from asusrouter.modules.clients.source import ARClientsSourceUniversal
 from asusrouter.modules.common.command import ARService
 from asusrouter.modules.nvram import ARNvramType, async_expire_values
 from asusrouter.modules.parental_control.enums import (
@@ -22,6 +23,9 @@ from asusrouter.modules.parental_control.schedule.source import (
     rule_entry_count,
     rule_schedule_mode,
     serialize_rules,
+)
+from asusrouter.modules.parental_control.schedule.timemap import (
+    DEFAULT_TIMEMAP,
 )
 from asusrouter.modules.service.action import (
     ARServiceResult,
@@ -61,7 +65,8 @@ class ARParentalControlAction(ARAction):
     # ADD: rules to append. SET: the full replacement list. Both require
     # complete rules. REMOVE: match specs - a current rule is dropped when a
     # spec matches it on every field the spec sets, so a full read rule is an
-    # exact match and a partial one (e.g. `{MAC: ...}`) is a wildcard
+    # exact match and a partial one (e.g. `{MAC: ...}`) is a wildcard.
+    # MODE: `{MAC, TYPE}` specs, optional NAME for a MAC without a rule
     rules: list[ARParentalControlRule] = field(default_factory=list)
 
 
@@ -261,16 +266,91 @@ async def _resolve_remove(
     ]
 
 
+def _mode_specs(
+    specs: list[ARParentalControlRule],
+) -> dict[str, ARParentalControlRule] | None:
+    """Key MODE specs by MAC, or None when a spec lacks a MAC or type."""
+
+    if not specs or not all(_is_complete(spec) for spec in specs):
+        return None
+    result: dict[str, ARParentalControlRule] = {}
+    for spec in specs:
+        # The first spec per MAC wins, as everywhere else
+        result.setdefault(_dedup_key(spec), spec)
+    return result
+
+
+def _new_rule(spec: ARParentalControlRule) -> ARParentalControlRule:
+    """Build a rule for a MAC that has none, with the firmware's schedule."""
+
+    mac = MacAddress.from_value(spec.get(ARParentalControlField.MAC))
+    return {
+        ARParentalControlField.MAC: mac,
+        ARParentalControlField.NAME: spec.get(ARParentalControlField.NAME)
+        or mac.as_asus(),
+        ARParentalControlField.TYPE: ARParentalControlType.from_value(
+            spec.get(ARParentalControlField.TYPE)
+        ),
+        ARParentalControlField.TIMEMAP: DEFAULT_TIMEMAP,
+    }
+
+
+async def _resolve_mode(
+    action: ARParentalControlAction,
+    fetch_data_callback: ARCallbackType | None,
+) -> list[ARParentalControlRule] | None:
+    """Return current rules with the given MACs' types set, or None.
+
+    An existing rule keeps its name and schedule. A MAC without a rule
+    gets a new one, unless its type is DISABLE.
+    """
+
+    specs = _mode_specs(action.rules)
+    if specs is None:
+        _LOGGER.debug("MODE rejected: no specs or one lacks a MAC or type")
+        return None
+    current = await _fetch_rules(fetch_data_callback)
+    if current is None:
+        return None
+
+    result: list[ARParentalControlRule] = []
+    for rule in current:
+        spec = specs.pop(_dedup_key(rule), None)
+        if spec is None:
+            result.append(rule)
+            continue
+        result.append(
+            {
+                **rule,
+                ARParentalControlField.TYPE: ARParentalControlType.from_value(
+                    spec.get(ARParentalControlField.TYPE)
+                ),
+            }
+        )
+
+    result.extend(
+        _new_rule(spec)
+        for spec in specs.values()
+        if ARParentalControlType.from_value(
+            spec.get(ARParentalControlField.TYPE)
+        )
+        is not ARParentalControlType.DISABLE
+    )
+    return result
+
+
 async def _resolve_rules(
     action: ARParentalControlAction,
     fetch_data_callback: ARCallbackType | None,
 ) -> list[ARParentalControlRule] | None:
-    """Resolve the final rule list for an add/remove/set, or None to reject."""
+    """Resolve the final rule list for a rules command, or None to reject."""
 
     if action.command is ARParentalControlCommand.SET:
         return _resolve_set(action)
     if action.command is ARParentalControlCommand.ADD:
         return await _resolve_add(action, fetch_data_callback)
+    if action.command is ARParentalControlCommand.MODE:
+        return await _resolve_mode(action, fetch_data_callback)
     return await _resolve_remove(action, fetch_data_callback)
 
 
@@ -292,7 +372,8 @@ async def _rules_arguments(
     if action.command is ARParentalControlCommand.REMOVE:
         return serialize_rules(final)
 
-    # ADD/SET introduce rules: reject an online-mode rule the device rejects
+    # ADD/MODE/SET introduce rules: reject an online-mode rule the device
+    # rejects
     if not _modes_supported(action.rules, identity):
         _LOGGER.debug(
             "%s rejected: online schedule mode is unsupported", action.command
@@ -342,6 +423,7 @@ async def run_action(
         arguments = _toggle_arguments(action)
     elif action.command in (
         ARParentalControlCommand.ADD,
+        ARParentalControlCommand.MODE,
         ARParentalControlCommand.REMOVE,
         ARParentalControlCommand.SET,
     ):
@@ -362,9 +444,11 @@ async def run_action(
         fetch_raw_callback=fetch_raw_callback,
     )
 
-    # Drop the now-stale cached rules/state so the next read refetches
+    # Drop the now-stale cached rules/state so the next read refetches.
+    # Clients carry each rule type and the master-gated internet mode
     if result.success and expire_callback is not None:
         await expire_callback(ARParentalControlSourceUniversal)
+        await expire_callback(ARClientsSourceUniversal)
         await async_expire_values(expire_callback, PC_REQUEST)
 
     return result

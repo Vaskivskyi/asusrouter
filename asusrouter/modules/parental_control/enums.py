@@ -5,17 +5,11 @@ from __future__ import annotations
 from enum import IntEnum, StrEnum
 
 from asusrouter.const import UNKNOWN_MEMBER, UNKNOWN_MEMBER_STR
+from asusrouter.modules.common.parental_control import (
+    ARParentalControlCapability,
+    ARParentalControlType,
+)
 from asusrouter.tools.enum import FromIntMixin, FromStrMixin
-
-
-class ARParentalControlCapability(FromStrMixin, StrEnum):
-    """Parental control capabilities."""
-
-    UNKNOWN = UNKNOWN_MEMBER_STR
-
-    MAX_ENTRIES = "max_entries"
-    MAX_RULES = "max_rules"
-    SCHED_VERSION = "sched_version"
 
 
 class ARParentalControlCommand(FromStrMixin, StrEnum):
@@ -24,19 +18,10 @@ class ARParentalControlCommand(FromStrMixin, StrEnum):
     UNKNOWN = UNKNOWN_MEMBER_STR
 
     ADD = "add"
+    MODE = "mode"  # change the rule type of the given MACs only
     REMOVE = "remove"
     SET = "set"
     STATE = "state"
-
-
-class ARParentalControlType(FromIntMixin, IntEnum):
-    """Per-rule type. Values are the device `MULTIFILTER_ENABLE` codes."""
-
-    UNKNOWN = UNKNOWN_MEMBER
-
-    DISABLE = 0
-    TIME = 1  # follow the timemap schedule (offline/online per mode)
-    BLOCK = 2  # block at all times
 
 
 class ARWeekday(FromIntMixin, IntEnum):
@@ -71,6 +56,7 @@ class ARParentalControlField(FromStrMixin, StrEnum):
 
     UNKNOWN = UNKNOWN_MEMBER_STR
 
+    BLOCK_ALL = "block_all"  # internet kill switch for every device
     MAC = "mac"
     MODE = "mode"  # schedule mode of a TIME rule (offline/online)
     NAME = "name"
@@ -82,6 +68,7 @@ class ARParentalControlField(FromStrMixin, StrEnum):
 
 
 __all__ = [
+    "ARParentalControlCapability",
     "ARParentalControlCommand",
     "ARParentalControlField",
     "ARParentalControlScheduleMode",

@@ -16,6 +16,7 @@ from asusrouter.modules.common.connection import ARConnectionType
 from asusrouter.modules.common.device import ARDeviceType
 from asusrouter.modules.common.internet import ARInternetMode
 from asusrouter.modules.common.ip import ARIPMethod
+from asusrouter.modules.common.parental_control import ARParentalControlType
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.wifi import ARWiFiAuth, ARWiFiBand, ARWiFiFrequency
 from asusrouter.tools.identifiers import IpAddress, MacAddress
@@ -23,6 +24,7 @@ from asusrouter.tools.identifiers import IpAddress, MacAddress
 _ROUTER = "AA:BB:CC:00:00:01"
 _C1 = "AA:BB:CC:00:00:11"
 _C2 = "AA:BB:CC:00:00:12"
+_C3 = "AA:BB:CC:00:00:13"
 _NODE = "AA:BB:CC:00:00:2F"
 _MIB = 1048576.0
 
@@ -64,6 +66,45 @@ def test_since_delta(mock_datetime: Any) -> None:
 
 class TestHelpers:
     """Tests for the small translation helpers."""
+
+    @pytest.mark.parametrize(
+        ("macs", "types", "expected"),
+        [
+            # No lists, no rules
+            (None, None, {}),
+            # The first rule of a duplicate MAC wins
+            (
+                f"{_C1}>{_C1}",
+                "1>2",
+                {_C1: ARParentalControlType.TIME},
+            ),
+            # A missing type reads as UNKNOWN
+            (
+                f"{_C1}>{_C2}",
+                "1",
+                {
+                    _C1: ARParentalControlType.TIME,
+                    _C2: ARParentalControlType.UNKNOWN,
+                },
+            ),
+            # An invalid MAC is skipped, positions stay aligned
+            (
+                f"bad>{_C2}",
+                "1>2",
+                {_C2: ARParentalControlType.BLOCK},
+            ),
+        ],
+    )
+    def test_rule_types(
+        self, macs: Any, types: Any, expected: dict[str, Any]
+    ) -> None:
+        """Rule MACs map to their types from the parallel lists."""
+
+        raw = {"MULTIFILTER_MAC": macs, "MULTIFILTER_ENABLE": types}
+
+        assert translate._rule_types(raw) == {
+            MacAddress(mac): type_ for mac, type_ in expected.items()
+        }
 
     def test_clean_strips_trailing_space_keys(self) -> None:
         """Firmware trailing-space keys are normalized."""
@@ -196,6 +237,31 @@ class TestBuildClients:
         assert client.name == "Old"
         assert client.os_type == 3
         assert client.device_type is ARDeviceType.UNKNOWN
+
+    def test_parental_control_rule_types(self) -> None:
+        """Each client gets its configured rule type, None without a rule."""
+
+        raw = {
+            "get_clientlist": {
+                _C1: {"mac": _C1, "isOnline": "1", "isWL": "0"},
+            },
+            "get_clientlist_from_json_database": {
+                _C2: {"mac": _C2, "amesh_isRe": "0"},
+                _C3: {"mac": _C3, "amesh_isRe": "0"},
+            },
+            "MULTIFILTER_MAC": f"{_C1}&#62{_C2}",
+            "MULTIFILTER_ENABLE": "2&#620",
+        }
+
+        result = build_clients(raw, _identity())
+
+        assert result[MacAddress(_C1)].parental_control is (
+            ARParentalControlType.BLOCK
+        )
+        assert result[MacAddress(_C2)].parental_control is (
+            ARParentalControlType.DISABLE
+        )
+        assert result[MacAddress(_C3)].parental_control is None
 
     def test_db_only_mesh_node_excluded(self) -> None:
         """A database-only mesh node is excluded too."""

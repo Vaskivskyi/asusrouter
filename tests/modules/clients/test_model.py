@@ -71,6 +71,7 @@ class TestARClient:
         assert client.name is None
         assert client.device_type is ARDeviceType.UNKNOWN
         assert client.internet_mode is ARInternetMode.UNKNOWN
+        assert client.parental_control is None
         assert client.connection is None
 
 

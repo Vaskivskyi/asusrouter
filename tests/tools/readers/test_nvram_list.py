@@ -6,7 +6,12 @@ from typing import Any
 
 import pytest
 
-from asusrouter.tools.readers.nvram_list import decode, get_field, split_rows
+from asusrouter.tools.readers.nvram_list import (
+    decode,
+    get_field,
+    split_fields,
+    split_rows,
+)
 
 
 class TestDecode:
@@ -27,6 +32,26 @@ class TestDecode:
         """A non-string yields an empty string."""
 
         assert decode(raw) == ""
+
+
+class TestSplitFields:
+    """Tests for split_fields."""
+
+    def test_splits_fields(self) -> None:
+        """An encoded `>`-joined list splits into its fields."""
+
+        assert split_fields("a&#62b>c") == ["a", "b", "c"]
+
+    def test_keeps_empty_fields(self) -> None:
+        """Empty fields stay, so parallel lists keep their positions."""
+
+        assert split_fields("a>>c") == ["a", "", "c"]
+
+    @pytest.mark.parametrize("raw", [None, "", 5])
+    def test_no_data(self, raw: Any) -> None:
+        """No list reads as no fields."""
+
+        assert split_fields(raw) == []
 
 
 class TestSplitRows:

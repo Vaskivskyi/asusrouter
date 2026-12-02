@@ -13,6 +13,7 @@ from asusrouter.modules.parental_control.block_all.source import (
     fetch_state,
     translate_state,
 )
+from asusrouter.modules.parental_control.enums import ARParentalControlField
 
 
 class TestGetState:
@@ -49,12 +50,15 @@ class TestTranslateState:
         [("1", True), ("0", False), (None, False)],
     )
     def test_bool(self, raw: Any, expected: bool) -> None:
-        """The switch translates to a boolean."""
+        """The switch translates to a boolean under BLOCK_ALL."""
 
-        assert translate_state({"MULTIFILTER_BLOCK_ALL": raw}) is expected
+        result = translate_state({"MULTIFILTER_BLOCK_ALL": raw})
 
-    @pytest.mark.parametrize("data", [None, "text", []])
-    def test_non_dict(self, data: Any) -> None:
-        """A non-dict payload reads as off."""
+        assert result == {ARParentalControlField.BLOCK_ALL: expected}
+        assert result[ARParentalControlField.BLOCK_ALL] is expected
 
-        assert translate_state(data) is False
+    @pytest.mark.parametrize("data", [None, "text", [], {}])
+    def test_no_data(self, data: Any) -> None:
+        """A non-dict or empty payload translates to an empty dict."""
+
+        assert translate_state(data) == {}

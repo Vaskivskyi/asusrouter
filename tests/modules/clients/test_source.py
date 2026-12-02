@@ -56,8 +56,8 @@ class TestSource:
 class TestFetchState:
     """Tests for fetch_state."""
 
-    async def test_fetches_both_hooks(self) -> None:
-        """The two hooks are requested and the raw reply returned."""
+    async def test_fetches_hooks_and_rules(self) -> None:
+        """The two hooks and the rule lists come in one request."""
 
         raw = {"get_clientlist": {}}
         callback = AsyncMock(return_value=raw)
@@ -69,7 +69,8 @@ class TestFetchState:
         kwargs = callback.await_args.kwargs
         assert kwargs["endpoint"] == AREndpoint.FETCH_DATA
         assert kwargs["request"] == (
-            "hook=get_clientlist();get_clientlist_from_json_database()"
+            "hook=get_clientlist();get_clientlist_from_json_database();"
+            "nvram_get(MULTIFILTER_MAC);nvram_get(MULTIFILTER_ENABLE)"
         )
 
 
