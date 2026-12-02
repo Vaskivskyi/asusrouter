@@ -51,14 +51,16 @@ _METRICS: tuple[tuple[str, ARSystemType, ARMetricType], ...] = (
     ("cpu_usage", ARSystemType.CPU, ARMetricType.USAGE),
     ("mem_usage", ARSystemType.RAM, ARMetricType.USAGE),
 )
-_DIAG_CONTENT = ";".join(name for name, *_ in _METRICS)
+# Leading column of every row, so one reply can cover every node
+_DIAG_NODE = "node_mac"
+_DIAG_CONTENT = ";".join((_DIAG_NODE, *(name for name, *_ in _METRICS)))
 
 
 class ARSystemStatusSource(ARDataSource):
     """AsusRouter system status data source.
 
-    Optionally targets a device by MAC; without a target the main router
-    is used. Instances are equal by target MAC. The pipeline caches one
+    Optionally targets a device by MAC; without a target every node is
+    reported. Instances are equal by target MAC. The pipeline caches one
     instance per target, so the cpu counters stashed here survive across
     refreshes and let the legacy usage be derived statelessly.
     """
@@ -98,7 +100,7 @@ class ARSystemStatusSource(ARDataSource):
         return (self._target,)
 
 
-# Universal instance - preferred (targets the main router)
+# Universal instance - preferred (targets all nodes)
 ARSystemStatusSourceUniversal: ARSystemStatusSource = ARSystemStatusSource()
 
 
@@ -113,49 +115,47 @@ def _force_legacy(connection_config: Any) -> bool:
         return False
 
 
-def _build_request(mac: MacAddress) -> str:
-    """Build the diagnostics request for the given target MAC."""
+def _build_request(target: MacAddress | None) -> str:
+    """Build the diagnostics request for the target, else every node."""
 
-    return dict_to_request(
-        {
-            "ts": int(time.time()),
-            "duration": _DIAG_DURATION,
-            "point": _DIAG_POINT,
-            "db": _DIAG_DB,
-            "content": _DIAG_CONTENT,
-            "filter": f"node_mac>txt>{mac.as_asus()}>0",
-        },
-        request_type=_DIAG_REQUEST_TYPE,
-    )
+    request: dict[str, Any] = {
+        "ts": int(time.time()),
+        "duration": _DIAG_DURATION,
+        "point": _DIAG_POINT,
+        "db": _DIAG_DB,
+        "content": _DIAG_CONTENT,
+    }
+    if target is not None:
+        request["filter"] = f"{_DIAG_NODE}>txt>{target.as_asus()}>0"
+    return dict_to_request(request, request_type=_DIAG_REQUEST_TYPE)
 
 
 async def _get_modern(
-    callback: ARCallbackType, mac: MacAddress
+    callback: ARCallbackType, target: MacAddress | None
 ) -> dict[str, Any]:
-    """Fetch modern diagnostics rows for the target, keyed by MAC."""
+    """Fetch modern diagnostics rows, grouped by node MAC."""
 
     data = await callback(
         endpoint=AREndpoint.FETCH_DIAGNOSTICS_DATA,
-        request=_build_request(mac),
+        request=_build_request(target),
     )
     contents = data.get("contents") if isinstance(data, dict) else None
-    if not contents:
+    if not isinstance(contents, list):
         return {}
 
-    return {mac.as_asus(): contents}
+    nodes: dict[str, Any] = {}
+    for row in contents:
+        if isinstance(row, list) and row and isinstance(row[0], str):
+            nodes.setdefault(row[0], []).append(row[1:])
+    return nodes
 
 
 async def _get_legacy(
     callback: ARCallbackType,
     source: ARSystemStatusSource,
     mac: MacAddress,
-    identity: ARDeviceIdentity,
 ) -> dict[str, Any]:
     """Fetch legacy appGet cpu/ram data for the connected router."""
-
-    # appGet cpu/ram is served only for the connected router, never nodes
-    if mac != identity.mac:
-        return {}
 
     data = await callback(
         endpoint=AREndpoint.FETCH_DATA,
@@ -185,16 +185,17 @@ async def fetch_state(
     when the modern endpoint yields nothing or is forced off.
     """
 
-    mac = source.target or identity.mac
-    if mac is None:
-        return {}
-
+    target = source.target
     if not _force_legacy(kwargs.get("connection_config")):
-        modern = await _get_modern(callback, mac)
+        modern = await _get_modern(callback, target)
         if modern:
             return modern
 
-    return await _get_legacy(callback, source, mac, identity)
+    # appGet cpu/ram is served only for the connected router, never nodes
+    router = identity.mac
+    if router is None or target not in (None, router):
+        return {}
+    return await _get_legacy(callback, source, router)
 
 
 def _translate_modern(
