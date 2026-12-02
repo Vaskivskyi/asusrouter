@@ -9,6 +9,7 @@ from asusrouter.modules.common.connection import ARConnectionType
 from asusrouter.modules.common.device import ARDeviceType
 from asusrouter.modules.common.internet import ARInternetMode
 from asusrouter.modules.common.ip import ARIPMethod
+from asusrouter.modules.common.parental_control import ARParentalControlType
 from asusrouter.modules.wifi import ARWiFiAuth, ARWiFiBand, ARWiFiFrequency
 from asusrouter.tools.identifiers import IpAddress, MacAddress
 
@@ -56,7 +57,11 @@ class ARClient:
     device_type: ARDeviceType = ARDeviceType.UNKNOWN
     os_type: int | None = None
     bound_node: MacAddress | None = None
+    # Effective mode: the device reports `allow` for every client while
+    # the parental control master is off, whatever the client's rule
     internet_mode: ARInternetMode = ARInternetMode.UNKNOWN
+    # Configured parental control rule type, None without a rule
+    parental_control: ARParentalControlType | None = None
     connection: ARClientConnection | None = None
 
 

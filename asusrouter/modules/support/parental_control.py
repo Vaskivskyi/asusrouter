@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from asusrouter.modules.parental_control.enums import (
+from asusrouter.modules.common.parental_control import (
     ARParentalControlCapability,
 )
 from asusrouter.modules.support.flag import ARSupportValue

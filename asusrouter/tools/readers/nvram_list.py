@@ -24,6 +24,17 @@ def split_rows(raw: Any) -> list[str]:
     return text.split("<") if text else []
 
 
+def split_fields(raw: Any) -> list[str]:
+    """Decode a nvram list and split it into its `>`-delimited fields.
+
+    Used by the parallel lists (one `>`-joined list per rule field), whose
+    fields must stay positional.
+    """
+
+    text = decode(raw)
+    return text.split(">") if text else []
+
+
 def get_field(parts: list[str], index: int) -> str | None:
     """Return a `>`-split field, or None when absent."""
 

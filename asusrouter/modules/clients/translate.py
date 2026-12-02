@@ -15,10 +15,14 @@ from asusrouter.modules.common.connection import ARConnectionType
 from asusrouter.modules.common.device import ARDeviceType
 from asusrouter.modules.common.internet import ARInternetMode
 from asusrouter.modules.common.ip import ARIPMethod
+from asusrouter.modules.common.parental_control import ARParentalControlType
 from asusrouter.modules.device.identity import ARDeviceIdentity
+from asusrouter.modules.endpoint.hooks import hook_value
+from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.wifi import ARWiFiAuth, ARWiFiBand, ARWiFiFrequency
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
 from asusrouter.tools.identifiers import IpAddress, MacAddress
+from asusrouter.tools.readers.nvram_list import get_field, split_fields
 from asusrouter.tools.units import UnitOfDataRate, read_data_rate
 
 # Link rates come as binary Mibit/s; read them as bits/s
@@ -310,6 +314,26 @@ def _excluded(
     return excluded
 
 
+def _rule_types(
+    raw: dict[str, Any],
+) -> dict[MacAddress, ARParentalControlType]:
+    """Map each parental control rule's MAC to its rule type."""
+
+    macs = split_fields(hook_value(raw, ARNvramType.PARENTAL_CONTROL_MAC))
+    types = split_fields(hook_value(raw, ARNvramType.PARENTAL_CONTROL_TYPE))
+
+    result: dict[MacAddress, ARParentalControlType] = {}
+    # The lists are positional; a missing type reads as UNKNOWN
+    for index, mac_raw in enumerate(macs):
+        mac = MacAddress.from_value_safe(mac_raw)
+        # One rule per MAC; the first one wins, as on write
+        if mac is not None and mac not in result:
+            result[mac] = ARParentalControlType.from_value(
+                get_field(types, index)
+            )
+    return result
+
+
 def build_clients(
     raw: Any, identity: ARDeviceIdentity | None
 ) -> dict[MacAddress, ARClient]:
@@ -335,4 +359,8 @@ def build_clients(
     for mac, entry in db.items():
         if mac not in excluded and mac not in clients:
             clients[mac] = _build_client(mac, {}, entry, router)
+
+    rules = _rule_types(raw)
+    for mac, client in clients.items():
+        client.parental_control = rules.get(mac)
     return clients

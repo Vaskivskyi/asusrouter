@@ -10,13 +10,11 @@ from asusrouter.modules.parental_control.enums import (
     ARParentalControlCommand,
     ARParentalControlField,
     ARParentalControlScheduleMode,
-    ARParentalControlType,
     ARWeekday,
 )
 
 _ENUMS = [
     ARParentalControlCommand,
-    ARParentalControlType,
     ARWeekday,
     ARParentalControlScheduleMode,
     ARParentalControlField,

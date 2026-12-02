@@ -10,6 +10,7 @@ from asusrouter.modules.clients.translate import build_clients
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request
+from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers import MacAddress
@@ -23,18 +24,24 @@ class ARClientsSource(ARDataSource):
 # Universal instance - preferred
 ARClientsSourceUniversal: ARClientsSource = ARClientsSource()
 
+# The parental control MAC and type lists ride along, so each client gets
+# its rule type without a request of its own
+_REQUEST = hook_request(
+    ARHook.CLIENTLIST,
+    ARHook.CLIENTLIST_DATABASE,
+    ARNvramType.PARENTAL_CONTROL_MAC,
+    ARNvramType.PARENTAL_CONTROL_TYPE,
+)
+
 
 async def fetch_state(
     callback: ARCallbackType,
     source: ARClientsSource,
     **kwargs: Any,
 ) -> Any:
-    """Fetch the raw client list hooks."""
+    """Fetch the raw client list hooks and the parental control rules."""
 
-    return await callback(
-        endpoint=AREndpoint.FETCH_DATA,
-        request=hook_request(ARHook.CLIENTLIST, ARHook.CLIENTLIST_DATABASE),
-    )
+    return await callback(endpoint=AREndpoint.FETCH_DATA, request=_REQUEST)
 
 
 def translate_state(

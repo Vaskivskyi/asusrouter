@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from asusrouter.modules.nvram import ARNvramType, async_fetch_values
+from asusrouter.modules.parental_control.enums import ARParentalControlField
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_bool
@@ -34,12 +35,17 @@ async def fetch_state(
     return await async_fetch_values(fetch_data_callback, KEY_BLOCK_ALL)
 
 
-def translate_state(data: Any, **kwargs: Any) -> bool:
-    """Translate the raw block-all nvram into a boolean."""
+def translate_state(
+    data: Any, **kwargs: Any
+) -> dict[ARParentalControlField, bool]:
+    """Translate the raw block-all nvram into a structured dict."""
 
-    if not isinstance(data, dict):
-        return False
-    return raw_to_bool(data.get(KEY_BLOCK_ALL)) or False
+    if not isinstance(data, dict) or not data:
+        return {}
+    return {
+        ARParentalControlField.BLOCK_ALL: raw_to_bool(data.get(KEY_BLOCK_ALL))
+        or False
+    }
 
 
 ARCallReg.register_source(

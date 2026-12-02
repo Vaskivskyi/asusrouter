@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from asusrouter.modules.clients.source import ARClientsSourceUniversal
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.parental_control.enums import (
     ARParentalControlCapability,
@@ -32,6 +33,7 @@ from asusrouter.modules.parental_control.schedule.source import (
     serialize_rules,
 )
 from asusrouter.modules.parental_control.schedule.timemap import (
+    DEFAULT_TIMEMAP,
     WEEKDAYS,
     ARScheduleEntry,
 )
@@ -301,6 +303,155 @@ class TestRules:
         callback.assert_not_awaited()
 
 
+_MAC_C = "CC:CC:CC:CC:CC:CC"
+_MAC_D = "DD:DD:DD:DD:DD:DD"
+
+
+def _spec(mac: str, type_: Any, name: str | None = None) -> dict[Any, Any]:
+    """Build a MODE spec."""
+
+    spec: dict[Any, Any] = {_F.MAC: mac, _F.TYPE: type_}
+    if name is not None:
+        spec[_F.NAME] = name
+    return spec
+
+
+async def _run_mode(
+    specs: list[dict[Any, Any]], current: list[dict[Any, Any]] | None
+) -> tuple[AsyncMock, Any]:
+    """Run a MODE action against the given current rules."""
+
+    callback = _poster()
+    action = ARParentalControlAction(command=_C.MODE, rules=specs)
+    result = await run_action(
+        callback, action, fetch_data_callback=_data(current)
+    )
+    return callback, result
+
+
+class TestMode:
+    """MODE command: set the rule type of the given MACs."""
+
+    async def test_existing_rule_keeps_name_and_schedule(self) -> None:
+        """Only the type of an existing rule changes."""
+
+        callback, result = await _run_mode(
+            [_spec("AA:AA:AA:AA:AA:AA", _T.DISABLE)], [RULE_A, RULE_B]
+        )
+
+        payload = _payload(callback)
+        assert payload["MULTIFILTER_MAC"] == (
+            "AA:AA:AA:AA:AA:AA>BB:BB:BB:BB:BB:BB"
+        )
+        assert payload["MULTIFILTER_DEVICENAME"] == "A>B"
+        assert payload["MULTIFILTER_ENABLE"] == "0>1"
+        assert payload["MULTIFILTER_MACFILTER_DAYTIME_V2"] == (
+            "W01E21000700>W01E21000700"
+        )
+        assert result.success is True
+
+    async def test_new_rule_appended_with_default_schedule(self) -> None:
+        """A MAC without a rule gets one with the firmware schedule."""
+
+        callback, _ = await _run_mode(
+            [_spec(_MAC_C, _T.BLOCK, "Tablet")], [RULE_A]
+        )
+
+        payload = _payload(callback)
+        assert payload["MULTIFILTER_MAC"] == f"AA:AA:AA:AA:AA:AA>{_MAC_C}"
+        assert payload["MULTIFILTER_DEVICENAME"] == "A>Tablet"
+        assert payload["MULTIFILTER_ENABLE"] == "2>2"
+        assert payload["MULTIFILTER_MACFILTER_DAYTIME_V2"] == (
+            f"W01E21000700>{DEFAULT_TIMEMAP}"
+        )
+
+    async def test_new_rule_named_by_mac(self) -> None:
+        """A new rule without a name is named by its MAC."""
+
+        callback, _ = await _run_mode([_spec(_MAC_C.lower(), _T.TIME)], [])
+
+        assert _payload(callback)["MULTIFILTER_DEVICENAME"] == _MAC_C
+
+    async def test_disable_without_rule_creates_none(self) -> None:
+        """DISABLE for a MAC without a rule adds nothing."""
+
+        callback, _ = await _run_mode([_spec(_MAC_C, _T.DISABLE)], [RULE_A])
+
+        assert _payload(callback)["MULTIFILTER_MAC"] == "AA:AA:AA:AA:AA:AA"
+
+    async def test_multiple_macs_one_push(self) -> None:
+        """Several MACs change in one list rewrite and one restart."""
+
+        callback, _ = await _run_mode(
+            [
+                _spec("BB:BB:BB:BB:BB:BB", _T.BLOCK),
+                _spec(_MAC_C, _T.BLOCK),
+                _spec(_MAC_D, _T.BLOCK),
+            ],
+            [RULE_A, RULE_B],
+        )
+
+        callback.assert_awaited_once()
+        payload = _payload(callback)
+        assert payload["MULTIFILTER_MAC"] == (
+            f"AA:AA:AA:AA:AA:AA>BB:BB:BB:BB:BB:BB>{_MAC_C}>{_MAC_D}"
+        )
+        assert payload["MULTIFILTER_ENABLE"] == "2>2>2>2"
+
+    async def test_first_spec_per_mac_wins(self) -> None:
+        """A repeated MAC takes the type of its first spec."""
+
+        callback, _ = await _run_mode(
+            [
+                _spec("AA:AA:AA:AA:AA:AA", _T.TIME),
+                _spec("aa:aa:aa:aa:aa:aa", _T.DISABLE),
+            ],
+            [RULE_A],
+        )
+
+        assert _payload(callback)["MULTIFILTER_ENABLE"] == "1"
+
+    @pytest.mark.parametrize(
+        "specs",
+        [
+            [],
+            [{_F.MAC: _MAC_C}],
+            [_spec(_MAC_C, _T.UNKNOWN)],
+            [_spec("not-a-mac", _T.BLOCK)],
+            [_spec(_MAC_C, _T.BLOCK), {_F.TYPE: _T.BLOCK}],
+        ],
+    )
+    async def test_bad_specs_rejected(self, specs: list[Any]) -> None:
+        """Any spec without a MAC or type rejects the whole action."""
+
+        callback, result = await _run_mode(specs, [RULE_A])
+
+        assert result.success is False
+        callback.assert_not_awaited()
+
+    async def test_unreadable_rules_rejected(self) -> None:
+        """MODE needs the current rules; a missing callback fails."""
+
+        callback = _poster()
+        action = ARParentalControlAction(
+            command=_C.MODE, rules=[_spec(_MAC_C, _T.BLOCK)]
+        )
+        result = await run_action(callback, action)
+
+        assert result.success is False
+        callback.assert_not_awaited()
+
+    async def test_new_rule_over_limit_rejected(self) -> None:
+        """A new rule past the device rule limit is rejected."""
+
+        callback, result = await _run_mode(
+            [_spec(_MAC_C, _T.BLOCK)], _rules(DEFAULT_MAX_RULES)
+        )
+
+        assert result.success is False
+        callback.assert_not_awaited()
+
+
 class TestExpire:
     """Cache expiry after a successful action."""
 
@@ -314,6 +465,8 @@ class TestExpire:
 
         expired = {call.args[0] for call in expire.await_args_list}
         assert ARParentalControlSourceUniversal in expired
+        # Clients carry the rule types and the master-gated internet mode
+        assert ARClientsSourceUniversal in expired
         assert set(PC_REQUEST) <= expired
 
     async def test_no_expire_on_failure(self) -> None:
