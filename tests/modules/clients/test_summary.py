@@ -4,8 +4,19 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from asusrouter.modules.clients.model import ARClient, ARClientConnection
-from asusrouter.modules.clients.summary import summarize_clients
+import pytest
+
+from asusrouter.modules.clients.model import (
+    ARClient,
+    ARClientConnection,
+    ARClientLink,
+)
+from asusrouter.modules.clients.summary import (
+    active_link,
+    summarize_client_group,
+    summarize_clients,
+)
+from asusrouter.modules.common.connection import ARConnectionType
 from asusrouter.tools.identifiers import MacAddress
 
 _C1 = MacAddress.from_value("AA:BB:CC:00:00:11")
@@ -14,6 +25,9 @@ _C3 = MacAddress.from_value("AA:BB:CC:00:00:13")
 _EARLY = datetime(2026, 1, 1, tzinfo=UTC)
 _LATE = datetime(2026, 1, 2, tzinfo=UTC)
 
+_WIRED = ARConnectionType.WIRED
+_WIRELESS = ARConnectionType.WIRELESS
+
 
 def _client(
     mac: MacAddress,
@@ -21,54 +35,211 @@ def _client(
     online: bool = True,
     guest: bool = False,
     since: datetime | None = None,
+    kind: ARConnectionType = _WIRELESS,
+    links: list[ARClientLink] | None = None,
 ) -> ARClient:
     return ARClient(
         mac=mac,
         online=online,
-        connection=ARClientConnection(guest=guest, connected_since=since),
+        connection=ARClientConnection(
+            type=kind,
+            guest=guest,
+            connected_since=since,
+            links=links or [],
+        ),
     )
 
 
-def test_empty() -> None:
-    """No clients: no guests, no latest."""
+class TestActiveLink:
+    """Tests for active_link."""
 
-    summary = summarize_clients({})
+    def test_no_links(self) -> None:
+        """A connection without links (wired) has no active link."""
 
-    assert summary.guest == 0
-    assert summary.latest is None
+        assert active_link(ARClientConnection(type=_WIRED)) is None
+
+    def test_single_link(self) -> None:
+        """A single link is the active one, even without metrics."""
+
+        link = ARClientLink()
+
+        assert active_link(ARClientConnection(links=[link])) is link
+
+    @pytest.mark.parametrize(
+        ("links", "expected"),
+        [
+            # The busiest link wins over the stronger one, as on the device
+            (
+                [
+                    ARClientLink(rssi=-63, tx_speed=1020.8),
+                    ARClientLink(rssi=-67, tx_speed=3629.6),
+                ],
+                1,
+            ),
+            (
+                [
+                    ARClientLink(rssi=-70, tx_speed=100.0),
+                    ARClientLink(rssi=-60, tx_speed=100.0),
+                ],
+                1,
+            ),
+            (
+                [
+                    ARClientLink(rssi=-40),
+                    ARClientLink(rssi=-80, tx_speed=0.0),
+                ],
+                1,
+            ),
+            (
+                [
+                    ARClientLink(rssi=-90, tx_speed=50.0),
+                    ARClientLink(tx_speed=50.0),
+                ],
+                0,
+            ),
+            ([ARClientLink(), ARClientLink()], 0),
+        ],
+        ids=["rate", "rssi_tiebreak", "no_rate", "no_rssi", "tie"],
+    )
+    def test_mlo_pick(self, links: list[ARClientLink], expected: int) -> None:
+        """MLO: the highest rate wins, then the strongest signal."""
+
+        connection = ARClientConnection(mlo=True, links=links)
+
+        assert active_link(connection) is links[expected]
 
 
-def test_counts_online_guests() -> None:
-    """Only online guests are counted."""
+class TestSummarizeClientGroup:
+    """Tests for summarize_client_group."""
 
-    clients = {
-        _C1: _client(_C1, guest=True),
-        _C2: _client(_C2, guest=True, online=False),
-        _C3: _client(_C3),
-    }
+    def test_empty_group(self) -> None:
+        """No MACs: offline, nothing active."""
 
-    assert summarize_clients(clients).guest == 1
+        state = summarize_client_group({_C1: _client(_C1)}, [])
+
+        assert state.online is False
+        assert state.client is None
+        assert state.link is None
+
+    def test_skips_unknown_offline_and_unconnected(self) -> None:
+        """Unknown, offline or connection-less clients are never active."""
+
+        clients = {
+            _C1: _client(_C1, online=False, kind=_WIRED),
+            _C2: ARClient(mac=_C2, online=True),
+        }
+
+        state = summarize_client_group(clients, [_C1, _C2, _C3])
+
+        assert state.online is False
+        assert state.client is None
+
+    @pytest.mark.parametrize(
+        ("kind1", "since1", "kind2", "since2", "expected"),
+        [
+            (_WIRED, _EARLY, _WIRELESS, _LATE, _C1),
+            (_WIRELESS, _LATE, _WIRED, None, _C2),
+            (_WIRELESS, _EARLY, _WIRELESS, _LATE, _C2),
+            (_WIRELESS, None, _WIRELESS, _EARLY, _C2),
+            (_WIRED, _LATE, _WIRED, _EARLY, _C1),
+            (_WIRELESS, _EARLY, _WIRELESS, _EARLY, _C1),
+        ],
+        ids=[
+            "wired_first",
+            "wired_no_since",
+            "newest",
+            "known_since",
+            "both_wired",
+            "tie_first_mac",
+        ],
+    )
+    def test_active_pick(
+        self,
+        kind1: ARConnectionType,
+        since1: datetime | None,
+        kind2: ARConnectionType,
+        since2: datetime | None,
+        expected: MacAddress,
+    ) -> None:
+        """Wired first, then the most recent connection."""
+
+        clients = {
+            _C1: _client(_C1, kind=kind1, since=since1),
+            _C2: _client(_C2, kind=kind2, since=since2),
+        }
+
+        state = summarize_client_group(clients, [_C1, _C2])
+
+        assert state.online is True
+        assert state.client is clients[expected]
+
+    def test_link_of_active_client(self) -> None:
+        """The link comes from the active client, not another one."""
+
+        busy = ARClientLink(tx_speed=10.0)
+        clients = {
+            _C1: _client(
+                _C1, since=_EARLY, links=[ARClientLink(tx_speed=500.0)]
+            ),
+            _C2: _client(_C2, since=_LATE, links=[busy, ARClientLink()]),
+        }
+
+        state = summarize_client_group(clients, [_C1, _C2])
+
+        assert state.client is clients[_C2]
+        assert state.link is busy
+
+    def test_wired_has_no_link(self) -> None:
+        """An active wired client has no link."""
+
+        clients = {_C1: _client(_C1, kind=_WIRED)}
+
+        state = summarize_client_group(clients, [_C1])
+
+        assert state.client is clients[_C1]
+        assert state.link is None
 
 
-def test_latest_is_newest_online() -> None:
-    """The latest is the online client connected most recently."""
+class TestSummarizeClients:
+    """Tests for summarize_clients."""
 
-    clients = {
-        _C1: _client(_C1, since=_LATE),
-        _C2: _client(_C2, since=_EARLY),
-        _C3: _client(_C3, since=None),
-    }
+    def test_empty(self) -> None:
+        """No clients: no guests, no latest."""
 
-    assert summarize_clients(clients).latest is clients[_C1]
+        summary = summarize_clients({})
 
+        assert summary.guest == 0
+        assert summary.latest is None
 
-def test_latest_skips_offline_and_unconnected() -> None:
-    """Offline or connection-less clients are never the latest."""
+    def test_counts_online_guests(self) -> None:
+        """Only online guests are counted."""
 
-    clients = {
-        _C1: _client(_C1, online=False, since=_LATE),
-        _C2: ARClient(mac=_C2, online=True),
-        _C3: _client(_C3, since=_EARLY),
-    }
+        clients = {
+            _C1: _client(_C1, guest=True),
+            _C2: _client(_C2, guest=True, online=False),
+            _C3: _client(_C3),
+        }
 
-    assert summarize_clients(clients).latest is clients[_C3]
+        assert summarize_clients(clients).guest == 1
+
+    def test_latest_is_newest_online(self) -> None:
+        """The latest is the online client connected most recently."""
+
+        clients = {
+            _C1: _client(_C1, since=_LATE),
+            _C2: _client(_C2, since=_EARLY),
+            _C3: _client(_C3, since=None),
+        }
+
+        assert summarize_clients(clients).latest is clients[_C1]
+
+    def test_latest_skips_offline_and_unconnected(self) -> None:
+        """Offline or connection-less clients are never the latest."""
+
+        clients = {
+            _C1: _client(_C1, online=False, since=_LATE),
+            _C2: ARClient(mac=_C2, online=True),
+            _C3: _client(_C3, since=_EARLY),
+        }
+
+        assert summarize_clients(clients).latest is clients[_C3]

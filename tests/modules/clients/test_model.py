@@ -5,6 +5,7 @@ from __future__ import annotations
 from asusrouter.modules.clients.model import (
     ARClient,
     ARClientConnection,
+    ARClientGroupState,
     ARClientLink,
     ARClientsCount,
     ARClientsSummary,
@@ -89,6 +90,26 @@ class TestARClientsCount:
         other = MacAddress.from_value("AA:BB:CC:DD:EE:01")
 
         assert ARClientsCount(nodes={_MAC: 7, other: 3}).total == 10
+
+
+class TestARClientGroupState:
+    """Tests for ARClientGroupState."""
+
+    def test_defaults(self) -> None:
+        """A bare group state is offline, without client or link."""
+
+        state = ARClientGroupState()
+
+        assert state.online is False
+        assert state.client is None
+        assert state.link is None
+
+    def test_online_with_client(self) -> None:
+        """A group with an active client is online."""
+
+        client = ARClient(mac=MacAddress.from_value("AA:BB:CC:00:00:11"))
+
+        assert ARClientGroupState(client=client).online is True
 
 
 class TestARClientsSummary:

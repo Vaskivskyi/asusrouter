@@ -66,6 +66,20 @@ class ARClient:
 
 
 @dataclass
+class ARClientGroupState:
+    """Combined state of several clients seen as one device."""
+
+    client: ARClient | None = None
+    link: ARClientLink | None = None
+
+    @property
+    def online(self) -> bool:
+        """Whether any client of the group is online."""
+
+        return self.client is not None
+
+
+@dataclass
 class ARClientsCount:
     """Connected clients counts per node."""
 
