@@ -5,6 +5,11 @@ from __future__ import annotations
 from enum import StrEnum
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
+from asusrouter.modules.common.wan import (
+    ARWanAuxState,
+    ARWanState,
+    ARWanStopReason,
+)
 from asusrouter.tools.enum import FromStrMixin
 
 
@@ -32,4 +37,7 @@ class ARWANCapability(FromStrMixin, StrEnum):
 __all__ = [
     "ARDualWanMode",
     "ARWANCapability",
+    "ARWanAuxState",
+    "ARWanState",
+    "ARWanStopReason",
 ]

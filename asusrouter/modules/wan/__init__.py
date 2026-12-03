@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from asusrouter.modules.wan.enums import ARDualWanMode, ARWANCapability
+from asusrouter.modules.wan.enums import (
+    ARDualWanMode,
+    ARWanAuxState,
+    ARWANCapability,
+    ARWanState,
+    ARWanStopReason,
+)
 from asusrouter.modules.wan.source import (
     ARDualWan,
     ARWan,
@@ -26,10 +32,13 @@ __all__ = [
     "ARWan",
     "ARWanAddress",
     "ARWanAggregation",
+    "ARWanAuxState",
     "ARWanPPP",
     "ARWanSoftwire",
     "ARWanSource",
     "ARWanSourceUniversal",
+    "ARWanState",
+    "ARWanStopReason",
     "ARWanUnit",
     "ARWanVlan",
     "ARWanWatchdog",

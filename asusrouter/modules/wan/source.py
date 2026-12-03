@@ -17,7 +17,12 @@ from asusrouter.modules.nvram import (
     async_fetch_values,
 )
 from asusrouter.modules.source import ARDataSource
-from asusrouter.modules.wan.enums import ARDualWanMode
+from asusrouter.modules.wan.enums import (
+    ARDualWanMode,
+    ARWanAuxState,
+    ARWanState,
+    ARWanStopReason,
+)
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int, raw_to_str
 from asusrouter.tools.identifiers import MacAddress
@@ -110,9 +115,9 @@ class ARWanUnit:
     enable: bool = False
     primary: bool = False
     protocol: ARConnectionMethod = ARConnectionMethod.UNKNOWN
-    status: ARConnectionStatus = ARConnectionStatus.UNKNOWN
-    status_sub: ARConnectionStatus = ARConnectionStatus.UNKNOWN
-    status_aux: ARConnectionStatus = ARConnectionStatus.UNKNOWN
+    state: ARWanState = ARWanState.UNKNOWN
+    stop_reason: ARWanStopReason = ARWanStopReason.UNKNOWN
+    aux_state: ARWanAuxState = ARWanAuxState.UNKNOWN
     link: bool = False
     real_ip: IpAddress | None = None
     real_ip_state: bool = False
@@ -137,6 +142,21 @@ class ARWanUnit:
     isp_country: str | None = None
     isp_list: str | None = None
     isp_num: str | None = None
+
+    @property
+    def connected(self) -> bool | None:
+        """Whether the unit is up, None when its state is unknown."""
+
+        if self.state is ARWanState.UNKNOWN:
+            return None
+        # FW UI rule (`state.js`)
+        # TODO: a dual WAN standby unit (failover/fallback, not active) is
+        # also reported connected here, while the UI shows it as standby
+        return (
+            self.state is ARWanState.CONNECTED
+            and self.stop_reason is ARWanStopReason.NONE
+            and self.aux_state is not ARWanAuxState.NO_PHY
+        )
 
 
 @dataclass
@@ -185,6 +205,29 @@ class ARWan:
     aggregation: ARWanAggregation | None = None
     watchdog: ARWanWatchdog | None = None
     internet_status: ARConnectionStatus = ARConnectionStatus.UNKNOWN
+
+    @property
+    def active(self) -> ARWanUnit | None:
+        """The active WAN unit, None when unknown."""
+
+        if self.active_unit is None:
+            return None
+        return self.units.get(self.active_unit)
+
+    @property
+    def internet(self) -> bool | None:
+        """Whether the router has internet, None when unknown."""
+
+        if self.internet_status is ARConnectionStatus.UNKNOWN:
+            return None
+        # `link_internet` can be stale
+        unit = self.active
+        connected = unit.connected if unit is not None else None
+        if connected is None:
+            return None
+        return (
+            connected and self.internet_status is ARConnectionStatus.CONNECTED
+        )
 
 
 # Flat (global) NVRAM members for the WAN state
@@ -460,23 +503,23 @@ def _build_unit(
             index,
             ARConnectionMethod.UNKNOWN,
         ),
-        status=_idx(
+        state=_idx(
             indexed,
             ARNvramIndexType.WAN_STATE,
             index,
-            ARConnectionStatus.UNKNOWN,
+            ARWanState.UNKNOWN,
         ),
-        status_sub=_idx(
+        stop_reason=_idx(
             indexed,
             ARNvramIndexType.WAN_STATE_SUB,
             index,
-            ARConnectionStatus.UNKNOWN,
+            ARWanStopReason.UNKNOWN,
         ),
-        status_aux=_idx(
+        aux_state=_idx(
             indexed,
             ARNvramIndexType.WAN_STATE_AUX,
             index,
-            ARConnectionStatus.UNKNOWN,
+            ARWanAuxState.UNKNOWN,
         ),
         link=bool(values.get(link_member)),
         real_ip=_idx(indexed, ARNvramIndexType.WAN_REALIP, index),
