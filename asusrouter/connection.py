@@ -45,15 +45,13 @@ from asusrouter.error import (
     AsusRouterSSLCertificateError,
     AsusRouterTimeoutError,
 )
+from asusrouter.modules.common.access import ARAccessError
 from asusrouter.modules.endpoint import (
     AREndpoint,
     get_endpoint_payload_sensitivity,
     get_endpoint_raw_payload,
 )
-from asusrouter.modules.endpoint.error import (
-    ARAccessError,
-    handle_access_error,
-)
+from asusrouter.modules.endpoint.error import handle_access_error
 from asusrouter.tools.converters.raw import raw_to_str
 from asusrouter.tools.identifiers import Hostname
 from asusrouter.tools.security import Sensitive
@@ -119,15 +117,6 @@ def _log_request(endpoint: AREndpoint, payload: str | None) -> None:
         endpoint,
         Sensitive(payload, get_endpoint_payload_sensitivity(endpoint)),
     )
-
-
-def _access_error(error: AsusRouterAccessError) -> ARAccessError:
-    """Read the access error code the exception carries."""
-
-    for arg in error.args:
-        if isinstance(arg, ARAccessError):
-            return arg
-    return ARAccessError.UNKNOWN
 
 
 def _check_response(
@@ -453,8 +442,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
             if self._credentials_refused:
                 raise AsusRouterAccessError(
                     "Credentials were refused before, change them to log in",
-                    ARAccessError.CREDENTIALS,
-                    {},
+                    error=ARAccessError.CREDENTIALS,
                 )
             _LOGGER.debug("Initializing connection to %s", self._log_hostname)
 
@@ -479,7 +467,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
             )
             if (
                 isinstance(ex, AsusRouterAccessError)
-                and _access_error(ex) is ARAccessError.CREDENTIALS
+                and ex.error is ARAccessError.CREDENTIALS
             ):
                 self._credentials_refused = True
                 self._log_error(
@@ -609,15 +597,14 @@ class Connection:  # pylint: disable=too-many-instance-attributes
                         return True
                 except AsusRouterAccessError as ex:
                     # Stale credentials are expected while httpd reloads
-                    error = _access_error(ex)
-                    if error is not ARAccessError.CREDENTIALS:
+                    if ex.error is not ARAccessError.CREDENTIALS:
                         _LOGGER.error(
                             "Login on %s was changed, but the device refused "
                             "the new session (%s). The new credentials are "
                             "stored; check the device for a captcha or a "
                             "temporary login lock before reconnecting",
                             self._log_hostname,
-                            error.name,
+                            ex.error.name,
                         )
                         return False
                 except AsusRouterError:
