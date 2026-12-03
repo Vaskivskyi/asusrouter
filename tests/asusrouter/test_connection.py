@@ -176,6 +176,31 @@ async def test_async_connect_seeds_boottime_from_config(
 
 
 @pytest.mark.asyncio
+async def test_identify_without_seed_keeps_the_boot_time(
+    router: AsusRouter,
+    monkeypatch: pytest.MonkeyPatch,
+    make_state: MakeStateFactory,
+) -> None:
+    """A rebuild after a reboot leaves the boot time to the clock read."""
+
+    identity = ARDeviceIdentity()
+    id_state = make_state(ARDeviceSourceUniversal)
+    cast(Any, id_state)._content = identity
+    router._data_states[ARDeviceSourceUniversal] = id_state
+    fetch = AsyncMock(return_value={"x": 1})
+    monkeypatch.setattr(router, "async_fetch_data", fetch)
+
+    assert await router._async_identify() is True
+
+    assert identity.boottime is None
+    assert [call.args for call in fetch.await_args_list] == [
+        (ARDeviceSourceUniversal,),
+        (ARAiMeshSourceUniversal,),
+        (ARClockSourceUniversal,),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_async_connect_clears_unavailable_endpoints(
     router: AsusRouter,
     monkeypatch: pytest.MonkeyPatch,

@@ -156,6 +156,8 @@ class AsusRouter:
 
         # In-flight reboot recovery; holds all requests until it finishes
         self._reboot_recovery: asyncio.Task[None] | None = None
+        # Recovered from a reboot; the next fetch rebuilds the identity
+        self._identity_stale = False
         # Last commanded LED state, reasserted after a reboot (for Merlin)
         self._led_state: bool | None = None
 
@@ -266,23 +268,29 @@ class AsusRouter:
         # Fresh connection — re-evaluate endpoint availability
         self._unavailable_endpoints.clear()
 
+        # A seeded boot time anchors the first stabilization
+        return await self._async_identify(self._config.get(ARConfKey.BOOTTIME))
+
+    async def _async_identify(self, boottime: datetime | None = None) -> bool:
+        """Build the device identity, seeding `boottime` before the clock."""
+
         # Fetch the device description
         result = await self.async_fetch_data(
             ARDeviceSourceUniversal, force=True
         )
-        if result is not None:
-            # Inject username
-            self.description.update_username(self._username)
-            # Seed the live AiMesh topology before any user request, so it
-            # is available on the identity right after connecting
-            await self.async_fetch_data(ARAiMeshSourceUniversal, force=True)
-            # A seeded boot time anchors the first stabilization
-            seeded_boottime = self._config.get(ARConfKey.BOOTTIME)
-            if seeded_boottime is not None:
-                self.description.update_boottime(seeded_boottime)
-            await self.async_fetch_data(ARClockSourceUniversal, force=True)
+        if result is None:
+            return False
 
-        return result is not None
+        # Inject username
+        self.description.update_username(self._username)
+        # Seed the live AiMesh topology before any user request, so it
+        # is available on the identity right after connecting
+        await self.async_fetch_data(ARAiMeshSourceUniversal, force=True)
+        if boottime is not None:
+            self.description.update_boottime(boottime)
+        await self.async_fetch_data(ARClockSourceUniversal, force=True)
+
+        return True
 
     async def async_disconnect(self) -> bool:
         """Disconnect from the device."""
@@ -736,8 +744,8 @@ class AsusRouter:
             source, force=force, **kwargs
         )
 
-        # Check for a reboot
-        if self.description.rebooted:
+        # Check for a reboot, detected or recovered from
+        if self._identity_stale or self.description.rebooted:
             await self._async_handle_reboot()
 
         if not data_state:
@@ -987,7 +995,12 @@ class AsusRouter:
 
         _LOGGER.debug("Triggered method _async_handle_reboot")
 
+        # Cleared first, so concurrent fetches do not handle it again
+        self._identity_stale = False
         self.description.clear_rebooted()
+
+        # A firmware upgrade changes the firmware and support flags
+        await self._async_identify()
 
         # Recover LED off for Merlin
         await async_recover_state(
@@ -1019,6 +1032,8 @@ class AsusRouter:
                 if reconnected:
                     _LOGGER.debug("Device is back online after the reboot")
                     self.description.clear_rebooted()
+                    # Fetching here would wait on this very task
+                    self._identity_stale = True
                     return
                 await asyncio.sleep(_REBOOT_RECOVERY_INTERVAL)
 
