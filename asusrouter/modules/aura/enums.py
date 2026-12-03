@@ -58,6 +58,7 @@ class ARAuraField(FromStrMixin, StrEnum):
     SCHEME_PREV = "scheme_prev"
     SDN = "sdn"  # reserved; not in use
     STATE = "state"  # master LED on/off
+    ZONE_COLORS = "zone_colors"  # active scheme color per zone, or None
     ZONES = "zones"
 
 
