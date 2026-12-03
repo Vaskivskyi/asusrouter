@@ -6,6 +6,8 @@ from typing import Any
 
 import aiohttp
 
+from asusrouter.modules.common.access import ARAccessError
+
 
 class AsusRouterError(Exception):
     """Base class for errors in AsusRouter library."""
@@ -23,7 +25,20 @@ class AsusRouter404Error(AsusRouterError):
 
 
 class AsusRouterAccessError(AsusRouterError):
-    """Access error."""
+    """Access error with the device access error code."""
+
+    def __init__(
+        self,
+        *args: Any,
+        error: ARAccessError = ARAccessError.UNKNOWN,
+        attributes: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """Initialise access error."""
+
+        super().__init__(*args, **kwargs)
+        self.error = error
+        self.attributes = attributes or {}
 
 
 class AsusRouterConnectionError(

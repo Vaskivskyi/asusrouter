@@ -109,9 +109,8 @@ def test_handle_access_error_try_again_includes_timeout(
 
     ex = exinfo.value
     # raised with args: ("Access error", error_enum, attributes)
-    assert ex.args[1] == ARAccessError.TRY_AGAIN
-    assert isinstance(ex.args[2], dict)
-    assert ex.args[2].get("timeout") == timeout
+    assert ex.error is ARAccessError.TRY_AGAIN
+    assert ex.attributes.get("timeout") == timeout
 
 
 def test_handle_access_error_unknown_raises_access_error(
@@ -134,5 +133,5 @@ def test_handle_access_error_unknown_raises_access_error(
         )
 
     ex = exinfo.value
-    assert ex.args[1] == ARAccessError.UNKNOWN
-    assert ex.args[2] == {}
+    assert ex.error is ARAccessError.UNKNOWN
+    assert ex.attributes == {}

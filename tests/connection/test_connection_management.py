@@ -630,7 +630,7 @@ class TestLogin:
         conn = connection_factory()
         mock_send = send_request(conn)
         mock_send.side_effect = AsusRouterAccessError(
-            "Access error", ARAccessError.CREDENTIALS, {}
+            "Access error", error=ARAccessError.CREDENTIALS
         )
 
         with caplog.at_level(logging.ERROR):
@@ -642,7 +642,7 @@ class TestLogin:
         assert conn._credentials_refused is True
         # Every retry would feed the device lockout
         mock_send.assert_awaited_once()
-        assert ARAccessError.CREDENTIALS in raised.value.args
+        assert raised.value.error is ARAccessError.CREDENTIALS
         assert "refused the credentials" in caplog.text
 
     @pytest.mark.parametrize(
@@ -650,9 +650,11 @@ class TestLogin:
         [
             # The device lifts this lock on its own
             AsusRouterAccessError(
-                "Access error", ARAccessError.TRY_AGAIN, {"timeout": 60}
+                "Access error",
+                error=ARAccessError.TRY_AGAIN,
+                attributes={"timeout": 60},
             ),
-            AsusRouterAccessError("Access error", ARAccessError.CAPTCHA, {}),
+            AsusRouterAccessError("Access error", error=ARAccessError.CAPTCHA),
             AsusRouterAccessError("Access error"),
             AsusRouterError("generic"),
         ],
@@ -985,7 +987,7 @@ class TestAsyncSetCredentials:
         mock_connect = async_connect(conn)
         mock_connect.side_effect = [
             AsusRouterAccessError(
-                "Access error", ARAccessError.CREDENTIALS, {}
+                "Access error", error=ARAccessError.CREDENTIALS
             ),
             True,
         ]
@@ -1000,29 +1002,34 @@ class TestAsyncSetCredentials:
         assert mock_connect.await_count == 2
 
     @pytest.mark.parametrize(
-        "args",
+        "error",
         [
             # The device started asking for a captcha
-            ("Access error", ARAccessError.CAPTCHA, {}),
+            AsusRouterAccessError("Access error", error=ARAccessError.CAPTCHA),
             # Too many failed logins already; it is counting down a lock
-            ("Access error", ARAccessError.TRY_AGAIN, {"timeout": 60}),
+            AsusRouterAccessError(
+                "Access error",
+                error=ARAccessError.TRY_AGAIN,
+                attributes={"timeout": 60},
+            ),
             # No code carried at all - not provably a stale-credentials bounce
-            ("Access error",),
+            AsusRouterAccessError("Access error"),
         ],
+        ids=["captcha", "try_again", "no_code"],
     )
     async def test_other_access_error_stops_knocking(
         self,
         connection_factory: ConnectionFactory,
         async_connect: AsyncPatch,
         reset_auth: SyncPatch,
-        args: tuple[Any, ...],
+        error: AsusRouterAccessError,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """Anything but stale credentials aborts before attempts run out."""
 
         conn = connection_factory()
         mock_connect = async_connect(conn)
-        mock_connect.side_effect = AsusRouterAccessError(*args)
+        mock_connect.side_effect = error
         reset_auth(conn)
 
         with (
@@ -1055,7 +1062,7 @@ class TestAsyncSetCredentials:
             blocked.append(conn._credentials_refused)
             conn._credentials_refused = True
             raise AsusRouterAccessError(
-                "Access error", ARAccessError.CREDENTIALS, {}
+                "Access error", error=ARAccessError.CREDENTIALS
             )
 
         async_connect(conn).side_effect = refuse

@@ -46,6 +46,7 @@ from asusrouter.modules.clock import (
     ARClockSource,
     ARClockSourceUniversal,
 )
+from asusrouter.modules.common.access import ARAccessError
 from asusrouter.modules.device import ARDeviceSourceUniversal
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import (
@@ -53,7 +54,6 @@ from asusrouter.modules.endpoint import (
     get_endpoint_reader,
     get_endpoint_request_type,
 )
-from asusrouter.modules.endpoint.error import ARAccessError
 from asusrouter.modules.led import ARLedAction, async_recover_state
 from asusrouter.modules.source import (
     ARDataCollection,
@@ -364,40 +364,47 @@ class AsusRouter:
             )
             return None
 
+        try:
+            return await self._async_query(endpoint, request)
+        except AsusRouterAccessError as ex:
+            if ex.error is not ARAccessError.AUTHORIZATION:
+                raise
+
+        # An expired session gets one retry on a new connection
+        self._async_drop_connection()
+        await asyncio.sleep(_AUTH_RETRY_DELAY)
+        return await self._async_query(endpoint, request)
+
+    async def _async_query(
+        self, endpoint: AREndpoint, request: str | None
+    ) -> str | None:
+        """Query an endpoint once, None when it is unavailable."""
+
         request_type = get_endpoint_request_type(endpoint)
+        try:
+            status, _, content = await self._connection.async_query(
+                endpoint, payload=request, request_type=request_type
+            )
+        except AsusRouter404Error:
+            _LOGGER.debug(
+                "Endpoint %s not found, marking unavailable", endpoint
+            )
+            self._unavailable_endpoints.add(endpoint)
+            return None
 
-        for attempt in range(2):
-            try:
-                status, _, content = await self._connection.async_query(
-                    endpoint, payload=request, request_type=request_type
-                )
-                _LOGGER.debug("Response %s from %s", status, endpoint)
-                # Legacy can return a 200 with redirect instead of 404
-                if is_redirect_page(content):
-                    _LOGGER.debug(
-                        "Endpoint %s returned a redirect, marking unavailable",
-                        endpoint,
-                    )
-                    self._unavailable_endpoints.add(endpoint)
-                    return None
-                recorder = active_recorder()
-                if recorder is not None:
-                    recorder.record(endpoint, request_type, request, content)
-                return content
-            except AsusRouter404Error:
-                _LOGGER.debug(
-                    "Endpoint %s not found, marking unavailable", endpoint
-                )
-                self._unavailable_endpoints.add(endpoint)
-                return None
-            except AsusRouterAccessError as ex:
-                if ex.args[1] != ARAccessError.AUTHORIZATION or attempt > 0:
-                    raise
-                self._async_drop_connection()
-                await asyncio.sleep(_AUTH_RETRY_DELAY)
-
-        # Unreachable: the retry loop always returns or raises
-        return None
+        _LOGGER.debug("Response %s from %s", status, endpoint)
+        # Legacy can return a 200 with redirect instead of 404
+        if is_redirect_page(content):
+            _LOGGER.debug(
+                "Endpoint %s returned a redirect, marking unavailable",
+                endpoint,
+            )
+            self._unavailable_endpoints.add(endpoint)
+            return None
+        recorder = active_recorder()
+        if recorder is not None:
+            recorder.record(endpoint, request_type, request, content)
+        return content
 
     async def async_read(
         self,

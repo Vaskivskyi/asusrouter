@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from enum import IntEnum
 import logging
 from typing import Any
 
@@ -12,32 +11,11 @@ from asusrouter.error import (
     AsusRouterLogoutError,
     AsusRouterRequestFormatError,
 )
+from asusrouter.modules.common.access import ARAccessError
 from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.tools.enum import FromIntMixin
 from asusrouter.tools.readers import read_json_content
 
 _LOGGER = logging.getLogger(__name__)
-
-
-class ARAccessError(FromIntMixin, IntEnum):
-    """Access error enum."""
-
-    UNKNOWN = UNKNOWN_MEMBER
-
-    SUCCESS = HTTPStatus.OK
-
-    NO_ERROR = 0
-    NO_TOKEN = 1
-    AUTHORIZATION = 2
-    CREDENTIALS = 3
-    NO_REFERER = 4
-    WEB_NO_REFERER = 5
-    REFERER_FAILED = 6
-    TRY_AGAIN = 7
-    LOGOUT = 8
-    ANOTHER = 9
-    CAPTCHA = 10
-    RESET_REQUIRED = 11
 
 
 def handle_access_error(
@@ -83,7 +61,11 @@ def handle_access_error(
 
     # Return
     raise AsusRouterAccessError(
-        "Access error",
-        error,
-        attributes,
+        "Access error", error=error, attributes=attributes
     )
+
+
+__all__ = [
+    "ARAccessError",
+    "handle_access_error",
+]

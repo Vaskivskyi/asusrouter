@@ -99,7 +99,9 @@ class TestAsyncFetch:
     ) -> None:
         """Drops the connection, sleeps 1s, then retries exactly once."""
 
-        auth_error = AsusRouterAccessError("auth", ARAccessError.AUTHORIZATION)
+        auth_error = AsusRouterAccessError(
+            "auth", error=ARAccessError.AUTHORIZATION
+        )
         conn.async_query = AsyncMock(
             side_effect=[auth_error, (200, {}, "retried content")]
         )
@@ -118,10 +120,14 @@ class TestAsyncFetch:
         "side_effect",
         [
             [
-                AsusRouterAccessError("auth", ARAccessError.AUTHORIZATION),
-                AsusRouterAccessError("auth", ARAccessError.AUTHORIZATION),
+                AsusRouterAccessError(
+                    "auth", error=ARAccessError.AUTHORIZATION
+                ),
+                AsusRouterAccessError(
+                    "auth", error=ARAccessError.AUTHORIZATION
+                ),
             ],
-            AsusRouterAccessError("other", ARAccessError.CREDENTIALS),
+            AsusRouterAccessError("other", error=ARAccessError.CREDENTIALS),
         ],
         ids=["auth_error_twice", "non_auth_access_error"],
     )
