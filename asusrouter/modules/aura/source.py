@@ -39,7 +39,7 @@ _COLOR_SOURCES: tuple[ARNvramIndexSource, ...] = tuple(
 )
 
 # Full NVRAM request for the Aura state, built once
-_AURA_REQUEST: tuple[ARNvramItem, ...] = (
+AURA_REQUEST: tuple[ARNvramItem, ...] = (
     ARNvramType.AURA,
     ARNvramType.AURA_SCHEME,
     ARNvramType.AURA_SCHEME_PREV,
@@ -70,7 +70,7 @@ async def fetch_state(
     if not aura_supported(identity):
         return {}
 
-    return await async_fetch_values(fetch_data_callback, _AURA_REQUEST)
+    return await async_fetch_values(fetch_data_callback, AURA_REQUEST)
 
 
 def _parse_scheme_colors(

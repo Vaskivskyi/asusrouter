@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import AsyncMock
+
+import pytest
 
 from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.modules.vpn.client.action import ARVpnClientAction, run_action
+from asusrouter.modules.vpn.client.source import ARVpnClientSourceUniversal
 from asusrouter.modules.vpn.enums import ARVpnProtocol
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 
@@ -203,3 +207,36 @@ class TestRunAction:
             '"rc_service":"stop_vpnclient1"'
             in callback.await_args.kwargs["request"]
         )
+
+
+class TestRunActionExpire:
+    """Cache invalidation after a VPN client action."""
+
+    @pytest.mark.parametrize(
+        ("reply", "expected"),
+        [
+            (
+                "NOT MODIFIED",
+                [ARVpnClientSourceUniversal, ARNvramType.VPNC_CLIENTLIST],
+            ),
+            (None, []),
+        ],
+        ids=["success", "failure"],
+    )
+    async def test_expire(
+        self, reply: str | None, expected: list[Any]
+    ) -> None:
+        """Only a successful action expires the clients and the clientlist."""
+
+        expire = AsyncMock()
+        await run_action(
+            AsyncMock(),
+            ARVpnClientAction(ARVpnProtocol.WIREGUARD, False, unit=5),
+            fetch_data_callback=AsyncMock(
+                return_value={ARNvramType.VPNC_CLIENTLIST: _CLIENTLIST}
+            ),
+            fetch_raw_callback=AsyncMock(return_value=reply),
+            expire_callback=expire,
+        )
+
+        assert [call.args[0] for call in expire.await_args_list] == expected

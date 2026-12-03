@@ -11,6 +11,7 @@ from asusrouter.modules.service.action import (
     async_run_service,
 )
 from asusrouter.modules.wifi.enums import ARWiFiBand
+from asusrouter.modules.wifi.source import ARWiFiSourceUniversal
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.types import ARCallbackType
 
@@ -40,6 +41,7 @@ async def run_action(
     action: ARWiFiAction,
     *,
     fetch_raw_callback: ARCallbackType | None = None,
+    expire_callback: ARCallbackType | None = None,
     identity: ARDeviceIdentity | None = None,
     **kwargs: Any,
 ) -> ARServiceResult:
@@ -51,12 +53,18 @@ async def run_action(
 
     unit = wifi[action.band]
     arguments = {f"wl{unit}_radio": int(action.state)}
-    return await async_run_service(
+    result = await async_run_service(
         callback,
         ARService.WIRELESS_RESTART,
         arguments=arguments,
         fetch_raw_callback=fetch_raw_callback,
     )
+
+    # Drop the now-stale cached radios
+    if result.success and expire_callback is not None:
+        await expire_callback(ARWiFiSourceUniversal)
+
+    return result
 
 
 ARCallReg.register_action(ARWiFiAction, run_action=run_action)

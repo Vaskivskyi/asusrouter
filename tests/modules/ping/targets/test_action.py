@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import AsyncMock
+
+import pytest
 
 from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.action import ARActionType
@@ -20,7 +23,10 @@ from asusrouter.modules.ping.targets.action import (
     _normalize,
     _remove,
 )
-from asusrouter.modules.ping.targets.source import _parse_targets
+from asusrouter.modules.ping.targets.source import (
+    ARPingTargetsSourceUniversal,
+    _parse_targets,
+)
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers.ip import IpAddress
 
@@ -354,3 +360,30 @@ class TestRunAction:
         )
 
         assert result.success is False
+
+
+class TestRunActionExpire:
+    """Cache invalidation after a ping targets action."""
+
+    @pytest.mark.parametrize(
+        ("modified", "expected"),
+        [
+            (
+                "1",
+                [ARPingTargetsSourceUniversal, ARNvramType.DNS_PING_LIST],
+            ),
+            ("0", []),
+        ],
+        ids=["success", "failure"],
+    )
+    async def test_expire(self, modified: str, expected: list[Any]) -> None:
+        """Only a successful write expires the targets and their list."""
+
+        expire = AsyncMock()
+        await run_action(
+            AsyncMock(return_value={MODIFY_KEY: modified}),
+            ARPingTargetsAction(ARActionType.CLEAN),
+            expire_callback=expire,
+        )
+
+        assert [call.args[0] for call in expire.await_args_list] == expected

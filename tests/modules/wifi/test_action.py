@@ -6,11 +6,14 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
+import pytest
+
 from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.modules.wifi.action import ARWiFiAction, run_action
+from asusrouter.modules.wifi.source import ARWiFiSourceUniversal
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 
 _WIFI = {ARWiFiBand.BAND_2G1: 0, ARWiFiBand.BAND_5G1: 1}
@@ -113,3 +116,28 @@ class TestRunAction:
 
         assert result == ARServiceResult(success=False)
         callback.assert_not_awaited()
+
+
+class TestRunActionExpire:
+    """Cache invalidation after a WiFi action."""
+
+    @pytest.mark.parametrize(
+        ("reply", "expected"),
+        [("NOT MODIFIED", [ARWiFiSourceUniversal]), (None, [])],
+        ids=["success", "failure"],
+    )
+    async def test_expire(
+        self, reply: str | None, expected: list[Any]
+    ) -> None:
+        """Only a successful action expires the radios."""
+
+        expire = AsyncMock()
+        await run_action(
+            AsyncMock(),
+            ARWiFiAction(ARWiFiBand.BAND_5G1, True),
+            fetch_raw_callback=AsyncMock(return_value=reply),
+            expire_callback=expire,
+            identity=_identity(_WIFI),
+        )
+
+        assert [call.args[0] for call in expire.await_args_list] == expected

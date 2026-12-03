@@ -2,23 +2,25 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from asusrouter.modules.action import ARAction
-from asusrouter.modules.nvram import ARNvramType, async_get_value
+from asusrouter.modules.nvram import (
+    ARNvramType,
+    async_expire_values,
+    async_get_value,
+)
 from asusrouter.modules.service.action import (
     ARServiceInput,
     ARServiceResult,
     async_run_service,
 )
 from asusrouter.modules.vpn.client import classic, fusion
+from asusrouter.modules.vpn.client.source import ARVpnClientSourceUniversal
 from asusrouter.modules.vpn.enums import ARVpnProtocol
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_str
 from asusrouter.tools.types import ARCallbackType
-
-if TYPE_CHECKING:
-    from asusrouter.modules.device.identity import ARDeviceIdentity
 
 
 class ARVpnClientAction(ARAction):
@@ -51,7 +53,7 @@ async def run_action(
     *,
     fetch_data_callback: ARCallbackType | None = None,
     fetch_raw_callback: ARCallbackType | None = None,
-    identity: ARDeviceIdentity | None = None,
+    expire_callback: ARCallbackType | None = None,
     **kwargs: Any,
 ) -> ARServiceResult:
     """Toggle the action's VPN client on whichever backend the device uses."""
@@ -78,12 +80,19 @@ async def run_action(
         return ARServiceResult(success=False)
 
     services, arguments = payload
-    return await async_run_service(
+    result = await async_run_service(
         callback,
         services,
         arguments=arguments,
         fetch_raw_callback=fetch_raw_callback,
     )
+
+    # Drop the now-stale cached clients and the clientlist read above
+    if result.success and expire_callback is not None:
+        await expire_callback(ARVpnClientSourceUniversal)
+        await async_expire_values(expire_callback, ARNvramType.VPNC_CLIENTLIST)
+
+    return result
 
 
 ARCallReg.register_action(ARVpnClientAction, run_action=run_action)
