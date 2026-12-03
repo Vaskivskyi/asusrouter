@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.ddns.enums import (
+    ACTIVE_STATUSES,
     ARDdnsField,
     ARDdnsServer,
     ARDdnsStatus,
@@ -68,13 +69,14 @@ def read_status(raw: Any) -> ARDdnsStatus:
     return ARDdnsStatus.UNKNOWN
 
 
-def _read_server(raw: Any) -> ARDdnsServer | None:
-    """Read the DDNS server, None when not selected."""
+def _read_server(raw: Any) -> ARDdnsServer | str | None:
+    """Read the DDNS server, the raw string when not listed."""
 
     value = raw_to_str(raw)
     if value is None:
         return None
-    return ARDdnsServer.from_value(value)
+    server = ARDdnsServer.from_value(value)
+    return value if server is ARDdnsServer.UNKNOWN else server
 
 
 def _read_state(raw: Any) -> bool:
@@ -147,9 +149,14 @@ def translate_state(
     if not isinstance(data, dict) or not data:
         return {}
 
-    return {
+    result = {
         field: convert(data.get(key)) for key, field, convert in _TRANSLATION
     }
+    result[ARDdnsField.ACTIVE] = (
+        result[ARDdnsField.STATE]
+        and result[ARDdnsField.STATUS] in ACTIVE_STATUSES
+    )
+    return result
 
 
 ARCallReg.register_source(
