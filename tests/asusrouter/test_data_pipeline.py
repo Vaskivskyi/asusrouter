@@ -795,7 +795,11 @@ class TestAsyncFetchData:
         return identity
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("rebooted", [True, False], ids=["reboot", "none"])
+    @pytest.mark.parametrize(
+        ("rebooted", "stale"),
+        [(True, False), (False, True), (False, False)],
+        ids=["reboot", "recovered", "none"],
+    )
     async def test_fetch_handles_reboot(
         self,
         router: AsusRouter,
@@ -803,10 +807,12 @@ class TestAsyncFetchData:
         make_state: MakeStateFactory,
         monkeypatch: pytest.MonkeyPatch,
         rebooted: bool,
+        stale: bool,
     ) -> None:
-        """The reboot handler runs only when the identity flags a reboot."""
+        """The reboot handler runs on a detected or recovered reboot only."""
 
         self._seed_identity(router, make_state, rebooted)
+        router._identity_stale = stale
         monkeypatch.setattr(
             router, "_async_get_data_state", AsyncMock(return_value={})
         )
@@ -815,7 +821,7 @@ class TestAsyncFetchData:
 
         await router.async_fetch_data(source)
 
-        assert handler.await_count == (1 if rebooted else 0)
+        assert handler.await_count == (1 if rebooted or stale else 0)
 
     @pytest.mark.asyncio
     async def test_handle_reboot_clears_flag(
@@ -826,10 +832,37 @@ class TestAsyncFetchData:
         """The reboot handler clears the identity flag."""
 
         identity = self._seed_identity(router, make_state, rebooted=True)
+        router._identity_stale = True
 
         await router._async_handle_reboot()
 
         assert identity.rebooted is False
+        assert router._identity_stale is False
+
+    @pytest.mark.asyncio
+    async def test_handle_reboot_rebuilds_identity_first(
+        self,
+        router: AsusRouter,
+        make_state: MakeStateFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The identity is rebuilt before the LED is recovered on it."""
+
+        self._seed_identity(router, make_state, rebooted=True)
+        order: list[str] = []
+        monkeypatch.setattr(
+            router,
+            "_async_identify",
+            AsyncMock(side_effect=lambda: order.append("identify")),
+        )
+        monkeypatch.setattr(
+            "asusrouter.asusrouter.async_recover_state",
+            AsyncMock(side_effect=lambda *_a, **_k: order.append("led")),
+        )
+
+        await router._async_handle_reboot()
+
+        assert order == ["identify", "led"]
 
     @pytest.mark.asyncio
     async def test_handle_reboot_recovers_led(
@@ -1071,6 +1104,7 @@ class TestRebootRecovery:
         await router._async_recover_after_reboot()
 
         assert identity.rebooted is False
+        assert router._identity_stale is True  # rebuilt by the next fetch
         assert router._reboot_recovery is None
         assert connect.await_count == 2
 
@@ -1136,6 +1170,7 @@ class TestRebootRecovery:
         await router._async_recover_after_reboot()
 
         assert identity.rebooted is True
+        assert router._identity_stale is False
         assert router._reboot_recovery is None
         connect.assert_not_awaited()
 
