@@ -9,6 +9,11 @@ from asusrouter.modules.common.connection import (
     ARConnectionMethod,
     ARConnectionStatus,
 )
+from asusrouter.modules.common.wan import (
+    ARWanAuxState,
+    ARWanState,
+    ARWanStopReason,
+)
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request
 from asusrouter.modules.nvram.enums import ARNvramIndexType, ARNvramType
@@ -103,9 +108,9 @@ _TRANSLATION: dict[ARNvramType | ARNvramIndexType, ARCallableType] = {
     ARNvramIndexType.WAN_PROTO: ARConnectionMethod.from_value,
     ARNvramIndexType.WAN_REALIP: IpAddress.from_value_safe,
     ARNvramIndexType.WAN_REALIP_STATE: raw_to_bool,
-    ARNvramIndexType.WAN_STATE: ARConnectionStatus.from_value,
-    ARNvramIndexType.WAN_STATE_AUX: ARConnectionStatus.from_value,
-    ARNvramIndexType.WAN_STATE_SUB: ARConnectionStatus.from_value,
+    ARNvramIndexType.WAN_STATE: ARWanState.from_value,
+    ARNvramIndexType.WAN_STATE_AUX: ARWanAuxState.from_value,
+    ARNvramIndexType.WAN_STATE_SUB: ARWanStopReason.from_value,
     ARNvramIndexType.WAN_VID: raw_to_int,
     # WAN per-unit addresses
     ARNvramIndexType.WAN_DNS: read_ip_list,

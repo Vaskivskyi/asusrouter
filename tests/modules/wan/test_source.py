@@ -20,8 +20,11 @@ from asusrouter.modules.nvram import (
 from asusrouter.modules.wan import (
     ARDualWanMode,
     ARWan,
+    ARWanAuxState,
     ARWanSource,
     ARWanSourceUniversal,
+    ARWanState,
+    ARWanStopReason,
     ARWanUnit,
     fetch_state,
     translate_state,
@@ -70,13 +73,9 @@ def _full_values() -> dict[Any, Any]:
         _idx(ARNvramIndexType.WAN_ENABLE, 0): True,
         _idx(ARNvramIndexType.WAN_PRIMARY, 0): True,
         _idx(ARNvramIndexType.WAN_PROTO, 0): ARConnectionMethod.PPPOE,
-        _idx(ARNvramIndexType.WAN_STATE, 0): ARConnectionStatus.CONNECTED,
-        _idx(ARNvramIndexType.WAN_STATE_SUB, 0): (
-            ARConnectionStatus.DISCONNECTED
-        ),
-        _idx(ARNvramIndexType.WAN_STATE_AUX, 0): (
-            ARConnectionStatus.DISCONNECTED
-        ),
+        _idx(ARNvramIndexType.WAN_STATE, 0): ARWanState.CONNECTED,
+        _idx(ARNvramIndexType.WAN_STATE_SUB, 0): ARWanStopReason.NONE,
+        _idx(ARNvramIndexType.WAN_STATE_AUX, 0): ARWanAuxState.NONE,
         _idx(ARNvramIndexType.WAN_REALIP, 0): IpAddress.from_value("5.6.7.8"),
         _idx(ARNvramIndexType.WAN_REALIP_STATE, 0): True,
         # Unit 0 addresses
@@ -262,7 +261,10 @@ class TestTranslateState:
         assert unit.enable is True
         assert unit.primary is True
         assert unit.protocol is ARConnectionMethod.PPPOE
-        assert unit.status is ARConnectionStatus.CONNECTED
+        assert unit.state is ARWanState.CONNECTED
+        assert unit.stop_reason is ARWanStopReason.NONE
+        assert unit.aux_state is ARWanAuxState.NONE
+        assert unit.connected is True
         assert unit.link is True
         assert unit.real_ip == IpAddress.from_value("5.6.7.8")
         assert unit.real_ip_state is True
@@ -307,7 +309,10 @@ class TestTranslateState:
         unit = translate_state(_full_values()).units[1]
         assert unit.enable is False
         assert unit.protocol is ARConnectionMethod.UNKNOWN
-        assert unit.status is ARConnectionStatus.UNKNOWN
+        assert unit.state is ARWanState.UNKNOWN
+        assert unit.stop_reason is ARWanStopReason.UNKNOWN
+        assert unit.aux_state is ARWanAuxState.UNKNOWN
+        assert unit.connected is None
         assert unit.link is False
         assert unit.main.ip is None
         assert unit.mtu is None
@@ -368,6 +373,142 @@ class TestTranslateState:
         )
         assert wan.dualwan is not None
         assert wan.dualwan.state is False
+
+
+_UP = ARWanUnit(
+    index=0,
+    state=ARWanState.CONNECTED,
+    stop_reason=ARWanStopReason.NONE,
+    aux_state=ARWanAuxState.NONE,
+)
+_DOWN = ARWanUnit(index=0, state=ARWanState.DISCONNECTED)
+
+
+class TestUnitConnected:
+    """Tests for ARWanUnit.connected."""
+
+    @pytest.mark.parametrize(
+        ("state", "stop_reason", "aux_state", "expected"),
+        [
+            (
+                ARWanState.CONNECTED,
+                ARWanStopReason.NONE,
+                ARWanAuxState.NONE,
+                True,
+            ),
+            # Not a stop in the FW rule
+            (
+                ARWanState.CONNECTED,
+                ARWanStopReason.NONE,
+                ARWanAuxState.NO_INTERNET_ACTIVITY,
+                True,
+            ),
+            (
+                ARWanState.CONNECTED,
+                ARWanStopReason.NONE,
+                ARWanAuxState.NO_PHY,
+                False,
+            ),
+            (
+                ARWanState.CONNECTED,
+                ARWanStopReason.PPP_AUTH_FAIL,
+                ARWanAuxState.NONE,
+                False,
+            ),
+            (
+                ARWanState.CONNECTED,
+                ARWanStopReason.UNKNOWN,
+                ARWanAuxState.UNKNOWN,
+                False,
+            ),
+            (
+                ARWanState.STOPPED,
+                ARWanStopReason.NONE,
+                ARWanAuxState.NONE,
+                False,
+            ),
+            (
+                ARWanState.DISABLED,
+                ARWanStopReason.NONE,
+                ARWanAuxState.NONE,
+                False,
+            ),
+            (
+                ARWanState.UNKNOWN,
+                ARWanStopReason.NONE,
+                ARWanAuxState.NONE,
+                None,
+            ),
+        ],
+    )
+    def test_connected(
+        self,
+        state: ARWanState,
+        stop_reason: ARWanStopReason,
+        aux_state: ARWanAuxState,
+        expected: bool | None,
+    ) -> None:
+        """The unit is up only as the FW UI rule says."""
+
+        unit = ARWanUnit(
+            index=0, state=state, stop_reason=stop_reason, aux_state=aux_state
+        )
+
+        assert unit.connected is expected
+
+
+class TestWanActive:
+    """Tests for ARWan.active."""
+
+    def test_active(self) -> None:
+        """The active unit is looked up by index."""
+
+        assert ARWan(active_unit=0, units={0: _UP}).active is _UP
+
+    @pytest.mark.parametrize(
+        ("active_unit", "units"),
+        [(None, {0: _UP}), (1, {0: _UP})],
+        ids=["no_active_unit", "missing_unit"],
+    )
+    def test_none(
+        self, active_unit: int | None, units: dict[int, Any]
+    ) -> None:
+        """No active unit, or one not reported, gives None."""
+
+        assert ARWan(active_unit=active_unit, units=units).active is None
+
+
+class TestWanInternet:
+    """Tests for ARWan.internet."""
+
+    @pytest.mark.parametrize(
+        ("status", "unit", "expected"),
+        [
+            (ARConnectionStatus.CONNECTED, _UP, True),
+            # Stale internet status
+            (ARConnectionStatus.CONNECTED, _DOWN, False),
+            (ARConnectionStatus.DISCONNECTED, _UP, False),
+            (ARConnectionStatus.ERROR, _UP, False),
+            (ARConnectionStatus.UNKNOWN, _UP, None),
+            (ARConnectionStatus.CONNECTED, ARWanUnit(index=0), None),
+            (ARConnectionStatus.CONNECTED, None, None),
+        ],
+    )
+    def test_internet(
+        self,
+        status: ARConnectionStatus,
+        unit: ARWanUnit | None,
+        expected: bool | None,
+    ) -> None:
+        """Internet needs both the status and the active unit up."""
+
+        wan = ARWan(
+            active_unit=0,
+            units={} if unit is None else {0: unit},
+            internet_status=status,
+        )
+
+        assert wan.internet is expected
 
 
 def test_module_registers_source() -> None:

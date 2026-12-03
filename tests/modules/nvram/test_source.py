@@ -9,6 +9,11 @@ import pytest
 
 from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
 from asusrouter.modules.common.connection import ARConnectionStatus
+from asusrouter.modules.common.wan import (
+    ARWanAuxState,
+    ARWanState,
+    ARWanStopReason,
+)
 from asusrouter.modules.endpoint.hooks import ARHook
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
@@ -223,8 +228,31 @@ class TestTranslateStateIndexed:
         ipaddr = ARNvramIndexSource(ARNvramIndexType.WAN_IPADDR, 0)
         result = translate_state({state: "2", ipaddr: "1.2.3.4"})
 
-        assert result[state] is ARConnectionStatus.CONNECTED
+        assert result[state] is ARWanState.CONNECTED
         assert result[ipaddr] == IpAddress.from_value("1.2.3.4")
+
+    @pytest.mark.parametrize(
+        ("member", "raw", "expected"),
+        [
+            (ARNvramIndexType.WAN_STATE, "4", ARWanState.STOPPED),
+            (ARNvramIndexType.WAN_STATE, "5", ARWanState.DISABLED),
+            (
+                ARNvramIndexType.WAN_STATE_SUB,
+                "2",
+                ARWanStopReason.PPP_AUTH_FAIL,
+            ),
+            (ARNvramIndexType.WAN_STATE_AUX, "1", ARWanAuxState.NO_PHY),
+            (ARNvramIndexType.WAN_STATE, "x", ARWanState.UNKNOWN),
+        ],
+    )
+    def test_wan_states(
+        self, member: ARNvramIndexType, raw: str, expected: Any
+    ) -> None:
+        """WAN unit states translate with their own FW value tables."""
+
+        source = ARNvramIndexSource(member, 0)
+
+        assert translate_state({source: raw})[source] is expected
 
     def test_indexed_untranslated_preserved(self) -> None:
         """An indexed member without a translator is kept as-is."""
