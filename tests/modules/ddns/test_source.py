@@ -150,6 +150,7 @@ class TestTranslateState:
         result = translate_state(_FULL_DATA)
 
         assert result[ARDdnsField.STATE] is True
+        assert result[ARDdnsField.ACTIVE] is True
         assert result[ARDdnsField.SERVER] is ARDdnsServer.ASUS
         assert str(result[ARDdnsField.HOSTNAME]) == "myhome.asuscomm.com"
         assert str(result[ARDdnsField.HOSTNAME_OLD]) == "taken.asuscomm.com"
@@ -173,6 +174,7 @@ class TestTranslateState:
         result = translate_state({"ddns_enable_x": "0"})
 
         assert result[ARDdnsField.STATE] is False
+        assert result[ARDdnsField.ACTIVE] is False
         assert result[ARDdnsField.SERVER] is None
         assert result[ARDdnsField.HOSTNAME] is None
         assert result[ARDdnsField.HOSTNAME_OLD] is None
@@ -194,11 +196,30 @@ class TestTranslateState:
         ("raw", "expected"),
         [
             ("WWW.DYNDNS.ORG(CUSTOM)", ARDdnsServer.DYNDNS_CUSTOM),
-            ("NOT.A.SERVER", ARDdnsServer.UNKNOWN),
+            ("NOT.A.SERVER", "NOT.A.SERVER"),
         ],
+        ids=["listed", "unlisted"],
     )
-    def test_server(self, raw: str, expected: ARDdnsServer) -> None:
-        """Server strings resolve to enum members."""
+    def test_server(self, raw: str, expected: ARDdnsServer | str) -> None:
+        """Listed servers resolve to enum members, others keep the string."""
 
         result = translate_state({"ddns_server_x": raw})
-        assert result[ARDdnsField.SERVER] is expected
+        assert result[ARDdnsField.SERVER] == expected
+        assert type(result[ARDdnsField.SERVER]) is type(expected)
+
+    @pytest.mark.parametrize(
+        ("state", "status", "expected"),
+        [
+            ("1", "200", True),
+            ("0", "200", False),
+            ("1", "auth_fail", False),
+        ],
+        ids=["active", "disabled", "failed"],
+    )
+    def test_active(self, state: str, status: str, expected: bool) -> None:
+        """Active means enabled with a successful registration."""
+
+        result = translate_state(
+            {"ddns_enable_x": state, "ddns_return_code_chk": status}
+        )
+        assert result[ARDdnsField.ACTIVE] is expected

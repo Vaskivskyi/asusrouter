@@ -24,6 +24,7 @@ class ARDdnsField(FromStrMixin, StrEnum):
 
     UNKNOWN = UNKNOWN_MEMBER_STR
 
+    ACTIVE = "active"  # enabled with a successful registration
     HOSTNAME = "hostname"
     HOSTNAME_OLD = "hostname_old"
     IP_ADDRESS = "ip_address"  # last registered WAN IP
@@ -31,7 +32,7 @@ class ARDdnsField(FromStrMixin, StrEnum):
     PASSWORD = "password"
     REFRESH_INTERVAL = "refresh_interval"  # days, Merlin only
     REPLACE_STATUS = "replace_status"
-    SERVER = "server"
+    SERVER = "server"  # unlisted providers keep the raw string
     STATE = "state"
     STATUS = "status"
     TOKEN_STATE = "token_state"  # hostname bound to app account
