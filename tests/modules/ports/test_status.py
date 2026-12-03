@@ -282,6 +282,7 @@ class TestReadPort:
         port = read_port("L4", values)
 
         assert port[P.NATIVE_NAME] == "L4"
+        assert port[P.KIND] is ARPortType.ETHERNET
         assert port[P.STATE] is True
         assert port[P.LINK_RATE] == ARPortSpeed.MBPS_1000
         assert port[P.MAX_RATE] == ARPortSpeed.MBPS_1000
@@ -310,6 +311,7 @@ class TestReadPort:
 
         port = read_port("U1", values)
 
+        assert port[P.KIND] is ARPortType.USB
         assert port[P.ROLE] == ARPortType.USB
         assert port[P.MAX_RATE] == ARUSBSpeed.USB3
         assert port[P.LINK_RATE] == ARUSBSpeed.DOWN

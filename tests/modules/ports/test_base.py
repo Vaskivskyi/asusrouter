@@ -12,6 +12,7 @@ from asusrouter.modules.ports import (
     ARPortType,
     ARUSBSpeed,
     read_port_capabilities,
+    read_port_kind,
     read_port_speed,
     read_port_type,
 )
@@ -88,6 +89,22 @@ def test_read_port_type(
     """Test read_port_type."""
 
     assert read_port_type(capabilities) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("U1", ARPortType.USB),
+        ("L1", ARPortType.ETHERNET),
+        ("W0", ARPortType.ETHERNET),
+        ("AI", ARPortType.ETHERNET),
+        ("SFP", ARPortType.ETHERNET),
+    ],
+)
+def test_read_port_kind(name: str, expected: ARPortType) -> None:
+    """Test read_port_kind."""
+
+    assert read_port_kind(name) is expected
 
 
 @pytest.mark.parametrize(

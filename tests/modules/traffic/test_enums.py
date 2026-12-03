@@ -4,19 +4,24 @@ from __future__ import annotations
 
 import pytest
 
-from asusrouter.modules.traffic.enums import ARTrafficType
+from asusrouter.modules.traffic.enums import ARTrafficPath, ARTrafficType
+
+_MEMBERS = [*ARTrafficPath, *ARTrafficType]
 
 
-@pytest.mark.parametrize("member", list(ARTrafficType), ids=lambda m: m.name)
-def test_value_round_trips(member: ARTrafficType) -> None:
+@pytest.mark.parametrize(
+    "member", _MEMBERS, ids=lambda m: f"{type(m).__name__}.{m.name}"
+)
+def test_value_round_trips(member: ARTrafficPath | ARTrafficType) -> None:
     """Every member resolves from its own stored value."""
 
-    assert ARTrafficType.from_value(member.value) is member
+    assert type(member).from_value(member.value) is member
 
 
-def test_unknown_fallback() -> None:
+@pytest.mark.parametrize("enum", [ARTrafficPath, ARTrafficType])
+def test_unknown_fallback(
+    enum: type[ARTrafficPath | ARTrafficType],
+) -> None:
     """An unrecognised value falls back to UNKNOWN."""
 
-    assert ARTrafficType.from_value("zzz-not-a-real-enum-value") is (
-        ARTrafficType.UNKNOWN
-    )
+    assert enum.from_value("zzz-not-a-real-enum-value") is enum.UNKNOWN

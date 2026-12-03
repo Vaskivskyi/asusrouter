@@ -6,6 +6,7 @@ from asusrouter.modules.ports.base import (
     ARPortCableState,
     ARPortsData,
     read_port_capabilities,
+    read_port_kind,
     read_port_speed,
     read_port_type,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "ARUSBDeviceType",
     "fetch_state",
     "read_port_capabilities",
+    "read_port_kind",
     "read_port_speed",
     "read_port_type",
     "translate_state",

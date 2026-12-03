@@ -4,31 +4,55 @@ from __future__ import annotations
 
 from typing import Any
 
+from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.source import ARDataSource
-from asusrouter.modules.traffic.aimesh import ARTrafficAiMeshSource
+from asusrouter.modules.traffic.aimesh import (
+    AIMESH_METRICS,
+    ARTrafficAiMeshSource,
+)
 from asusrouter.modules.traffic.base import ARTrafficLink, ARTrafficSource
-from asusrouter.modules.traffic.enums import ARTrafficType
-from asusrouter.modules.traffic.interface import ARTrafficInterfaceSource
+from asusrouter.modules.traffic.enums import ARTrafficPath, ARTrafficType
+from asusrouter.modules.traffic.interface import (
+    INTERFACE_METRICS,
+    ARTrafficInterfaceSource,
+)
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.types import ARCallbackType
 
 __all__ = [
+    "TRAFFIC_METRICS",
     "ARTrafficSource",
     "fetch_state",
+    "traffic_paths",
 ]
 
-# Links served only by the interface submodule (no AiMesh fetch for them)
-_INTERFACE_ONLY: frozenset[ARTrafficType] = frozenset(
-    {
-        ARTrafficType.WAN,
-        ARTrafficType.USB,
-        ARTrafficType.BRIDGE,
-        ARTrafficType.LACP,
-        ARTrafficType.LACP1,
-        ARTrafficType.LACP2,
-    }
-)
+# Metrics each path can report
+TRAFFIC_METRICS: dict[ARTrafficPath, frozenset[ARMetricType]] = {
+    ARTrafficPath.AIMESH: AIMESH_METRICS,
+    ARTrafficPath.INTERFACE: INTERFACE_METRICS,
+}
+
+_AIMESH = frozenset({ARTrafficPath.AIMESH})
+_BOTH = frozenset({ARTrafficPath.AIMESH, ARTrafficPath.INTERFACE})
+_INTERFACE = frozenset({ARTrafficPath.INTERFACE})
+
+# Links not read by both paths, the rest (wired, bands) are
+_LINK_PATHS: dict[ARTrafficLink, frozenset[ARTrafficPath]] = {
+    ARTrafficType.BACKHAUL: _AIMESH,
+    ARTrafficType.BRIDGE: _INTERFACE,
+    ARTrafficType.LACP: _INTERFACE,
+    ARTrafficType.LACP1: _INTERFACE,
+    ARTrafficType.LACP2: _INTERFACE,
+    ARTrafficType.USB: _INTERFACE,
+    ARTrafficType.WAN: _INTERFACE,
+}
+
+
+def traffic_paths(link: ARTrafficLink) -> frozenset[ARTrafficPath]:
+    """Get the paths reading the traffic of a link."""
+
+    return _LINK_PATHS.get(link, _BOTH)
 
 
 def _content(value: Any) -> dict[ARTrafficLink, Any]:
@@ -61,12 +85,12 @@ async def fetch_state(
     aimesh_source: ARTrafficAiMeshSource | None = None
     interface_source: ARTrafficInterfaceSource | None = None
     request: list[ARDataSource] = []
-    if link not in _INTERFACE_ONLY:
+    paths = _BOTH if link is None else traffic_paths(link)
+    if ARTrafficPath.AIMESH in paths:
         aimesh_source = ARTrafficAiMeshSource(link, target)
         request.append(aimesh_source)
-    # Interface (counters + speeds) only for the connected router, and not
-    # for the backhaul link which it cannot report
-    if is_self and link is not ARTrafficType.BACKHAUL:
+    # Interface (counters + speeds) only for the connected router
+    if is_self and ARTrafficPath.INTERFACE in paths:
         interface_source = ARTrafficInterfaceSource(target)
         request.append(interface_source)
 

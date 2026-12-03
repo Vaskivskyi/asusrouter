@@ -13,6 +13,7 @@ from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.traffic import fetch_state, source as traffic_source
 from asusrouter.modules.traffic.aimesh import ARTrafficAiMeshSource
 from asusrouter.modules.traffic.base import ARTrafficSource, ARTrafficType as T
+from asusrouter.modules.traffic.enums import ARTrafficPath
 from asusrouter.modules.traffic.interface import ARTrafficInterfaceSource
 from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.tools.identifiers import MacAddress
@@ -241,6 +242,48 @@ class TestGetState:
         )
 
         assert result == {}
+
+
+class TestTrafficPaths:
+    """Tests for traffic_paths and TRAFFIC_METRICS."""
+
+    @pytest.mark.parametrize(
+        ("link", "expected"),
+        [
+            (T.BACKHAUL, {ARTrafficPath.AIMESH}),
+            (T.BRIDGE, {ARTrafficPath.INTERFACE}),
+            (T.LACP, {ARTrafficPath.INTERFACE}),
+            (T.LACP1, {ARTrafficPath.INTERFACE}),
+            (T.LACP2, {ARTrafficPath.INTERFACE}),
+            (T.USB, {ARTrafficPath.INTERFACE}),
+            (T.WAN, {ARTrafficPath.INTERFACE}),
+            (T.WIRED, {ARTrafficPath.AIMESH, ARTrafficPath.INTERFACE}),
+            (
+                ARWiFiBand.BAND_5G1,
+                {ARTrafficPath.AIMESH, ARTrafficPath.INTERFACE},
+            ),
+        ],
+        ids=lambda value: getattr(value, "name", None),
+    )
+    def test_paths(self, link: Any, expected: set[ARTrafficPath]) -> None:
+        """Every link is read by its own paths."""
+
+        assert traffic_source.traffic_paths(link) == expected
+
+    def test_metrics(self) -> None:
+        """Every path reports its own metrics."""
+
+        assert {
+            ARTrafficPath.AIMESH: {
+                M.PHY_RX_SPEED,
+                M.PHY_TX_SPEED,
+                M.RX_SPEED,
+                M.RX_SPEED_AVG,
+                M.TX_SPEED,
+                M.TX_SPEED_AVG,
+            },
+            ARTrafficPath.INTERFACE: {M.RX, M.RX_SPEED, M.TX, M.TX_SPEED},
+        } == traffic_source.TRAFFIC_METRICS
 
 
 def test_registers_dispatcher(monkeypatch: pytest.MonkeyPatch) -> None:
