@@ -6,7 +6,11 @@ import pytest
 
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.ports import common
-from asusrouter.modules.ports.enums import ARPortProperty as P, ARPortSpeed
+from asusrouter.modules.ports.enums import (
+    ARPortProperty as P,
+    ARPortSpeed,
+    ARPortType,
+)
 from asusrouter.modules.ports.legacy import (
     native_name,
     read_ethernet_port_speed,
@@ -104,6 +108,7 @@ class TestTranslateEthernetPorts:
         ports = {p[P.NATIVE_NAME]: p for p in node.ports}
         assert ports["W0"] == {
             P.NATIVE_NAME: "W0",
+            P.KIND: ARPortType.ETHERNET,
             P.STATE: True,
             P.LINK_RATE: ARPortSpeed.MBPS_1000,
             P.EXTENDED: False,

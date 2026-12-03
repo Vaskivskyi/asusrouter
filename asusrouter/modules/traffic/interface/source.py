@@ -45,6 +45,20 @@ _LACP_PARTS = ("LACP1", "LACP2")
 
 _Counters = dict[str, dict[str, int]]
 
+# Counter and speed metric per netdev direction
+_COUNTERS: dict[str, ARMetricType] = {
+    "rx": ARMetricType.RX,
+    "tx": ARMetricType.TX,
+}
+_SPEEDS: dict[str, ARMetricType] = {
+    "rx": ARMetricType.RX_SPEED,
+    "tx": ARMetricType.TX_SPEED,
+}
+
+INTERFACE_METRICS: frozenset[ARMetricType] = frozenset(
+    {*_COUNTERS.values(), *_SPEEDS.values()}
+)
+
 
 class ARTrafficInterfaceSource(ARTrafficSource):
     """Interface traffic source for the connected router.
@@ -165,16 +179,13 @@ def _metrics(
 ) -> dict[ARMetricType, Any]:
     """Build counter and speed metrics for one interface."""
 
-    counters = {"rx": ARMetricType.RX, "tx": ARMetricType.TX}
-    speeds = {"rx": ARMetricType.RX_SPEED, "tx": ARMetricType.TX_SPEED}
-
     result: dict[ARMetricType, Any] = {}
-    for kind, metric in counters.items():
+    for kind, metric in _COUNTERS.items():
         value = now.get(kind)
         if value is None:
             continue
         result[metric] = value
-        result[speeds[kind]] = _speed(value, prev, kind, delta_time)
+        result[_SPEEDS[kind]] = _speed(value, prev, kind, delta_time)
     return result
 
 

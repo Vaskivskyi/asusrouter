@@ -57,6 +57,7 @@ class ARPortProperty(FromStrMixin, StrEnum):
     EXT_PORT_ID = "ext_port_id"
     FLAG = "flag"
     IFNAME = "ifname"
+    KIND = "kind"  # ARPortType.ETHERNET or ARPortType.USB
     LINK_RATE = "link_rate"
     LINK_RECOVER = "link_recover"
     MAX_RATE = "max_rate"

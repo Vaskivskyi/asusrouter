@@ -68,6 +68,13 @@ def read_port_type(capabilities: dict[ARPortCapability, bool]) -> ARPortType:
     )
 
 
+def read_port_kind(name: str) -> ARPortType:
+    """Read whether a port is USB or Ethernet from its native name."""
+
+    # Both endpoints label the USB ports U1 and up
+    return ARPortType.USB if name.startswith("U") else ARPortType.ETHERNET
+
+
 def read_port_speed(
     port_type: ARPortType,
     raw: int,
@@ -93,6 +100,7 @@ __all__ = [
     "ARPortCableState",
     "ARPortsData",
     "read_port_capabilities",
+    "read_port_kind",
     "read_port_speed",
     "read_port_type",
 ]

@@ -9,6 +9,7 @@ from asusrouter.modules.ports.base import (
     ARPortCableState,
     ARPortsData,
     read_port_capabilities,
+    read_port_kind,
     read_port_speed,
     read_port_type,
 )
@@ -150,6 +151,7 @@ def read_port(name: str, values: dict[str, Any]) -> dict[ARPortProperty, Any]:
 
     port: dict[ARPortProperty, Any] = {
         ARPortProperty.NATIVE_NAME: name,
+        ARPortProperty.KIND: read_port_kind(name),
         ARPortProperty.STATE: raw_to_bool(values.get("is_on")),
         ARPortProperty.LINK_RATE: link_rate,
         ARPortProperty.MAX_RATE: max_rate,

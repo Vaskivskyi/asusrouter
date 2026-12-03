@@ -39,6 +39,10 @@ _TRANSLATION_TABLE: dict[str, tuple[ARMetricType, ARCallableType]] = {
     "phy_tx": (ARMetricType.PHY_TX_SPEED, _read_Mibps),
 }
 
+AIMESH_METRICS: frozenset[ARMetricType] = frozenset(
+    metric for metric, _ in _TRANSLATION_TABLE.values()
+)
+
 
 class ARTrafficAiMeshSource(ARTrafficSource):
     """AiMesh traffic source."""

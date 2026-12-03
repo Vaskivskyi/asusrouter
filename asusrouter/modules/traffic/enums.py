@@ -8,6 +8,15 @@ from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.tools.enum import FromStrMixin
 
 
+class ARTrafficPath(FromStrMixin, StrEnum):
+    """A way the traffic of a link is read."""
+
+    UNKNOWN = UNKNOWN_MEMBER_STR
+
+    AIMESH = "aimesh"  # AiMesh link rates measured by the router
+    INTERFACE = "interface"  # netdev counters of the connected device
+
+
 class ARTrafficType(FromStrMixin, StrEnum):
     """A traffic link / interface type."""
 
@@ -24,5 +33,6 @@ class ARTrafficType(FromStrMixin, StrEnum):
 
 
 __all__ = [
+    "ARTrafficPath",
     "ARTrafficType",
 ]
