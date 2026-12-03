@@ -27,7 +27,7 @@ _RULE_KEYS: dict[int, ARNvramType] = {
 }
 
 # Full NVRAM request for the port forwarding state, built once
-_PF_REQUEST: tuple[ARNvramType, ...] = (KEY_STATE, *_RULE_KEYS.values())
+PF_REQUEST: tuple[ARNvramType, ...] = (KEY_STATE, *_RULE_KEYS.values())
 
 # nvram rule columns: name > external_port > internal_ip > internal_port >
 # protocol > source_ip
@@ -59,7 +59,7 @@ async def fetch_state(
 ) -> dict[Any, Any]:
     """Fetch the port forwarding configuration through the NVRAM module."""
 
-    return await async_fetch_values(fetch_data_callback, _PF_REQUEST)
+    return await async_fetch_values(fetch_data_callback, PF_REQUEST)
 
 
 def _parse_rule(

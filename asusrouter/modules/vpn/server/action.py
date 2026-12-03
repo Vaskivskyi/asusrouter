@@ -12,6 +12,7 @@ from asusrouter.modules.service.action import (
 )
 from asusrouter.modules.vpn.enums import ARVpnProtocol
 from asusrouter.modules.vpn.server import openvpn, wireguard
+from asusrouter.modules.vpn.server.source import ARVpnServerSourceUniversal
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.types import ARCallbackType
 
@@ -58,6 +59,7 @@ async def run_action(
     action: ARVpnServerAction,
     *,
     fetch_raw_callback: ARCallbackType | None = None,
+    expire_callback: ARCallbackType | None = None,
     identity: ARDeviceIdentity | None = None,
     **kwargs: Any,
 ) -> ARServiceResult:
@@ -68,12 +70,18 @@ async def run_action(
         return ARServiceResult(success=False)
 
     services, arguments = payload
-    return await async_run_service(
+    result = await async_run_service(
         callback,
         services,
         arguments=arguments,
         fetch_raw_callback=fetch_raw_callback,
     )
+
+    # Drop the now-stale cached servers
+    if result.success and expire_callback is not None:
+        await expire_callback(ARVpnServerSourceUniversal)
+
+    return result
 
 
 ARCallReg.register_action(ARVpnServerAction, run_action=run_action)

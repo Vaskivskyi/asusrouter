@@ -8,13 +8,14 @@ from typing import Any
 
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.nvram import ARNvramType
+from asusrouter.modules.nvram import ARNvramType, async_expire_values
 from asusrouter.modules.port_forwarding.enums import (
     ARPortForwardingCommand,
     ARPortForwardingField,
     ARPortForwardingProtocol,
 )
 from asusrouter.modules.port_forwarding.source import (
+    PF_REQUEST,
     ARPortForwardingSourceUniversal,
     serialize_rules,
 )
@@ -268,9 +269,11 @@ async def run_action(
         fetch_raw_callback=fetch_raw_callback,
     )
 
-    # Drop the now-stale cached rules/state so the next read refetches
+    # Drop the now-stale cached rules/state and their per-item nvram
+    # values, so the next read refetches from the device
     if result.success and expire_callback is not None:
         await expire_callback(ARPortForwardingSourceUniversal)
+        await async_expire_values(expire_callback, PF_REQUEST)
 
     return result
 

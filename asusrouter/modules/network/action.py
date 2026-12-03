@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.network import legacy, sdn
@@ -13,7 +13,12 @@ from asusrouter.modules.network.enums import (
     ARNetworkType,
 )
 from asusrouter.modules.network.handle import ARNetworkHandle
-from asusrouter.modules.nvram import ARNvramType, async_get_value
+from asusrouter.modules.network.source import ARNetworkSourceUniversal
+from asusrouter.modules.nvram import (
+    ARNvramType,
+    async_expire_values,
+    async_get_value,
+)
 from asusrouter.modules.service.action import (
     ARServiceResult,
     async_run_service,
@@ -21,9 +26,6 @@ from asusrouter.modules.service.action import (
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers import Ssid
 from asusrouter.tools.types import ARCallbackType
-
-if TYPE_CHECKING:
-    from asusrouter.modules.device.identity import ARDeviceIdentity
 
 
 def find_handle_by_ssid(
@@ -82,7 +84,7 @@ async def run_action(
     *,
     fetch_data_callback: ARCallbackType | None = None,
     fetch_raw_callback: ARCallbackType | None = None,
-    identity: ARDeviceIdentity | None = None,
+    expire_callback: ARCallbackType | None = None,
     **kwargs: Any,
 ) -> ARServiceResult:
     """Toggle the action's network on its backend."""
@@ -94,12 +96,19 @@ async def run_action(
         return ARServiceResult(success=False)
 
     rc_service, arguments = payload
-    return await async_run_service(
+    result = await async_run_service(
         callback,
         rc_service,
         arguments=arguments,
         fetch_raw_callback=fetch_raw_callback,
     )
+
+    # Drop the now-stale cached networks and the SDN list read above
+    if result.success and expire_callback is not None:
+        await expire_callback(ARNetworkSourceUniversal)
+        await async_expire_values(expire_callback, ARNvramType.SDN_RL)
+
+    return result
 
 
 ARCallReg.register_action(ARNetworkAction, run_action=run_action)

@@ -14,7 +14,7 @@ from asusrouter.modules.aura.action import (
     run_action,
 )
 from asusrouter.modules.aura.enums import ARAuraField, ARAuraScheme
-from asusrouter.modules.aura.source import ARAuraSourceUniversal
+from asusrouter.modules.aura.source import AURA_REQUEST, ARAuraSourceUniversal
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.tools.color import Color
@@ -294,3 +294,28 @@ def test_action_fields(
 
     action = ARAuraAction(**kwargs)
     assert getattr(action, attr) == expected
+
+
+class TestRunActionExpire:
+    """Cache invalidation after an Aura action."""
+
+    @pytest.mark.parametrize(
+        ("reply", "expected"),
+        [("", [ARAuraSourceUniversal, *AURA_REQUEST]), (None, [])],
+        ids=["success", "failure"],
+    )
+    async def test_expire(
+        self, reply: str | None, expected: list[Any]
+    ) -> None:
+        """Only a successful action expires the source and nvram items."""
+
+        expire = AsyncMock()
+        await run_action(
+            AsyncMock(),
+            ARAuraAction(scheme=ARAuraScheme.STATIC),
+            fetch_raw_callback=AsyncMock(return_value=reply),
+            expire_callback=expire,
+            identity=_ID,
+        )
+
+        assert [call.args[0] for call in expire.await_args_list] == expected

@@ -20,6 +20,7 @@ from asusrouter.modules.port_forwarding.enums import (
     ARPortForwardingProtocol,
 )
 from asusrouter.modules.port_forwarding.source import (
+    PF_REQUEST,
     ARPortForwardingSourceUniversal,
     serialize_rules,
 )
@@ -574,7 +575,7 @@ class TestExpire:
     """Cache invalidation after a successful action."""
 
     async def test_expire_called_on_success(self) -> None:
-        """A successful action expires the cached port forwarding data."""
+        """A successful action expires the source and its nvram items."""
 
         callback = _poster()
         expire = AsyncMock()
@@ -583,7 +584,10 @@ class TestExpire:
         )
         await run_action(callback, action, expire_callback=expire)
 
-        expire.assert_awaited_once_with(ARPortForwardingSourceUniversal)
+        assert [call.args[0] for call in expire.await_args_list] == [
+            ARPortForwardingSourceUniversal,
+            *PF_REQUEST,
+        ]
 
     async def test_no_expire_on_failed_push(self) -> None:
         """A failed push leaves the cache untouched."""

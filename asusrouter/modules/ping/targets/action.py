@@ -8,10 +8,15 @@ from typing import Any
 from asusrouter.modules.action import ARAction, ARActionType
 from asusrouter.modules.common.status import MODIFY_KEY
 from asusrouter.modules.endpoint import AREndpoint, build_push_request
-from asusrouter.modules.nvram import ARNvramType, async_get_value
+from asusrouter.modules.nvram import (
+    ARNvramType,
+    async_expire_values,
+    async_get_value,
+)
 from asusrouter.modules.ping.targets.source import (
     ARPingTarget,
     ARPingTargetInput,
+    ARPingTargetsSourceUniversal,
     _parse_targets,
 )
 from asusrouter.modules.service.action import ARServiceResult
@@ -126,6 +131,7 @@ async def run_action(
     action: ARPingTargetsAction,
     *,
     fetch_data_callback: ARCallbackType | None = None,
+    expire_callback: ARCallbackType | None = None,
     **kwargs: Any,
 ) -> ARServiceResult:
     """Apply an add/remove/clean operation to the ping target list."""
@@ -154,9 +160,18 @@ async def run_action(
         payload={ARNvramType.DNS_PING_LIST.value: _encode_targets(targets)},
     )
     data = await callback(endpoint=AREndpoint.PUSH_DATA, request=request)
-    if not isinstance(data, dict):
+    if (
+        not isinstance(data, dict)
+        or raw_to_bool(data.get(MODIFY_KEY)) is not True
+    ):
         return ARServiceResult(success=False)
-    return ARServiceResult(success=raw_to_bool(data.get(MODIFY_KEY)) is True)
+
+    # Drop the now-stale cached targets and their nvram list
+    if expire_callback is not None:
+        await expire_callback(ARPingTargetsSourceUniversal)
+        await async_expire_values(expire_callback, ARNvramType.DNS_PING_LIST)
+
+    return ARServiceResult(success=True)
 
 
 ARCallReg.register_action(ARPingTargetsAction, run_action=run_action)

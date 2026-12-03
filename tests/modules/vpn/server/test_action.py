@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import AsyncMock
+
+import pytest
 
 from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.device.identity import ARDeviceIdentity
@@ -11,6 +14,7 @@ from asusrouter.modules.firmware import ARFirmware
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.modules.vpn.enums import ARVpnProtocol
 from asusrouter.modules.vpn.server.action import ARVpnServerAction, run_action
+from asusrouter.modules.vpn.server.source import ARVpnServerSourceUniversal
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 
 
@@ -137,3 +141,27 @@ class TestRunAction:
         assert result.success is True
         assert callback.await_args.kwargs["endpoint"] is AREndpoint.PUSH_DATA
         assert '"wgs_enable":0' in callback.await_args.kwargs["request"]
+
+
+class TestRunActionExpire:
+    """Cache invalidation after a VPN server action."""
+
+    @pytest.mark.parametrize(
+        ("reply", "expected"),
+        [("NOT MODIFIED", [ARVpnServerSourceUniversal]), (None, [])],
+        ids=["success", "failure"],
+    )
+    async def test_expire(
+        self, reply: str | None, expected: list[Any]
+    ) -> None:
+        """Only a successful action expires the servers."""
+
+        expire = AsyncMock()
+        await run_action(
+            AsyncMock(),
+            ARVpnServerAction(ARVpnProtocol.WIREGUARD, True),
+            fetch_raw_callback=AsyncMock(return_value=reply),
+            expire_callback=expire,
+        )
+
+        assert [call.args[0] for call in expire.await_args_list] == expected

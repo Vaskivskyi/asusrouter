@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import AsyncMock
 
+import pytest
+
 from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.network.action import (
@@ -18,6 +20,7 @@ from asusrouter.modules.network.enums import (
     ARNetworkType,
 )
 from asusrouter.modules.network.handle import ARNetworkHandle
+from asusrouter.modules.network.source import ARNetworkSourceUniversal
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.registry import ARCallableRegistry as ARCallReg
@@ -203,3 +206,33 @@ class TestRunAction:
         assert push["endpoint"] is AREndpoint.PUSH_DATA
         assert '"wl0.1_bss_enabled":1' in push["request"]
         assert '"wl0.1_expire":0' in push["request"]
+
+
+class TestRunActionExpire:
+    """Cache invalidation after a network action."""
+
+    @pytest.mark.parametrize(
+        ("reply", "expected"),
+        [
+            ("NOT MODIFIED", [ARNetworkSourceUniversal, ARNvramType.SDN_RL]),
+            (None, []),
+        ],
+        ids=["success", "failure"],
+    )
+    async def test_expire(
+        self, reply: str | None, expected: list[Any]
+    ) -> None:
+        """Only a successful action expires the networks and the SDN list."""
+
+        expire = AsyncMock()
+        await run_action(
+            AsyncMock(),
+            ARNetworkAction(_SDN_HANDLE, True),
+            fetch_data_callback=AsyncMock(
+                return_value={ARNvramType.SDN_RL: _SDN_RL}
+            ),
+            fetch_raw_callback=AsyncMock(return_value=reply),
+            expire_callback=expire,
+        )
+
+        assert [call.args[0] for call in expire.await_args_list] == expected
