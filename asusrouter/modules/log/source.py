@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.config import ARConfig, ARConfigKey as ARConfKey
-from asusrouter.modules.clock import ARClockSourceUniversal
+from asusrouter.modules.clock import async_ensure_clock
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook, ARHookCall, hook_request
 from asusrouter.modules.log.clock import resolve_datetimes
@@ -25,9 +25,6 @@ if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
     from asusrouter.modules.log.entry import ARLogEntry
 
-# A device clock further than this from the host's has not synced
-_CLOCK_DRIFT_LIMIT = timedelta(days=1)
-
 _LOG_HOOK: ARHookCall = (
     ARHook.NVRAM_DUMP,
     '"syslog.log","syslog.sh"',
@@ -42,27 +39,6 @@ class ARLogSource(ARDataSource):
 ARLogSourceUniversal: ARLogSource = ARLogSource()
 
 
-async def _async_ensure_clock(
-    identity: ARDeviceIdentity | None,
-    fetch_data_callback: ARCallbackType | None,
-) -> None:
-    """Read the device's clock unless the identity holds a usable one."""
-
-    if fetch_data_callback is None or identity is None:
-        return
-
-    device_time = identity.device_time
-    if (
-        device_time is not None
-        # One stating no offset cannot be measured against the host's
-        and device_time.tzinfo is not None
-        and abs(datetime.now(UTC) - device_time) <= _CLOCK_DRIFT_LIMIT
-    ):
-        return
-
-    await fetch_data_callback(ARClockSourceUniversal)
-
-
 async def fetch_state(
     callback: ARCallbackType,
     source: ARLogSource,
@@ -75,7 +51,7 @@ async def fetch_state(
     """Fetch the raw system log."""
 
     # Before the log, so the stamps have a clock to be resolved against
-    await _async_ensure_clock(identity, fetch_data_callback)
+    await async_ensure_clock(identity, fetch_data_callback)
 
     if fetch_raw_callback is None:
         return ""

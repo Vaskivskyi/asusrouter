@@ -14,6 +14,7 @@ from asusrouter.modules.clock import (
     ARBoottime,
     ARClockField,
     ARClockSource,
+    async_ensure_clock,
     fetch_state,
     read_uptime,
     source as clock_source,
@@ -340,6 +341,83 @@ class TestGetState:
         callback = AsyncMock(return_value=raw)
 
         assert await fetch_state(callback, ARClockSource()) == {}
+
+
+class TestAsyncEnsureClock:
+    """Reading the device clock only when the identity lacks a usable one."""
+
+    @pytest.mark.parametrize(
+        ("identity", "fetch_data"),
+        [(None, AsyncMock()), (ARDeviceIdentity(), None)],
+        ids=["no_identity", "no_callback"],
+    )
+    async def test_nothing_to_read_with(
+        self, identity: ARDeviceIdentity | None, fetch_data: AsyncMock | None
+    ) -> None:
+        """Without an identity or a callback nothing is requested."""
+
+        await async_ensure_clock(identity, fetch_data)
+
+        if fetch_data is not None:
+            fetch_data.assert_not_awaited()
+
+    async def test_read_when_identity_has_none(self) -> None:
+        """A device that never answered the clock is asked again."""
+
+        fetch_data = AsyncMock()
+
+        await async_ensure_clock(ARDeviceIdentity(), fetch_data)
+
+        fetch_data.assert_awaited_once_with(
+            clock_source.ARClockSourceUniversal
+        )
+
+    async def test_not_reread_when_current(self) -> None:
+        """A clock near the host's is trusted; no request is spent."""
+
+        identity = ARDeviceIdentity()
+        identity.update_device_time(datetime.now(UTC) - timedelta(hours=2))
+        fetch_data = AsyncMock()
+
+        await async_ensure_clock(identity, fetch_data)
+
+        fetch_data.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "device_time",
+        [
+            datetime(1970, 1, 1, tzinfo=UTC),
+            datetime(2099, 1, 1, tzinfo=UTC),
+        ],
+        ids=["never_synced", "far_ahead"],
+    )
+    async def test_reread_when_far_from_the_host(
+        self, device_time: datetime
+    ) -> None:
+        """A clock this far out has not synced; it may have since."""
+
+        identity = ARDeviceIdentity()
+        identity.update_device_time(device_time)
+        fetch_data = AsyncMock()
+
+        await async_ensure_clock(identity, fetch_data)
+
+        fetch_data.assert_awaited_once_with(
+            clock_source.ARClockSourceUniversal
+        )
+
+    async def test_reread_when_it_states_no_offset(self) -> None:
+        """A clock with no offset cannot be measured against the host."""
+
+        identity = ARDeviceIdentity()
+        identity.update_device_time(datetime.now())
+        fetch_data = AsyncMock()
+
+        await async_ensure_clock(identity, fetch_data)
+
+        fetch_data.assert_awaited_once_with(
+            clock_source.ARClockSourceUniversal
+        )
 
 
 def test_registers_callable(monkeypatch: pytest.MonkeyPatch) -> None:

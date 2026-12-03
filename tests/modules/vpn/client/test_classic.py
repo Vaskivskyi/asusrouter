@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
+
+import pytest
 
 from asusrouter.modules.vpn.client import classic
 from asusrouter.modules.vpn.enums import (
@@ -88,6 +91,35 @@ class TestIp:
         assert classic._ip("10.0.0.1") == IpAddress("10.0.0.1")
 
 
+_ZONE = timezone(timedelta(hours=1))
+
+
+class TestSince:
+    """Tests for _since."""
+
+    @pytest.mark.parametrize(
+        "value",
+        ["2024-01-02 03:04:05", "Tue Jan  2 03:04:05 2024"],
+        ids=["openvpn_2_5", "openvpn_2_4"],
+    )
+    def test_formats(self, value: str) -> None:
+        """Both OpenVPN stamp formats read in the device's zone."""
+
+        assert classic._since(value, _ZONE) == datetime(
+            2024, 1, 2, 3, 4, 5, tzinfo=_ZONE
+        )
+
+    def test_no_zone(self) -> None:
+        """Without the device's offset the stamp is not reported."""
+
+        assert classic._since("2024-01-02 03:04:05", None) is None
+
+    def test_unknown_format(self) -> None:
+        """An unknown stamp is not reported."""
+
+        assert classic._since("yesterday", _ZONE) is None
+
+
 class TestParseStatus:
     """Tests for _parse_status."""
 
@@ -95,7 +127,10 @@ class TestParseStatus:
         """Remote endpoint and transfer counters parse to typed fields."""
 
         fields = classic._parse_status(
-            _DATA[classic.STATUS_KEY]["vpn_client1_status"]
+            _DATA[classic.STATUS_KEY]["vpn_client1_status"], UTC
+        )
+        assert fields[ARVpnClientField.CONNECTED_SINCE] == datetime(
+            2024, 1, 2, 3, 4, 5, tzinfo=UTC
         )
         assert fields[ARVpnClientField.REMOTE_ADDRESS] == IpAddress(
             "198.51.100.7"
@@ -110,6 +145,15 @@ class TestParseStatus:
         assert fields[ARVpnClientField.POST_COMPRESS_BYTES] == 55
         assert fields[ARVpnClientField.PRE_DECOMPRESS_BYTES] == 66
         assert fields[ARVpnClientField.POST_DECOMPRESS_BYTES] == 77
+
+    def test_since_without_zone(self) -> None:
+        """Without a zone the other fields still parse."""
+
+        fields = classic._parse_status(
+            _DATA[classic.STATUS_KEY]["vpn_client1_status"]
+        )
+        assert ARVpnClientField.CONNECTED_SINCE not in fields
+        assert fields[ARVpnClientField.RX_BYTES] == 12345
 
     def test_remote_without_port(self) -> None:
         """A remote with no port maps only the address."""
@@ -138,7 +182,10 @@ class TestTranslate:
     def test_openvpn_profile(self) -> None:
         """The OpenVPN client carries nvram config, state and live stats."""
 
-        ovpn = classic.translate(_DATA)[ARVpnProtocol.OPENVPN][1]
+        ovpn = classic.translate(_DATA, _ZONE)[ARVpnProtocol.OPENVPN][1]
+        assert ovpn[ARVpnClientField.CONNECTED_SINCE] == datetime(
+            2024, 1, 2, 3, 4, 5, tzinfo=_ZONE
+        )
         assert ovpn[ARVpnClientField.NAME] == "MyOVPN"
         assert ovpn[ARVpnClientField.SERVER] == "vpn.host.test"
         assert ovpn[ARVpnClientField.USERNAME] == "bob"

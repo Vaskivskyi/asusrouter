@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from asusrouter.modules.clock import async_ensure_clock
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import hook_request
 from asusrouter.modules.nvram import ARNvramType
@@ -36,6 +37,7 @@ async def fetch_state(
     callback: ARCallbackType,
     source: ARVpnClientSource,
     *,
+    fetch_data_callback: ARCallbackType | None = None,
     identity: ARDeviceIdentity | None = None,
     **kwargs: Any,
 ) -> Any:
@@ -50,6 +52,8 @@ async def fetch_state(
         data[classic.STATUS_KEY] = await callback(
             endpoint=AREndpoint.FETCH_VPN_STATUS
         )
+        # Its connection stamps need the device clock's offset
+        await async_ensure_clock(identity, fetch_data_callback)
 
     return data
 
@@ -67,7 +71,10 @@ def translate_state(
 
     if _is_fusion(data):
         return fusion.translate(data)
-    return classic.translate(data)
+    device_time = identity.device_time if identity is not None else None
+    return classic.translate(
+        data, device_time.tzinfo if device_time is not None else None
+    )
 
 
 ARCallReg.register_source(

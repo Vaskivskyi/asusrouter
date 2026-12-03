@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
 from asusrouter.const import AR_CALL_FETCH_STATE
+from asusrouter.modules.clock import source as clock_source
+from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.vpn.client.source import (
     ARVpnClientSource,
@@ -23,7 +26,13 @@ class TestGetState:
         """When a clientlist is present, the classic vpn.cgi is not fetched."""
 
         callback = AsyncMock(return_value={"vpnc_clientlist": "x"})
-        await fetch_state(callback, ARVpnClientSourceUniversal)
+        fetch_data = AsyncMock()
+        await fetch_state(
+            callback,
+            ARVpnClientSourceUniversal,
+            fetch_data_callback=fetch_data,
+            identity=ARDeviceIdentity(),
+        )
 
         request = callback.await_args.kwargs["request"]
         assert callback.await_args.kwargs["endpoint"] is AREndpoint.FETCH_DATA
@@ -31,6 +40,7 @@ class TestGetState:
         assert "vpnc_clientlist" in request
         assert "vpn_client1_state" in request  # classic keys fetched too
         callback.assert_awaited_once()
+        fetch_data.assert_not_awaited()  # no stamps, no clock
 
     async def test_classic_fetches_vpn_cgi(self) -> None:
         """Without a clientlist, the classic vpn.cgi status is fetched too."""
@@ -44,6 +54,21 @@ class TestGetState:
             is AREndpoint.FETCH_VPN_STATUS
         )
         assert "_vpn_status" in data
+
+    async def test_classic_reads_clock(self) -> None:
+        """The classic stamps need the device clock, so it is read."""
+
+        fetch_data = AsyncMock()
+        await fetch_state(
+            AsyncMock(side_effect=[{}, {}]),
+            ARVpnClientSourceUniversal,
+            fetch_data_callback=fetch_data,
+            identity=ARDeviceIdentity(),
+        )
+
+        fetch_data.assert_awaited_once_with(
+            clock_source.ARClockSourceUniversal
+        )
 
 
 class TestTranslateState:
@@ -69,6 +94,26 @@ class TestTranslateState:
         assert set(result) == {ARVpnProtocol.OPENVPN}
         profile = result[ARVpnProtocol.OPENVPN][1]
         assert profile[ARVpnClientField.NAME] == "C"
+
+    def test_classic_uses_device_zone(self) -> None:
+        """The classic stamps take the device clock's offset."""
+
+        zone = timezone(timedelta(hours=2))
+        identity = ARDeviceIdentity()
+        identity.update_device_time(datetime(2024, 1, 2, tzinfo=zone))
+        data = {
+            "vpn_client1_state": "2",
+            "_vpn_status": {
+                "vpn_client1_status": "Updated,2024-01-02 03:04:05>END"
+            },
+        }
+
+        profile = translate_state(data, identity=identity)[
+            ARVpnProtocol.OPENVPN
+        ][1]
+        assert profile[ARVpnClientField.CONNECTED_SINCE] == datetime(
+            2024, 1, 2, 3, 4, 5, tzinfo=zone
+        )
 
 
 class TestRegistration:
