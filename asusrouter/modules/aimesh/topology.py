@@ -446,6 +446,14 @@ class ARAiMeshNode:
     capability: dict[str, Any] | None = None
     config: dict[str, Any] | None = None
 
+    @property
+    def latest(self) -> ARFirmware:
+        """Latest firmware, the installed one when up to date."""
+
+        return (
+            self.firmware_available if self.firmware_update else self.firmware
+        )
+
 
 def _config_flag(
     config: dict[str, Any], section: str, key: str

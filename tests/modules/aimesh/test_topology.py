@@ -556,6 +556,25 @@ class TestTypedFields:
 
         assert translate_topology([raw]).get(_ROOT).firmware_update is True
 
+    @pytest.mark.parametrize(
+        ("available", "expected"),
+        [
+            ("3.0.0.6.102_40537", "3.0.0.6.102_40537"),
+            ("3.0.0.6.102_40000", "3.0.0.6.102_40456"),
+        ],
+        ids=["update", "up_to_date"],
+    )
+    def test_latest(self, available: str, expected: str) -> None:
+        """The latest firmware is the available one only when newer."""
+
+        raw = _root_raw()
+        raw["fwver"] = "3.0.0.6.102_40456"
+        raw["newfwver"] = available
+
+        latest = translate_topology([raw]).get(_ROOT).latest
+
+        assert latest == ARFirmware.from_string(expected)
+
     def test_firmware_update_false_on_invalid(self) -> None:
         """Unparseable versions yield no update."""
 

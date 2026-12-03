@@ -79,6 +79,18 @@ class ARFirmwareState:
     signature: ARFirmwareSignature = field(default_factory=ARFirmwareSignature)
     sync: ARFirmwareSync = field(default_factory=ARFirmwareSync)
 
+    @property
+    def latest(self) -> ARFirmware | None:
+        """Latest stable firmware, the installed one when up to date."""
+
+        return self.web.available or self.current
+
+    @property
+    def latest_beta(self) -> ARFirmware | None:
+        """Latest beta firmware, the installed one when up to date."""
+
+        return self.web.available_beta or self.current
+
 
 class ARFirmwareSource(ARDataSource):
     """Firmware data source for the connected router."""
@@ -102,10 +114,10 @@ def _available(raw: Any) -> ARFirmware | None:
     return firmware if firmware.major is not None else None
 
 
-def _is_stable_update(
+def _is_newer(
     current: ARFirmware | None, available: ARFirmware | None
 ) -> bool:
-    """Check whether a newer stable firmware is available."""
+    """Check whether the available firmware is newer than the current one."""
 
     if available is None:
         return False
@@ -144,9 +156,7 @@ async def fetch_state(
     fetch_raw_callback = kwargs.get("fetch_raw_callback")
     current = identity.firmware
     available = _available(update.get("webs_state_info"))
-    if fetch_raw_callback is not None and _is_stable_update(
-        current, available
-    ):
+    if fetch_raw_callback is not None and _is_newer(current, available):
         note = await _fetch_note(fetch_raw_callback)
 
     return {"update": update, "note": note, "available": available}
@@ -171,7 +181,9 @@ def translate_state(
     if available is None:
         available = _available(update.get("webs_state_info"))
     available_beta = _available(update.get("webs_state_info_beta"))
-    state = _is_stable_update(current, available)
+    state = _is_newer(current, available)
+    # A reported beta can be older than the installed firmware
+    state_beta = _is_newer(current, available_beta)
 
     web = ARFirmwareWeb(
         fetch=ARFirmwareWebFetch.from_value(update.get("webs_state_update")),
@@ -182,10 +194,10 @@ def translate_state(
         notify=ARFirmwareWebNotify.from_value(update.get("webs_state_flag")),
         level=raw_to_int(update.get("webs_state_level")),
         available=available if state else None,
-        available_beta=available_beta,
+        available_beta=available_beta if state_beta else None,
         required=_available(update.get("webs_state_REQinfo")),
         state=state,
-        state_beta=available_beta is not None,
+        state_beta=state_beta,
         release_note=data.get("note"),
     )
 

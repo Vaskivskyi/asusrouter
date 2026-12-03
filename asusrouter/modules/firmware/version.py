@@ -122,18 +122,24 @@ class ARFirmware:
         )
 
     def __str__(self) -> str:
-        """Return firmware as version string."""
+        """Return the known parts as a version string, empty if none."""
 
-        major_str = (
-            ".".join(str(x) for x in self._major) if self._major else "{}"
-        )
-        minor_str = str(self._minor) if self._minor is not None else "{}"
-        build_str = str(self._build) if self._build is not None else "{}"
-        revision_str = (
-            str(self._revision) if self._revision is not None else "{}"
-        )
-        rog_str = "_rog" if self._rog else ""
-        return f"{major_str}.{minor_str}.{build_str}_{revision_str}{rog_str}"
+        parts: list[str] = []
+        if self._major is not None:
+            parts.append(".".join(str(part) for part in self._major))
+        if self._minor is not None:
+            parts.append(str(self._minor))
+        if self._build is not None:
+            parts.append(str(self._build))
+
+        version = ".".join(parts)
+        if self._revision is not None:
+            revision = str(self._revision)
+            version = f"{version}_{revision}" if version else revision
+        if self._rog:
+            version = f"{version}_rog" if version else "rog"
+
+        return version
 
     def __repr__(self) -> str:
         """Return firmware as version string."""
