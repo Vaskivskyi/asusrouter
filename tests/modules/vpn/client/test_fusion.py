@@ -149,8 +149,9 @@ class TestTranslate:
 
         wg = fusion.translate(_DATA)[ARVpnProtocol.WIREGUARD][5]
         assert wg[ARVpnClientField.NAME] == "Home/WG"
-        assert wg[ARVpnClientField.UNIT] == 0  # position / control unit
-        assert wg[ARVpnClientField.SERVER] == 2  # per-protocol unit
+        assert wg[ARVpnClientField.POSITION] == 0  # control target
+        assert wg[ARVpnClientField.UNIT] == 2  # per-protocol unit
+        assert ARVpnClientField.SERVER not in wg
         assert wg[ARVpnClientField.VPNC_INDEX] == 5  # status key
         assert wg[ARVpnClientField.ENABLED] is True
         assert wg[ARVpnClientField.STATE] is ARVpnState.CONNECTED
@@ -163,7 +164,8 @@ class TestTranslate:
         """The OpenVPN profile carries clientlist auth and default WAN."""
 
         ovpn = fusion.translate(_DATA)[ARVpnProtocol.OPENVPN][6]
-        assert ovpn[ARVpnClientField.SERVER] == 3
+        assert ovpn[ARVpnClientField.POSITION] == 1
+        assert ovpn[ARVpnClientField.UNIT] == 3
         assert ovpn[ARVpnClientField.USERNAME] == "user1"
         assert isinstance(ovpn[ARVpnClientField.PASSWORD], Password)
         assert ovpn[ARVpnClientField.REGION] == "region1"
@@ -178,6 +180,8 @@ class TestTranslate:
 
         pptp = fusion.translate(_DATA)[ARVpnProtocol.PPTP][7]
         assert pptp[ARVpnClientField.SERVER] == "vpn.example.test"
+        assert pptp[ARVpnClientField.POSITION] == 2
+        assert ARVpnClientField.UNIT not in pptp
         assert pptp[ARVpnClientField.ENABLED] is False
         assert pptp[ARVpnClientField.PPTP_OPTIONS] == "dhcp"
         assert pptp[ARVpnClientField.STATE] is ARVpnState.ERROR

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime, tzinfo
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -34,6 +35,9 @@ STATUS_KEY = "_vpn_status"
 # Values that mean "no data" in the status endpoint
 _EMPTY = ("", "None")
 
+# OpenVPN status `Updated` stamp, device local time: 2.5+ first, then 2.4
+_SINCE_FORMATS = ("%Y-%m-%d %H:%M:%S", "%a %b %d %H:%M:%S %Y")
+
 # OpenVPN client nvram key -> field, converter (`vpn_client{unit}_*`)
 _OVPN: tuple[
     tuple[ARNvramIndexType, ARVpnClientField, Callable[[Any], Any]], ...
@@ -54,7 +58,6 @@ _OVPN: tuple[
 
 # vpn.cgi status token -> field, converter (parsed from `vpn_client{n}_status`)
 _STATS: tuple[tuple[str, ARVpnClientField, Callable[[Any], Any]], ...] = (
-    ("Updated", ARVpnClientField.CONNECTED_SINCE, raw_to_str),
     ("TCP/UDP read bytes", ARVpnClientField.RX_BYTES, raw_to_int),
     ("TCP/UDP write bytes", ARVpnClientField.TX_BYTES, raw_to_int),
     ("TUN/TAP read bytes", ARVpnClientField.TUN_TAP_RX_BYTES, raw_to_int),
@@ -122,7 +125,22 @@ def _enabled_units(data: dict[str, Any]) -> set[int]:
     return {n for part in text.split(",") if (n := raw_to_int(part))}
 
 
-def _parse_status(raw: Any) -> dict[ARVpnClientField, Any]:
+def _since(value: str, zone: tzinfo | None) -> datetime | None:
+    """Read the `Updated` stamp in the device's zone, None without one."""
+
+    if zone is None:
+        return None
+    for fmt in _SINCE_FORMATS:
+        try:
+            return datetime.strptime(value, fmt).replace(tzinfo=zone)
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_status(
+    raw: Any, zone: tzinfo | None = None
+) -> dict[ARVpnClientField, Any]:
     """Parse a `vpn_client{n}_status` string into live fields."""
 
     text = _clean(raw)
@@ -141,6 +159,11 @@ def _parse_status(raw: Any) -> dict[ARVpnClientField, Any]:
         if remote_port is not None:
             fields[ARVpnClientField.REMOTE_PORT] = remote_port
 
+    updated = re.search(r"Updated,(.*?)(?=>|$)", text)
+    since = _since(updated[1].strip(), zone) if updated else None
+    if since is not None:
+        fields[ARVpnClientField.CONNECTED_SINCE] = since
+
     for token, field, converter in _STATS:
         match = re.search(rf"{re.escape(token)},(.*?)(?=>)", text)
         value = raw_convert(match[1] if match else None, converter)
@@ -155,6 +178,7 @@ def _openvpn(
     status: dict[str, Any],
     unit: int,
     enabled: set[int],
+    zone: tzinfo | None,
 ) -> dict[ARVpnClientField, Any] | None:
     """Build an OpenVPN client profile, or None when the unit is empty."""
 
@@ -184,7 +208,7 @@ def _openvpn(
     address = _ip(status.get(f"vpn_client{unit}_ip"))
     if address is not None:
         fields[ARVpnClientField.ADDRESS] = address
-    fields.update(_parse_status(status.get(f"vpn_client{unit}_status")))
+    fields.update(_parse_status(status.get(f"vpn_client{unit}_status"), zone))
 
     return fields
 
@@ -209,16 +233,19 @@ def _wireguard(
 
 
 def translate(
-    data: dict[str, Any],
+    data: dict[str, Any], zone: tzinfo | None = None
 ) -> dict[ARVpnProtocol, dict[int, dict[ARVpnClientField, Any]]]:
-    """Translate raw data into classic client profiles grouped by protocol."""
+    """Translate raw data into classic client profiles grouped by protocol.
+
+    `zone` is the device clock's offset; status stamps carry none.
+    """
 
     status = _status_data(data)
     enabled = _enabled_units(data)
 
     result: dict[ARVpnProtocol, dict[int, dict[ARVpnClientField, Any]]] = {}
     for unit in UNITS:
-        ovpn = _openvpn(data, status, unit, enabled)
+        ovpn = _openvpn(data, status, unit, enabled, zone)
         if ovpn is not None:
             result.setdefault(ARVpnProtocol.OPENVPN, {})[unit] = ovpn
         wg = _wireguard(data, unit)

@@ -186,18 +186,20 @@ def _base_fields(
     """Build the clientlist-derived fields of a profile."""
 
     protocol = ARVpnProtocol.from_value(get_field(parts, _F_PROTO))
-    server_int = raw_to_int(get_field(parts, _F_SERVER))
-    server = (
-        server_int if server_int is not None else get_field(parts, _F_SERVER)
-    )
 
     fields: dict[ARVpnClientField, Any] = {
         ARVpnClientField.NAME: raw_to_str(get_field(parts, _F_NAME)),
         ARVpnClientField.PROTOCOL: protocol,
-        ARVpnClientField.UNIT: position,
+        ARVpnClientField.POSITION: position,
         ARVpnClientField.ENABLED: get_field(parts, _F_ACTIVATE) == "1",
     }
-    if server not in (None, ""):
+
+    # WG/OVPN store their client unit here, PPTP/L2TP the server host
+    server = get_field(parts, _F_SERVER)
+    unit = raw_to_int(server)
+    if unit is not None:
+        fields[ARVpnClientField.UNIT] = unit
+    elif server not in (None, ""):
         fields[ARVpnClientField.SERVER] = server
 
     vpnc_idx = raw_to_int(get_field(parts, _F_VPNC_IDX))
@@ -252,11 +254,12 @@ def _profile(
     if vpnc_idx is not None:
         _apply_routing(fields, vpnc_idx, ctx)
 
-    server = fields.get(ARVpnClientField.SERVER)
-    if fields[ARVpnClientField.PROTOCOL] is ARVpnProtocol.WIREGUARD and (
-        isinstance(server, int)
+    unit = fields.get(ARVpnClientField.UNIT)
+    if (
+        fields[ARVpnClientField.PROTOCOL] is ARVpnProtocol.WIREGUARD
+        and unit is not None
     ):
-        fields.update(_wireguard(ctx.data, server))
+        fields.update(_wireguard(ctx.data, unit))
 
     return fields
 
@@ -309,7 +312,7 @@ def build_toggle_payload(
 ) -> tuple[list[ARServiceInput], dict[str, Any]] | None:
     """Build the `(services, arguments)` to toggle a Fusion client, or None.
 
-    Locates the profile of `protocol` with server unit `unit`, flips its
+    Locates the profile of `protocol` with client unit `unit`, flips its
     activate flag in a rewritten `vpnc_clientlist`, and targets it by position
     (`vpnc_unit`), mirroring the web UI's `restart_vpnc` / `stop_vpnc` toggle.
     """

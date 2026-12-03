@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 import re
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from asusrouter.modules.clock.enums import ARClockField
-from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_datetime
 from asusrouter.tools.types import ARCallbackType
+
+if TYPE_CHECKING:
+    from asusrouter.modules.device.identity import ARDeviceIdentity
 
 # Boot times within this many seconds are the same boot (1s counter
 # precision jitters); a larger forward jump means an actual reboot
@@ -29,6 +31,9 @@ _UPTIME_RE = re.compile(r'"uptime"\s*:\s*([^}\n]+)')
 
 # The seconds-since-boot count, inside the parenthesised tail
 _SECONDS_RE = re.compile(r"\d+")
+
+# A device clock further than this from the host's has not synced
+_CLOCK_DRIFT_LIMIT = timedelta(days=1)
 
 
 def _extract_uptime(content: Any) -> str | None:
@@ -180,6 +185,27 @@ async def fetch_state(
     return state
 
 
+async def async_ensure_clock(
+    identity: ARDeviceIdentity | None,
+    fetch_data_callback: ARCallbackType | None,
+) -> None:
+    """Read the device's clock unless the identity holds a usable one."""
+
+    if fetch_data_callback is None or identity is None:
+        return
+
+    device_time = identity.device_time
+    if (
+        device_time is not None
+        # One stating no offset cannot be measured against the host's
+        and device_time.tzinfo is not None
+        and abs(datetime.now(UTC) - device_time) <= _CLOCK_DRIFT_LIMIT
+    ):
+        return
+
+    await fetch_data_callback(ARClockSourceUniversal)
+
+
 ARCallReg.register_source(ARClockSource, fetch_state=fetch_state)
 
 
@@ -187,6 +213,7 @@ __all__ = [
     "ARBoottime",
     "ARClockSource",
     "ARClockSourceUniversal",
+    "async_ensure_clock",
     "fetch_state",
     "read_uptime",
     "stabilize",
