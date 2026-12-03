@@ -356,7 +356,7 @@ class TestARFirmwareStr:
             ),
             (
                 {"minor": 388, "build": 8, "revision": "g8178ee0"},
-                "{}.388.8_g8178ee0",
+                "388.8_g8178ee0",
             ),
             (
                 {
@@ -364,7 +364,7 @@ class TestARFirmwareStr:
                     "build": 8,
                     "revision": "g8178ee0",
                 },
-                "3.0.0.4.{}.8_g8178ee0",
+                "3.0.0.4.8_g8178ee0",
             ),
             (
                 {
@@ -372,15 +372,15 @@ class TestARFirmwareStr:
                     "minor": 388,
                     "revision": "g8178ee0",
                 },
-                "3.0.0.4.388.{}_g8178ee0",
+                "3.0.0.4.388_g8178ee0",
             ),
             (
                 {"major": (3, 0, 0, 4), "minor": 388, "build": 8},
-                "3.0.0.4.388.8_{}",
+                "3.0.0.4.388.8",
             ),
             (
                 {},
-                "{}.{}.{}_{}",
+                "",
             ),
             (
                 {

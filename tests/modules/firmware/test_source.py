@@ -27,7 +27,7 @@ from asusrouter.modules.firmware import (
 from asusrouter.modules.firmware.source import (
     _available,
     _fetch_note,
-    _is_stable_update,
+    _is_newer,
 )
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 
@@ -124,8 +124,8 @@ class TestAvailable:
         assert _available(raw) is None
 
 
-class TestIsStableUpdate:
-    """Tests for _is_stable_update."""
+class TestIsNewer:
+    """Tests for _is_newer."""
 
     @pytest.mark.parametrize(
         ("current", "available", "expected"),
@@ -146,7 +146,7 @@ class TestIsStableUpdate:
             ),
         ],
     )
-    def test_is_stable_update(
+    def test_is_newer(
         self,
         current: ARFirmware | None,
         available: ARFirmware | None,
@@ -154,7 +154,7 @@ class TestIsStableUpdate:
     ) -> None:
         """Only a strictly newer available firmware is a stable update."""
 
-        assert _is_stable_update(current, available) == expected
+        assert _is_newer(current, available) == expected
 
 
 class TestFetchNote:
@@ -297,13 +297,22 @@ class TestTranslateState:
         assert state.web.available is None
         assert state.web.state is False
 
-    def test_beta_presence(self) -> None:
-        """A reported beta is available by presence."""
+    def test_beta_newer(self) -> None:
+        """A reported beta newer than the installed firmware is available."""
 
         data = {"update": {"webs_state_info_beta": "3004_388_5_0"}}
         state = translate_state(data, identity=_identity())
         assert state.web.available_beta is not None
         assert state.web.state_beta is True
+
+    def test_beta_gated_out_when_not_newer(self) -> None:
+        """A reported beta older than the installed firmware is dropped."""
+
+        # Beta builds carry the `9` prefix, compared without it
+        data = {"update": {"webs_state_info_beta": "9004_388_1_0"}}
+        state = translate_state(data, identity=_identity(_NEWER))
+        assert state.web.available_beta is None
+        assert state.web.state_beta is False
 
     def test_empty_update(self) -> None:
         """A missing update section yields all-unknown defaults."""
@@ -312,6 +321,40 @@ class TestTranslateState:
         assert state.web.fetch is ARFirmwareWebFetch.UNKNOWN
         assert state.web.available is None
         assert state.signature.version is None
+
+
+class TestLatest:
+    """Tests for ARFirmwareState.latest and latest_beta."""
+
+    @pytest.mark.parametrize(
+        ("available", "current", "expected"),
+        [
+            (_NEWER, _OLDER, _NEWER),
+            (None, _OLDER, _OLDER),
+            (None, None, None),
+        ],
+        ids=["update", "up_to_date", "unknown"],
+    )
+    def test_latest(
+        self,
+        available: str | None,
+        current: str | None,
+        expected: str | None,
+    ) -> None:
+        """The available firmware wins, else the installed one."""
+
+        def parse(value: str | None) -> ARFirmware | None:
+            return ARFirmware.from_string(value) if value else None
+
+        state = ARFirmwareState(
+            current=parse(current),
+            web=ARFirmwareWeb(
+                available=parse(available), available_beta=parse(available)
+            ),
+        )
+
+        assert state.latest == parse(expected)
+        assert state.latest_beta == parse(expected)
 
 
 def test_module_registers_source() -> None:

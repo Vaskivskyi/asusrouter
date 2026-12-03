@@ -32,22 +32,7 @@ UNKNOWN_IDENTITY = "unknown"
 def _firmware_path(firmware: ARFirmware) -> str:
     """Filesystem name for a firmware, dropping unknown components."""
 
-    parts: list[str] = []
-    if firmware.major is not None:
-        parts.append(".".join(str(part) for part in firmware.major))
-    if firmware.minor is not None:
-        parts.append(str(firmware.minor))
-    if firmware.build is not None:
-        parts.append(str(firmware.build))
-
-    version = ".".join(parts)
-    if firmware.revision is not None:
-        revision = str(firmware.revision)
-        version = f"{version}_{revision}" if version else revision
-    if firmware.rog:
-        version = f"{version}_rog" if version else "rog"
-
-    return version or UNKNOWN_IDENTITY
+    return str(firmware) or UNKNOWN_IDENTITY
 
 
 def _next_scenario(source_dir: Path) -> str:
