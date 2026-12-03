@@ -201,6 +201,36 @@ class TestTranslateState:
         assert ARAuraField.COLOR in result
         assert ARAuraField.BRIGHTNESS in result
 
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            # Every zone colored
+            ({"ledg_scheme": "2", _rgb(2): "10,0,64,64,0,32"}, [0, 1]),
+            # Fewer colors than zones
+            (
+                {"ledg_scheme": "2", "ledg_count": "3", _rgb(2): "10,0,64"},
+                [0, None, None],
+            ),
+            # A scheme without user colors
+            (
+                {"ledg_scheme": "5", "ledg_count": "2", _rgb(5): "10,0,64"},
+                [None, None],
+            ),
+        ],
+        ids=["colored", "partial", "non_color"],
+    )
+    def test_zone_colors(
+        self, data: dict[Any, Any], expected: list[int | None]
+    ) -> None:
+        """Every zone reports the active scheme color, None without one."""
+
+        result = translate_state(data, identity=_identity())
+        scheme = result[ARAuraField.SCHEME]
+        colors = result[ARAuraField.COLORS].get(scheme, [])
+        assert result[ARAuraField.ZONE_COLORS] == [
+            None if index is None else colors[index] for index in expected
+        ]
+
     def test_no_active_summary_for_non_color_scheme(self) -> None:
         """A non-color scheme omits the active color summary."""
 

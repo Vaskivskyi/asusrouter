@@ -71,6 +71,16 @@ class TestResolveScheme:
         action = ARAuraAction(scheme=ARAuraScheme.OFF)
         assert _resolve_scheme(action, {}) is ARAuraScheme.OFF
 
+    @pytest.mark.parametrize(
+        "night_mode", [True, False, None], ids=["night", "day", "none"]
+    )
+    def test_none_keeps_off(self, night_mode: bool | None) -> None:
+        """An action without a scheme leaves an off light off."""
+
+        action = ARAuraAction(night_mode=night_mode)
+        current = {ARAuraField.SCHEME: ARAuraScheme.OFF}
+        assert _resolve_scheme(action, current) is ARAuraScheme.OFF
+
     def test_unknown_falls_back_to_static(self) -> None:
         """An unresolved scheme falls back to static."""
 

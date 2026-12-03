@@ -128,6 +128,10 @@ def translate_state(
 
     # Active scheme summary
     active = day_colors.get(scheme) if scheme in AURA_COLOR_SCHEMES else None
+    result[ARAuraField.ZONE_COLORS] = [
+        active[zone] if active and zone < len(active) else None
+        for zone in range(zones)
+    ]
     if active:
         result[ARAuraField.COLOR] = Color.blend(active)
         result[ARAuraField.BRIGHTNESS] = max(

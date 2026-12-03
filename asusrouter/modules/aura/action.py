@@ -60,6 +60,9 @@ def _resolve_scheme(
 
     if action.scheme is ARAuraScheme.OFF:
         return ARAuraScheme.OFF
+    # An action not setting a scheme never turns the light on
+    if action.scheme is None and scheme is ARAuraScheme.OFF:
+        return ARAuraScheme.OFF
     if scheme in (ARAuraScheme.UNKNOWN, ARAuraScheme.OFF, ARAuraScheme.ON):
         return ARAuraScheme.STATIC
     return scheme
