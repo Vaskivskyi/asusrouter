@@ -24,3 +24,8 @@ def format_vendor(vendor: str | None) -> str | None:
             return template.format(vendor[len(prefix) :]).strip()
 
     return _VENDOR_ALIASES.get(vendor, vendor).strip()
+
+
+__all__ = [
+    "format_vendor",
+]

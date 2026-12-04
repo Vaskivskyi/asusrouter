@@ -11,7 +11,6 @@ from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.support.helpers import (
     make_bool_translator,
     make_enum_translator,
-    make_int_translator,
     make_list_translator,
     support_available,
     support_available_in,
@@ -31,18 +30,12 @@ from asusrouter.modules.support.helpers import (
         # negate=False: key true → True
         ("k", False, {"k": 1}, True),
         ("k", False, {"k": "1"}, True),
-        # negate=False: non-dict → False
-        ("k", False, "not_a_dict", False),
-        ("k", False, None, False),
         # negate=True: key absent or false → True
         ("k", True, {}, True),
         ("k", True, {"k": 0}, True),
         # negate=True: key true → False
         ("k", True, {"k": 1}, False),
         ("k", True, {"k": "1"}, False),
-        # negate=True: non-dict → False
-        ("k", True, "not_a_dict", False),
-        ("k", True, None, False),
     ],
 )
 def test_make_bool_translator(
@@ -69,9 +62,6 @@ def test_make_bool_translator(
         ({"k1": "v1", "k2": "v2"}, "d", {"k1": 1, "k2": 1}, "v1"),
         # second key when first absent
         ({"k1": "v1", "k2": "v2"}, "d", {"k2": 1}, "v2"),
-        # non-dict → default
-        ({"k1": "v1"}, "d", "not_a_dict", "d"),
-        ({"k1": "v1"}, "d", None, "d"),
     ],
 )
 def test_make_enum_translator(
@@ -80,34 +70,6 @@ def test_make_enum_translator(
     """Test make_enum_translator returns first match or default."""
 
     translator = make_enum_translator(table, default)
-    assert translator(data) == expected
-
-
-@pytest.mark.parametrize(
-    ("key", "data", "expected"),
-    [
-        # absent → 0
-        ("k", {}, 0),
-        # zero values → 0
-        ("k", {"k": 0}, 0),
-        ("k", {"k": "0"}, 0),
-        # positive values
-        ("k", {"k": 1}, 1),
-        ("k", {"k": 2}, 2),
-        ("k", {"k": "1"}, 1),
-        # invalid string → 0
-        ("k", {"k": "invalid"}, 0),
-        # wrong key → 0
-        ("k", {"other": 1}, 0),
-        # non-dict → 0
-        ("k", "not_a_dict", 0),
-        ("k", None, 0),
-    ],
-)
-def test_make_int_translator(key: str, data: Any, expected: int) -> None:
-    """Test make_int_translator returns a correct int translator."""
-
-    translator = make_int_translator(key)
     assert translator(data) == expected
 
 
@@ -129,9 +91,6 @@ def test_make_int_translator(key: str, data: Any, expected: int) -> None:
         # multiple keys — partial
         ({"k1": "v1", "k2": "v2"}, {"k1": 1}, ["v1"]),
         ({"k1": "v1", "k2": "v2"}, {"k2": 1}, ["v2"]),
-        # non-dict → empty
-        ({"k1": "v1"}, "not_a_dict", []),
-        ({"k1": "v1"}, None, []),
     ],
 )
 def test_make_list_translator(

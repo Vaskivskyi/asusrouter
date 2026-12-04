@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from asusrouter.modules.support.flag import ARSupportValue
-from asusrouter.modules.support.helpers import make_enum_translator
+from asusrouter.modules.support.helpers import make_enum_translator, read_flags
 from asusrouter.modules.wifi import (
     ARWiFiCapability,
     ARWiFiGeneration,
@@ -79,11 +79,9 @@ def translate_wifi_capabilities(
 ) -> dict[ARWiFiCapability, WiFiCapabilityValue]:
     """Map advertised WiFi capabilities; each key present only when known."""
 
-    capabilities: dict[ARWiFiCapability, WiFiCapabilityValue] = {
-        capability: True
-        for key, capability in _CAPABILITY_FLAGS.items()
-        if is_true_in_dict(key, data)
-    }
+    capabilities: dict[ARWiFiCapability, WiFiCapabilityValue] = dict(
+        read_flags(_CAPABILITY_FLAGS, data)
+    )
 
     generation = _generation(data)
     if generation is not ARWiFiGeneration.UNKNOWN:

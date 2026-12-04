@@ -65,3 +65,9 @@ def translate_region(tcode: Any) -> tuple[ARRegion, int | None]:
         _warn_unknown_region(tcode)
 
     return region, raw_to_int(area)
+
+
+__all__ = [
+    "ARRegion",
+    "translate_region",
+]

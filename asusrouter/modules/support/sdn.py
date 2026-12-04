@@ -6,8 +6,7 @@ from typing import Any
 
 from asusrouter.modules.network.enums import ARSDNCapability
 from asusrouter.modules.support.flag import ARSupportValue
-from asusrouter.modules.support.helpers import make_bool_translator
-from asusrouter.tools.converters.raw import raw_to_int
+from asusrouter.modules.support.helpers import make_bool_translator, read_ints
 
 translate_sdn = make_bool_translator(ARSupportValue.SDN.value)
 
@@ -25,9 +24,4 @@ def translate_sdn_capabilities(
 ) -> dict[ARSDNCapability, int]:
     """Map SDN capabilities, each present only when reported."""
 
-    capabilities: dict[ARSDNCapability, int] = {}
-    for key, capability in _CAPABILITY_INTS.items():
-        value = raw_to_int(data.get(key))
-        if value:
-            capabilities[capability] = value
-    return capabilities
+    return read_ints(_CAPABILITY_INTS, data)

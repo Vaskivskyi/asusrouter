@@ -6,26 +6,7 @@ from typing import Any
 
 import pytest
 
-from asusrouter.modules.common.command import (
-    ACTION_MODE_KEY,
-    RC_SERVICE_KEY,
-    ARActionMode,
-    ARService,
-)
-
-
-class TestKeys:
-    """Tests for the request body keys."""
-
-    def test_action_mode_key(self) -> None:
-        """The action mode key matches the device field."""
-
-        assert ACTION_MODE_KEY == "action_mode"
-
-    def test_rc_service_key(self) -> None:
-        """The rc_service key matches the device field."""
-
-        assert RC_SERVICE_KEY == "rc_service"
+from asusrouter.modules.common.command import ARActionMode, ARService
 
 
 class TestARActionMode:

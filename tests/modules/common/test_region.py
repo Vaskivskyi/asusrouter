@@ -22,12 +22,9 @@ class TestTranslateRegion:
     @pytest.mark.parametrize(
         ("code", "region"),
         [
-            ("AA", ARRegion.AA),
-            ("CN", ARRegion.CN),
-            ("KR", ARRegion.KR),
-            ("RU", ARRegion.RU),
-            ("TW", ARRegion.TW),
-            ("UA", ARRegion.UA),
+            (region.value.upper(), region)
+            for region in ARRegion
+            if region is not ARRegion.UNKNOWN
         ],
     )
     def test_territory_codes(self, code: str, region: ARRegion) -> None:

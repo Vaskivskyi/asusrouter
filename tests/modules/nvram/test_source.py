@@ -29,30 +29,20 @@ from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers import IpAddress, MacAddress
 
 
-class TestGetState:
+class TestFetchState:
     """Tests for fetch_state."""
 
+    @pytest.mark.parametrize("extra", ["bad_key", "unknown"])
     @pytest.mark.asyncio
-    async def test_filters_invalid_keys(self) -> None:
-        """Keys not in ARNvramType enum are dropped from the result."""
+    async def test_unrequested_keys_dropped(self, extra: str) -> None:
+        """Response keys that were not requested are dropped."""
 
         callback = AsyncMock(
-            return_value={"label_mac": "00:11:22:33:44:55", "bad_key": "x"}
+            return_value={"label_mac": "00:11:22:33:44:55", extra: "x"}
         )
         result = await fetch_state(callback, ARNvramType.MAC)
         assert result == {ARNvramType.MAC: "00:11:22:33:44:55"}
         callback.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_filters_unknown_member(self) -> None:
-        """Keys mapping to ARNvramType.UNKNOWN are dropped from the result."""
-
-        callback = AsyncMock(
-            return_value={"label_mac": "00:11:22:33:44:55", "unknown": "x"}
-        )
-        result = await fetch_state(callback, ARNvramType.MAC)
-        assert ARNvramType.UNKNOWN not in result
-        assert result == {ARNvramType.MAC: "00:11:22:33:44:55"}
 
     @pytest.mark.parametrize("response", [None, "string", 42, []])
     @pytest.mark.asyncio
@@ -94,6 +84,18 @@ class TestGetState:
             kwargs["request"]
             == "hook=nvram_get(label_mac);nvram_get(productid)"
         )
+
+    @pytest.mark.asyncio
+    async def test_duplicate_item_requested_once(self) -> None:
+        """An item requested twice is sent to the device once."""
+
+        callback = AsyncMock(return_value={"label_mac": "00:11:22:33:44:55"})
+        result = await fetch_state(
+            callback, [ARNvramType.MAC, ARNvramType.MAC]
+        )
+        kwargs = callback.await_args.kwargs
+        assert kwargs["request"] == "hook=nvram_get(label_mac)"
+        assert result == {ARNvramType.MAC: "00:11:22:33:44:55"}
 
 
 class TestTranslateState:
@@ -179,7 +181,7 @@ class TestARNvramIndexSource:
         assert repr(source) == "<ARNvramIndexSource wan1_gateway>"
 
 
-class TestGetStateIndexed:
+class TestFetchStateIndexed:
     """Tests for fetch_state with indexed sources."""
 
     @pytest.mark.asyncio

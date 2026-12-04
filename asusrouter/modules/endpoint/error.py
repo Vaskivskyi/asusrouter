@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from asusrouter.const import UNKNOWN_MEMBER, HTTPStatus
+from asusrouter.const import HTTPStatus
 from asusrouter.error import (
     AsusRouterAccessError,
     AsusRouterLogoutError,
@@ -13,6 +13,7 @@ from asusrouter.error import (
 )
 from asusrouter.modules.common.access import ARAccessError
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.readers import read_json_content
 
 _LOGGER = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ def handle_access_error(
     message = read_json_content(content)
 
     # Get error code
-    error_status = int(message.get("error_status") or UNKNOWN_MEMBER)
+    error_status = raw_to_int(message.get("error_status"))
     # Formatting errors
     if error_status in (
         HTTPStatus.JSON_BAD_FORMAT,
@@ -35,10 +36,7 @@ def handle_access_error(
     ):
         raise AsusRouterRequestFormatError("JSON format error")
 
-    try:
-        error = ARAccessError(error_status)
-    except ValueError:
-        error = ARAccessError.UNKNOWN
+    error = ARAccessError.from_value(error_status)
 
     # Success
     if error == ARAccessError.SUCCESS:
@@ -46,23 +44,16 @@ def handle_access_error(
 
     _LOGGER.debug("Access error message: %s", message)
 
-    # Additional values
-    attributes: dict[str, Any] = {}
-
     # Handle logout code (even though it's not an error)
     if error == ARAccessError.LOGOUT:
         raise AsusRouterLogoutError("Session is logged out")
 
-    # Try again later error
-    if error == ARAccessError.TRY_AGAIN:
-        timeout = message.get("remaining_lock_time")
-        if timeout:
-            attributes["timeout"] = int(timeout)
-
-    # Return
-    raise AsusRouterAccessError(
-        "Access error", error=error, attributes=attributes
+    timeout = (
+        raw_to_int(message.get("remaining_lock_time")) or None
+        if error is ARAccessError.TRY_AGAIN
+        else None
     )
+    raise AsusRouterAccessError("Access error", error=error, timeout=timeout)
 
 
 __all__ = [

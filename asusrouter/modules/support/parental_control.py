@@ -8,8 +8,7 @@ from asusrouter.modules.common.parental_control import (
     ARParentalControlCapability,
 )
 from asusrouter.modules.support.flag import ARSupportValue
-from asusrouter.modules.support.helpers import make_bool_translator
-from asusrouter.tools.converters.raw import raw_to_int
+from asusrouter.modules.support.helpers import make_bool_translator, read_ints
 
 translate_parental_control = make_bool_translator(
     ARSupportValue.PARENTAL_CONTROL.value
@@ -33,11 +32,4 @@ def translate_parental_control_capabilities(
 ) -> dict[ARParentalControlCapability, int]:
     """Map parental control limits and version, present only when reported."""
 
-    capabilities: dict[ARParentalControlCapability, int] = {}
-
-    for key, capability in _CAPABILITY_INTS.items():
-        value = raw_to_int(data.get(key))
-        if value:
-            capabilities[capability] = value
-
-    return capabilities
+    return read_ints(_CAPABILITY_INTS, data)

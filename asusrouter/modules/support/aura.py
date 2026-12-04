@@ -6,11 +6,21 @@ from typing import Any
 
 from asusrouter.modules.aura.enums import ARAuraCapability
 from asusrouter.modules.support.flag import ARSupportValue
-from asusrouter.modules.support.helpers import make_bool_translator
-from asusrouter.tools.converters.raw import raw_to_int
-from asusrouter.tools.readers import is_true_in_dict
+from asusrouter.modules.support.helpers import (
+    make_bool_translator,
+    read_flags,
+    read_ints,
+)
 
 translate_aura = make_bool_translator(ARSupportValue.AURA.value)
+
+
+_CAPABILITY_FLAGS: dict[str, ARAuraCapability] = {
+    ARSupportValue.AURA_NIGHT_MODE.value: ARAuraCapability.NIGHT_MODE,
+}
+_CAPABILITY_INTS: dict[str, ARAuraCapability] = {
+    ARSupportValue.AURA_ZONE.value: ARAuraCapability.ZONE,
+}
 
 
 def translate_aura_capabilities(
@@ -18,13 +28,7 @@ def translate_aura_capabilities(
 ) -> dict[ARAuraCapability, bool | int]:
     """Map advertised Aura capabilities; ZONE carries the zone count."""
 
-    capabilities: dict[ARAuraCapability, bool | int] = {}
-
-    if is_true_in_dict(ARSupportValue.AURA_NIGHT_MODE.value, data):
-        capabilities[ARAuraCapability.NIGHT_MODE] = True
-
-    zones = raw_to_int(data.get(ARSupportValue.AURA_ZONE.value))
-    if zones:
-        capabilities[ARAuraCapability.ZONE] = zones
-
+    capabilities: dict[ARAuraCapability, bool | int] = read_flags(
+        _CAPABILITY_FLAGS, data
+    ) | read_ints(_CAPABILITY_INTS, data)
     return capabilities

@@ -6,6 +6,7 @@ from typing import Any
 
 from asusrouter.modules.firmware.enums import ARFirmwareCapability
 from asusrouter.modules.support.flag import ARSupportValue
+from asusrouter.modules.support.helpers import read_flags
 from asusrouter.tools.readers import is_true_in_dict
 
 _CAPABILITY_FLAGS = {
@@ -22,11 +23,9 @@ def translate_firmware_capabilities(
 ) -> dict[ARFirmwareCapability, bool]:
     """Map advertised firmware-management capabilities."""
 
-    capabilities: dict[ARFirmwareCapability, bool] = {
-        capability: True
-        for key, capability in _CAPABILITY_FLAGS.items()
-        if is_true_in_dict(key, data)
-    }
+    capabilities: dict[ARFirmwareCapability, bool] = read_flags(
+        _CAPABILITY_FLAGS, data
+    )
 
     if is_true_in_dict(
         ARSupportValue.FIRMWARE_LIVE_UPDATE.value, data

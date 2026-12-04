@@ -5,9 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from asusrouter.modules.support.flag import ARSupportValue
-from asusrouter.modules.support.helpers import make_enum_translator
+from asusrouter.modules.support.helpers import make_enum_translator, read_ints
 from asusrouter.modules.usb import ARUSBCapability, ARUSBGeneration
-from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.readers import is_true_in_dict
 
 # First match wins
@@ -19,6 +18,11 @@ _generation = make_enum_translator(
     },
     ARUSBGeneration.UNKNOWN,
 )
+
+
+_CAPABILITY_INTS: dict[str, ARUSBCapability] = {
+    ARSupportValue.USB_PORTS.value: ARUSBCapability.PORTS_COUNT,
+}
 
 
 def translate_usb_capabilities(
@@ -37,9 +41,7 @@ def translate_usb_capabilities(
     ) and not is_true_in_dict(ARSupportValue.USB_NO_MODEM.value, data):
         capabilities[ARUSBCapability.MODEM] = True
 
-    ports = raw_to_int(data.get(ARSupportValue.USB_PORTS.value))
-    if ports:
-        capabilities[ARUSBCapability.PORTS_COUNT] = ports
+    capabilities |= read_ints(_CAPABILITY_INTS, data)
 
     if is_true_in_dict(ARSupportValue.USB_WAN.value, data):
         capabilities[ARUSBCapability.WAN] = True

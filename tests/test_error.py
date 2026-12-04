@@ -10,22 +10,22 @@ class TestAsusRouterAccessError:
     """Tests for AsusRouterAccessError."""
 
     def test_carries_code(self) -> None:
-        """The code and the attributes are kept on the error."""
+        """The code and the lock timeout are kept on the error."""
 
         ex = AsusRouterAccessError(
             "Access error",
             error=ARAccessError.TRY_AGAIN,
-            attributes={"timeout": 60},
+            timeout=60,
         )
 
         assert ex.error is ARAccessError.TRY_AGAIN
-        assert ex.attributes == {"timeout": 60}
+        assert ex.timeout == 60
         assert ex.args == ("Access error", None)
 
     def test_defaults(self) -> None:
-        """An error without a code is UNKNOWN with no attributes."""
+        """An error without a code is UNKNOWN with no timeout."""
 
         ex = AsusRouterAccessError("denied")
 
         assert ex.error is ARAccessError.UNKNOWN
-        assert ex.attributes == {}
+        assert ex.timeout is None

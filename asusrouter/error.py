@@ -31,14 +31,14 @@ class AsusRouterAccessError(AsusRouterError):
         self,
         *args: Any,
         error: ARAccessError = ARAccessError.UNKNOWN,
-        attributes: dict[str, Any] | None = None,
+        timeout: int | None = None,
         **kwargs: Any,
     ) -> None:
         """Initialise access error."""
 
         super().__init__(*args, **kwargs)
         self.error = error
-        self.attributes = attributes or {}
+        self.timeout = timeout  # seconds of a login lock, TRY_AGAIN only
 
 
 class AsusRouterConnectionError(

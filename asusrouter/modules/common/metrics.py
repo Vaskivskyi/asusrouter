@@ -43,3 +43,8 @@ class ARMetricType(FromStrMixin, StrEnum):
     TX_SPEED = "tx_speed"
     TX_SPEED_AVG = "tx_speed_avg"
     UPLOAD_SPEED = "upload_speed"
+
+
+__all__ = [
+    "ARMetricType",
+]
