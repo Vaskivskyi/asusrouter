@@ -13,8 +13,6 @@ class ARAccessError(FromIntMixin, IntEnum):
 
     UNKNOWN = UNKNOWN_MEMBER
 
-    SUCCESS = HTTPStatus.OK
-
     NO_ERROR = 0
     NO_TOKEN = 1
     AUTHORIZATION = 2
@@ -27,6 +25,7 @@ class ARAccessError(FromIntMixin, IntEnum):
     ANOTHER = 9
     CAPTCHA = 10
     RESET_REQUIRED = 11
+    SUCCESS = HTTPStatus.OK
 
 
 __all__ = [

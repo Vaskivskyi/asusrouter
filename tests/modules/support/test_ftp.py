@@ -17,8 +17,8 @@ from asusrouter.modules.support.ftp import (
 @pytest.mark.parametrize(
     ("data", "expected"),
     [
-        ({ARSupportValue.FTP.value: 1}, False),
-        ({ARSupportValue.FTP.value: "0"}, True),
+        ({ARSupportValue.FTP_NO_FTP.value: 1}, False),
+        ({ARSupportValue.FTP_NO_FTP.value: "0"}, True),
         ({}, True),
     ],
 )

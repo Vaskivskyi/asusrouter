@@ -88,8 +88,8 @@ class ARSupportValue(FromStrMixin, StrEnum):
     # AI
     AI = "ai_support"
     AI_SLM = "ai_board_slm"
-    AI_UPGRADE_BETA = "ai_betaupg"
     AI_RESET_BETA = "ai_reset_beta"
+    AI_UPGRADE_BETA = "ai_betaupg"
 
     # AiMesh
     AIMESH = "amas"
@@ -109,6 +109,13 @@ class ARSupportValue(FromStrMixin, StrEnum):
     # Credentials
     CHPASS = "CHPASS"
 
+    # Device mode
+    MODE_MEDIA_BRIDGE = "psta"
+    MODE_MEDIA_BRIDGE_PROXYSTA = "proxysta"  # newer version
+    MODE_NO_ACCESS_POINT = "noAP"  # negative AP
+    MODE_NO_ROUTER = "noRouter"  # negative router
+    MODE_REPEATER = "repeater"
+
     # DSL
     DSL = "dsl"
 
@@ -121,7 +128,7 @@ class ARSupportValue(FromStrMixin, StrEnum):
     FIRMWARE_REVERT = "revertfw"
 
     # FTP
-    FTP = "noftp"
+    FTP_NO_FTP = "noftp"  # negative FTP
     FTP_SSL = "ftp_ssl"
 
     # HTTP
@@ -130,13 +137,6 @@ class ARSupportValue(FromStrMixin, StrEnum):
 
     # LAN capabilities
     LAN_AGGREGATION = "lacp"
-
-    # Device mode
-    MODE_MEDIA_BRIDGE = "psta"
-    MODE_MEDIA_BRIDGE_PROXYSTA = "proxysta"  # newer version
-    MODE_NO_ACCESS_POINT = "noAP"  # negative AP
-    MODE_NO_ROUTER = "noRouter"  # negative router
-    MODE_REPEATER = "repeater"
 
     # Parental control
     PARENTAL_CONTROL = "PARENTAL2"
