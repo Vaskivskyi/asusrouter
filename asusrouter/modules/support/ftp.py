@@ -9,7 +9,9 @@ from asusrouter.modules.support.helpers import (
     make_list_translator,
 )
 
-translate_ftp = make_bool_translator(ARSupportValue.FTP.value, negate=True)
+translate_ftp = make_bool_translator(
+    ARSupportValue.FTP_NO_FTP.value, negate=True
+)
 translate_ftp_capabilities = make_list_translator(
     {
         ARSupportValue.FTP_SSL.value: ARFTPCapability.SSL,

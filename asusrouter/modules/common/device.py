@@ -53,10 +53,6 @@ class ARDeviceType(FromIntMixin, IntEnum):
     XBOX = 76
     XBOX_ONE = 77
 
-    # Linux
-    LINUX_DESKTOP = 72
-    LINUX_DEVICE = 22
-
     # Home devices & smart home
     AIR_CONDITIONER = 49
     AIR_PURIFIER = 54
@@ -84,6 +80,10 @@ class ARDeviceType(FromIntMixin, IntEnum):
     WASHING_MACHINE = 57
     WATER_HEATER = 58
     WEIGHT_SCALE = 51
+
+    # Linux
+    LINUX_DESKTOP = 72
+    LINUX_DEVICE = 22
 
     # PC and electronics
     DESKTOP = 34

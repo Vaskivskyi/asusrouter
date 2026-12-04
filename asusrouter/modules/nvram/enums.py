@@ -46,7 +46,7 @@ class ARNvramType(ARDataType):
     RC_SUPPORT = "rc_support"
 
     # Everything further is grouped by category
-    # Categories go in alphabetical order, same for items in item
+    # Categories go in alphabetical order, same for items in categories
 
     # AI Board
     AI_FW_PATH = "ai_fw_path"
@@ -98,10 +98,10 @@ class ARNvramType(ARDataType):
     DWB_MODE = "dwb_mode"
 
     # EULA
+    EULA_OLD_STATE = "TM_EULA"
+    EULA_OLD_TIME = "TM_EULA_time"
     EULA_STATE = "ASUS_NEW_EULA"
     EULA_TIME = "ASUS_NEW_EULA_time"
-    EULA_OLD_TIME = "TM_EULA_time"
-    EULA_OLD_STATE = "TM_EULA"
 
     # FTP
     FTP_MODE = "st_ftp_mode"
@@ -145,9 +145,9 @@ class ARNvramType(ARDataType):
     PARENTAL_CONTROL_TYPE = "MULTIFILTER_ENABLE"
 
     # Port forwarding
-    PORT_FORWARDING_STATE = "vts_enable_x"
     PORT_FORWARDING_LIST = "vts_rulelist"
     PORT_FORWARDING_LIST_SECONDARY = "vts1_rulelist"  # dual-WAN load-balance
+    PORT_FORWARDING_STATE = "vts_enable_x"
 
     # Samba
     SAMBA_MODE = "st_samba_mode"
