@@ -84,13 +84,12 @@ class TestWarnTemperatureScaled:
         """Warns and sets the flag only when not yet notified."""
 
         config: Any = MagicMock()
-        config.get.return_value = already_notified
+        config.notify_once.return_value = not already_notified
 
         with patch.object(scale_mod._LOGGER, "warning") as mock_warn:
             warn_temperature_scaled(config, {"key": "val"})
 
-        config.ensure_notification_flag.assert_called_once_with(
+        config.notify_once.assert_called_once_with(
             ARConfKey.NOTIFIED_OPTIMISTIC_TEMPERATURE
         )
         assert mock_warn.called is expect_warn
-        assert config.set.called is expect_warn

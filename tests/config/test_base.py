@@ -7,11 +7,11 @@ from datetime import UTC, datetime, timedelta, timezone
 import logging
 import random
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
 from asusrouter.config import (
+    CONFIG_DEFAULT,
     CONFIG_DEFAULT_ALREADY_NOTIFIED,
     CONFIG_DEFAULT_BOOL,
     CONFIG_DEFAULT_INT,
@@ -39,16 +39,6 @@ KEYS_BOOL = [
     ARConfKey.OPTIMISTIC_TEMPERATURE,
     ARConfKey.NOTIFIED_OPTIMISTIC_TEMPERATURE,
 ]
-
-
-@pytest.fixture(autouse=True)
-def reset_config() -> None:
-    """Reset the configuration before each test."""
-
-    ARConfig.set(ARConfKey.OPTIMISTIC_TEMPERATURE, CONFIG_DEFAULT_BOOL)
-    ARConfig.set(
-        ARConfKey.NOTIFIED_OPTIMISTIC_TEMPERATURE, CONFIG_DEFAULT_BOOL
-    )
 
 
 @pytest.mark.parametrize(
@@ -104,46 +94,31 @@ def test_boottime_default_none() -> None:
     assert ARConfig.get(ARConfKey.BOOTTIME) is None
 
 
-@pytest.mark.parametrize(
-    ("key", "called"),
-    [
-        (MockKey.EXISTING, False),
-        (MockKey.ANY, True),
-        (MockKey.SOME, True),
-    ],
-)
-def test_ensure_notification_flag(key: ARConfigKeyBase, called: bool) -> None:
-    """A missing key is registered and defaulted; an existing one is left."""
-
-    config = ARConfigBase()
-    config.register(MockKey.EXISTING)
-
-    with (
-        patch.object(config, "set", return_value=None) as mock_set,
-        patch.object(config, "register", return_value=None) as mock_register,
-    ):
-        config.ensure_notification_flag(key)
-
-        if called:
-            mock_register.assert_called_once_with(key)
-            mock_set.assert_called_once_with(
-                key, CONFIG_DEFAULT_ALREADY_NOTIFIED
-            )
-        else:
-            mock_register.assert_not_called()
-            mock_set.assert_not_called()
-
-
-def test_ensure_notification_flag_registers_default() -> None:
-    """Registering a fresh flag stores the already-notified default."""
+def test_notify_once_registers_missing_flag() -> None:
+    """A missing flag is registered, set and reported once."""
 
     config = ARConfigBase()
     assert MockKey.SOME not in config
 
-    config.ensure_notification_flag(MockKey.SOME)
+    assert config.notify_once(MockKey.SOME) is True
+    assert config.notify_once(MockKey.SOME) is False
+    assert config.get(MockKey.SOME) is True
+    assert config.types[MockKey.SOME] is safe_bool_config
 
-    assert MockKey.SOME in config
-    assert config.get(MockKey.SOME) is CONFIG_DEFAULT_ALREADY_NOTIFIED
+
+@pytest.mark.parametrize(
+    ("notified", "expected"),
+    [(CONFIG_DEFAULT_ALREADY_NOTIFIED, True), (True, False)],
+)
+def test_notify_once_registered_flag(notified: bool, expected: bool) -> None:
+    """A registered flag reports only while not yet notified."""
+
+    config = ARConfigBase()
+    config.register(MockKey.EXISTING)
+    config.set(MockKey.EXISTING, notified)
+
+    assert config.notify_once(MockKey.EXISTING) is expected
+    assert config.get(MockKey.EXISTING) is True
 
 
 class TestConfig:
@@ -155,6 +130,15 @@ class TestConfig:
         custom = {ARConfKey.OPTIMISTIC_TEMPERATURE: True}
         config = type(ARConfig)(custom)
         assert config.get(ARConfKey.OPTIMISTIC_TEMPERATURE) is True
+
+    def test_partial_defaults_keep_the_rest(self) -> None:
+        """Keys missing from custom defaults keep the built-in ones."""
+
+        config = type(ARConfig)({ARConfKey.LOG_HISTORY_LIMIT: "10"})
+        assert config.get(ARConfKey.LOG_HISTORY_LIMIT) == 10
+        for key, expected in CONFIG_DEFAULT.items():
+            if key is not ARConfKey.LOG_HISTORY_LIMIT:
+                assert config.get(key) == expected
 
     @pytest.mark.parametrize(
         "wrong_key",

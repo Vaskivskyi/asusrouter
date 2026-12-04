@@ -297,12 +297,7 @@ class AsusRouter:
 
         _LOGGER.debug("Triggered method async_disconnect")
 
-        try:
-            await self._connection.async_disconnect()
-        except Exception as ex:  # noqa: BLE001
-            self._handle_exception(ex)
-
-        return True
+        return await self._connection.async_disconnect()
 
     def _current_credentials(self) -> tuple[str, str]:
         """Return the (username, password) currently held by the connection."""
@@ -318,22 +313,15 @@ class AsusRouter:
 
         return await self._connection.async_set_credentials(username, password)
 
-    def _async_drop_connection(self) -> None:
+    def _drop_connection(self) -> None:
         """Drop the connection.
 
         In case we know it cannot reply due to our last actions.
         """
 
-        _LOGGER.debug("Triggered method _async_drop_connection")
+        _LOGGER.debug("Triggered method _drop_connection")
 
         self._connection.reset_auth()
-
-    def _handle_exception(self, ex: Exception) -> None:
-        """Handle exceptions."""
-
-        _LOGGER.debug("Triggered method _handle_exception")
-
-        raise ex
 
     # ---------------------------
     # <-- Connection-related methods
@@ -371,7 +359,7 @@ class AsusRouter:
                 raise
 
         # An expired session gets one retry on a new connection
-        self._async_drop_connection()
+        self._drop_connection()
         await asyncio.sleep(_AUTH_RETRY_DELAY)
         return await self._async_query(endpoint, request)
 
@@ -436,7 +424,6 @@ class AsusRouter:
             return
 
         data_states = self._data_states
-        callback = self.async_read
         get_callable = ARCallReg.get_callable
         get_callable_flag = ARCallReg.get_callable_flag
         for item in collection:
@@ -448,7 +435,6 @@ class AsusRouter:
                 if isinstance(item, ARDataSource)
                 else ARDataStateStatic(item)
             )
-            state.callback = callback
             state.state_caller = get_callable(item, name=AR_CALL_FETCH_STATE)
             state.state_caller_multi = get_callable_flag(
                 item, name=AR_CALL_FETCH_STATE
@@ -541,13 +527,13 @@ class AsusRouter:
     def _translate_multidata(
         self,
         states: list[ARDataState],
-        data: dict[ARDataSource | ARDataType, Any],
+        data: Any,
         identity: ARDeviceIdentity,
     ) -> None:
         """Translate data obtained from a multicaller."""
 
         if not isinstance(data, dict):
-            _LOGGER.debug(  # type: ignore[unreachable]
+            _LOGGER.debug(
                 "Multicaller result must be a dict, got %s",
                 type(data).__name__,
             )
@@ -726,6 +712,17 @@ class AsusRouter:
             if (s := data_states.get(item)) is not None
         }
 
+    def _callbacks(self, *, force: bool) -> dict[str, Any]:
+        """Build the callbacks passed down to fetch, probe and action calls."""
+
+        return {
+            "fetch_data_callback": partial(self.async_fetch_data, force=force),
+            # Raw fetch for readers that must see unparsed content
+            "fetch_raw_callback": self.async_fetch,
+            # Let a fetch module trigger an action while resolving its data
+            "run_action_callback": self.async_run_action,
+        }
+
     async def async_fetch_data(
         self,
         source: ARDataRequest,
@@ -739,13 +736,7 @@ class AsusRouter:
         await self._async_ensure_connected()
 
         # Sub-fetches inherit this call's force (override per-call if needed)
-        kwargs["fetch_data_callback"] = partial(
-            self.async_fetch_data, force=force
-        )
-        # Raw fetch for readers that must see unparsed content
-        kwargs["fetch_raw_callback"] = self.async_fetch
-        # Let a fetch module trigger an action while resolving its data
-        kwargs["run_action_callback"] = self.async_run_action
+        kwargs.update(self._callbacks(force=force))
 
         data_state = await self._async_get_data_state(
             source, force=force, **kwargs
@@ -777,11 +768,8 @@ class AsusRouter:
     def _warn_dump_once(self) -> None:
         """Emit the sensitive-data warning once per session."""
 
-        config = self._config
-        config.ensure_notification_flag(ARConfKey.NOTIFIED_DUMP)
-        if not config.get(ARConfKey.NOTIFIED_DUMP):
+        if self._config.notify_once(ARConfKey.NOTIFIED_DUMP):
             _LOGGER.warning(DUMP_SENSITIVE_WARNING)
-            config.set(ARConfKey.NOTIFIED_DUMP, True)
 
     def _default_sources(self) -> list[ARDataSource]:
         """Build the default instance of every fetchable source."""
@@ -838,14 +826,7 @@ class AsusRouter:
         if not collection:
             return []
 
-        written: list[Path] = []
-        for item in collection:
-            result = await self._async_dump_source(item, path)
-            if result is not None:
-                written.append(result)
-        if written:
-            write_device_snapshot(path, self.description)
-        return written
+        return await self._async_dump_many(collection, path, tolerant=False)
 
     async def async_dump_all(
         self, path: str | Path = DEFAULT_DUMP_PATH
@@ -854,11 +835,27 @@ class AsusRouter:
 
         self._warn_dump_once()
 
+        return await self._async_dump_many(
+            self._default_sources(), path, tolerant=True
+        )
+
+    async def _async_dump_many(
+        self,
+        items: Iterable[ARDataSource | ARDataType],
+        path: str | Path,
+        *,
+        tolerant: bool,
+    ) -> list[Path]:
+        """Dump each source, then the device snapshot if any was written."""
+
         written: list[Path] = []
-        for item in self._default_sources():
+        for item in items:
             try:
                 result = await self._async_dump_source(item, path)
             except AsusRouterError:
+                # A failed source must not stop a full dump
+                if not tolerant:
+                    raise
                 _LOGGER.exception(
                     "Failed to dump source %s", type(item).__name__
                 )
@@ -880,11 +877,8 @@ class AsusRouter:
     def _warn_probe_once(self) -> None:
         """Emit the redaction warning once per session."""
 
-        config = self._config
-        config.ensure_notification_flag(ARConfKey.NOTIFIED_PROBE)
-        if not config.get(ARConfKey.NOTIFIED_PROBE):
+        if self._config.notify_once(ARConfKey.NOTIFIED_PROBE):
             _LOGGER.warning(PROBE_SENSITIVE_WARNING)
-            config.set(ARConfKey.NOTIFIED_PROBE, True)
 
     async def async_probe_data(
         self,
@@ -912,11 +906,7 @@ class AsusRouter:
         await self._async_ensure_connected()
 
         # A probe reads the device as it is now, never a cached state
-        kwargs["fetch_data_callback"] = partial(
-            self.async_fetch_data, force=True
-        )
-        kwargs["fetch_raw_callback"] = self.async_fetch
-        kwargs["run_action_callback"] = self.async_run_action
+        kwargs.update(self._callbacks(force=True))
 
         sections: list[ARProbeSection] = await probe_caller(
             self.async_read,
@@ -956,11 +946,7 @@ class AsusRouter:
 
         await self._async_ensure_connected()
 
-        kwargs["fetch_data_callback"] = partial(
-            self.async_fetch_data, force=True
-        )
-        kwargs["fetch_raw_callback"] = self.async_fetch
-        kwargs["run_action_callback"] = self.async_run_action
+        kwargs.update(self._callbacks(force=True))
         kwargs["expire_callback"] = self._async_expire_data
         kwargs["credentials_get_callback"] = self._current_credentials
         kwargs["credentials_set_callback"] = self._async_set_credentials
@@ -975,7 +961,7 @@ class AsusRouter:
 
         # An action may have triggered a reboot
         if self.description.rebooted:
-            self._async_drop_connection()
+            self._drop_connection()
             if self._reboot_recovery is None:
                 self._reboot_recovery = asyncio.create_task(
                     self._async_recover_after_reboot()
@@ -1007,7 +993,15 @@ class AsusRouter:
         self.description.clear_rebooted()
 
         # A firmware upgrade changes the firmware and support flags
-        await self._async_identify()
+        identified = False
+        try:
+            identified = await self._async_identify()
+        finally:
+            # Retry on the next fetch
+            if not identified:
+                self._identity_stale = True
+        if not identified:
+            return
 
         # Recover LED off for Merlin
         await async_recover_state(

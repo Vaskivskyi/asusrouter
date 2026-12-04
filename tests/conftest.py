@@ -10,6 +10,9 @@ import pytest
 
 from asusrouter.asusrouter import AsusRouter
 from asusrouter.connection import Connection
+from asusrouter.modules.device import ARDeviceSourceUniversal
+from asusrouter.modules.device.identity import ARDeviceIdentity
+from asusrouter.modules.firmware.version import ARFirmware
 from asusrouter.modules.source import ARDataSource, ARDataStateDynamic
 from tests.helpers import (
     TCONST_HOST,
@@ -195,6 +198,19 @@ def router() -> AsusRouter:
 
 
 @pytest.fixture
+def identified_router(router: AsusRouter) -> AsusRouter:
+    """Router with a complete device identity."""
+
+    identity = ARDeviceIdentity()
+    identity._model = "RT-AX88U"
+    identity._firmware = ARFirmware(
+        major=(3, 0, 0, 4), minor=388, build=24762, revision=1
+    )
+    router._data_states[ARDeviceSourceUniversal] = Mock(content=identity)
+    return router
+
+
+@pytest.fixture
 def source() -> ARDataSource:
     """Provide a fresh data source for each test."""
 
@@ -207,7 +223,6 @@ def make_state() -> MakeStateFactory:
 
     def _make_state(
         source: ARDataSource,
-        callback: Any = None,
         caller: Any = None,
         translator: Any = None,
         caller_multi: bool = False,
@@ -215,7 +230,6 @@ def make_state() -> MakeStateFactory:
     ) -> ARDataStateDynamic:
         state = ARDataStateDynamic(source)
         cast(Any, state).update = Mock()
-        state.callback = callback
         state.state_caller = caller
         state.state_caller_multi = caller_multi
         state.translate_caller = translator
@@ -234,7 +248,6 @@ def bind_state(
 
     def _bind_state(
         source: ARDataSource,
-        callback: Any = None,
         caller: Any = None,
         translator: Any = None,
         caller_multi: bool = False,
@@ -242,7 +255,6 @@ def bind_state(
     ) -> ARDataStateDynamic:
         state = make_state(
             source,
-            callback=callback,
             caller=caller,
             translator=translator,
             caller_multi=caller_multi,

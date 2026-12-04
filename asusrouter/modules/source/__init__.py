@@ -11,12 +11,12 @@ from typing import Any, cast
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.tools.enum import FromStrMixin
-from asusrouter.tools.types import ARCallableType, ARCallbackType
+from asusrouter.tools.types import ARCallableType, ARKeyedMixin
 
 _LOGGER = logging.getLogger(__name__)
 
 
-class ARDataSource:
+class ARDataSource(ARKeyedMixin):
     """AsusRouter data source.
 
     This is a universal class representing a data source
@@ -29,30 +29,6 @@ class ARDataSource:
 
     def __init__(self) -> None:
         """Initialize the data source."""
-
-    def _key(self) -> tuple[Any, ...]:
-        """Return the defining fields for equality and hashing."""
-
-        return ()
-
-    def __eq__(self, other: object) -> bool:
-        """Equal by exact type and defining fields."""
-
-        if type(other) is not type(self):
-            return NotImplemented
-        return self._key() == other._key()
-
-    def __hash__(self) -> int:
-        """Hash by type and defining fields."""
-
-        return hash((type(self), *self._key()))
-
-    def __repr__(self) -> str:
-        """Representation of the data source."""
-
-        key = self._key()
-        name = type(self).__name__
-        return f"<{name} {key!r}>" if key else f"<{name}>"
 
 
 # Empty abstract base - UNKNOWN lives in subclasses (an enum with
@@ -91,16 +67,6 @@ class ARDataCollection:
         """Get the number of data sources."""
 
         return len(self._sources)
-
-    def __getitem__(
-        self, index: int | slice
-    ) -> ARDataSource | ARDataType | ARDataCollection:
-        """Get a data source by index or slice."""
-
-        if isinstance(index, slice):
-            return self.__class__(self._sources[index])
-
-        return self._sources[index]
 
     def __bool__(self) -> bool:
         """Check if the data collection has any sources."""
@@ -165,7 +131,6 @@ class ARDataState:
         self._source: ARDataSource | ARDataType = source
         self._content: Any | None = None
         self._last_update: datetime | None = None
-        self._callback: ARCallbackType | None = None
         self._state_caller: ARCallableType | None = None
         self._state_caller_multi: bool = False
         self._translate_caller: ARCallableType | None = None
@@ -241,18 +206,6 @@ class ARDataState:
         """Get the last update timestamp."""
 
         return self._last_update
-
-    @property
-    def callback(self) -> ARCallbackType | None:
-        """Get the callback function."""
-
-        return self._callback
-
-    @callback.setter
-    def callback(self, value: ARCallbackType | None) -> None:
-        """Set the callback function."""
-
-        self._callback = value
 
     @property
     def state_caller(self) -> ARCallableType | None:

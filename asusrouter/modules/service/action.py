@@ -54,6 +54,14 @@ def _as_list(
     return list(services)
 
 
+def _service_names(
+    services: ARServiceInput | Iterable[ARServiceInput],
+) -> str:
+    """Join the services into the `rc_service` value."""
+
+    return ";".join(str(service) for service in _as_list(services))
+
+
 @dataclass
 class ARServiceResult:
     """The outcome of a service run."""
@@ -84,6 +92,11 @@ class ARServiceAction(ARAction):
         self.services = _as_list(services)
         self.arguments = dict(arguments) if arguments else {}
 
+    def _key(self) -> tuple[Any, ...]:
+        """Key by the services and their arguments."""
+
+        return (tuple(self.services), tuple(sorted(self.arguments.items())))
+
 
 def build_service_request(
     services: ARServiceInput | Iterable[ARServiceInput],
@@ -93,8 +106,7 @@ def build_service_request(
 ) -> str:
     """Build an applyapp request body that runs one or more services."""
 
-    names = ";".join(str(service) for service in _as_list(services))
-    payload: dict[str, Any] = {RC_SERVICE_KEY: names}
+    payload: dict[str, Any] = {RC_SERVICE_KEY: _service_names(services)}
     if arguments:
         payload.update(arguments)
     return build_push_request(action_mode, payload)
@@ -133,7 +145,7 @@ def read_service_result(
 
     ran = data.get(RUN_SERVICE_KEY)
     if ran is not None and services is not None:
-        requested = ";".join(str(service) for service in _as_list(services))
+        requested = _service_names(services)
         success = str(ran).strip(";") == requested.strip(";")
     elif ran is not None:
         success = bool(str(ran))

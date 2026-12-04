@@ -20,7 +20,8 @@ class TestAsusRouterAccessError:
 
         assert ex.error is ARAccessError.TRY_AGAIN
         assert ex.timeout == 60
-        assert ex.args == ("Access error", None)
+        assert ex.args == ("Access error",)
+        assert str(ex) == "Access error"
 
     def test_defaults(self) -> None:
         """An error without a code is UNKNOWN with no timeout."""

@@ -113,11 +113,9 @@ class ARConnectionConfig(ARConfigBase):
         """Reset all connection configuration options."""
 
         super().reset()
-
-        with self._lock:
-            defaults = defaults or CONNECTION_CONFIG_DEFAULT
-            for key in ARConnectionConfigKey:
-                self._options[key] = defaults.get(key)
-                self._types[key] = CONNECTION_CONFIG_TYPES_DEFAULTS.get(
-                    key, safe_bool_config
-                )
+        self._load_defaults(
+            ARConnectionConfigKey,
+            CONNECTION_CONFIG_DEFAULT,
+            CONNECTION_CONFIG_TYPES_DEFAULTS,
+            defaults,
+        )

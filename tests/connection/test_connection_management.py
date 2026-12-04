@@ -322,15 +322,15 @@ class TestEnsureConnectTask:
         done_task: asyncio.Task[bool] = Mock(spec=asyncio.Task)
         done_task.done.return_value = True  # type: ignore[attr-defined]
         done_task.cancelled.return_value = False  # type: ignore[attr-defined]
-        done_task.result.return_value = True  # type: ignore[attr-defined]
+        done_task.exception.return_value = True  # type: ignore[attr-defined]
         conn._connect_task = done_task
 
         task = await conn._ensure_connect_task()
 
         assert task is not None
         assert task is not done_task
-        # Finished task's result is consumed to avoid "never retrieved".
-        done_task.result.assert_called_once()  # type: ignore[attr-defined]
+        # Finished task's exception is consumed to avoid "never retrieved".
+        done_task.exception.assert_called_once()  # type: ignore[attr-defined]
         with contextlib.suppress(Exception):
             await task
 
@@ -346,14 +346,14 @@ class TestEnsureConnectTask:
         done_task: asyncio.Task[bool] = Mock(spec=asyncio.Task)
         done_task.done.return_value = True  # type: ignore[attr-defined]
         done_task.cancelled.return_value = False  # type: ignore[attr-defined]
-        done_task.result.side_effect = RuntimeError("boom")  # type: ignore[attr-defined]
+        done_task.exception.side_effect = RuntimeError("boom")  # type: ignore[attr-defined]
         conn._connect_task = done_task
 
         task = await conn._ensure_connect_task()  # must not raise
 
         assert task is not None
         assert task is not done_task
-        done_task.result.assert_called_once()  # type: ignore[attr-defined]
+        done_task.exception.assert_called_once()  # type: ignore[attr-defined]
         with contextlib.suppress(Exception):
             await task
 
@@ -386,7 +386,7 @@ class TestClearConnectTask:
         task: asyncio.Task[bool] = Mock(spec=asyncio.Task)
         task.done.return_value = True  # type: ignore[attr-defined]
         task.cancelled.return_value = False  # type: ignore[attr-defined]
-        task.result.return_value = True  # type: ignore[attr-defined]
+        task.exception.return_value = True  # type: ignore[attr-defined]
         conn._connect_task = task
 
         conn._clear_connect_task(task)
@@ -403,7 +403,7 @@ class TestClearConnectTask:
         task: asyncio.Task[bool] = Mock(spec=asyncio.Task)
         task.done.return_value = True  # type: ignore[attr-defined]
         task.cancelled.return_value = False  # type: ignore[attr-defined]
-        task.result.side_effect = RuntimeError("connect failed")  # type: ignore[attr-defined]
+        task.exception.side_effect = RuntimeError("connect failed")  # type: ignore[attr-defined]
         conn._connect_task = task
 
         conn._clear_connect_task(task)  # must not raise
@@ -424,7 +424,7 @@ class TestClearConnectTask:
 
         conn._clear_connect_task(task)
 
-        task.result.assert_not_called()  # type: ignore[attr-defined]
+        task.exception.assert_not_called()  # type: ignore[attr-defined]
         assert conn._connect_task is None
 
     def test_does_not_clear_newer_task(
@@ -437,7 +437,7 @@ class TestClearConnectTask:
         old_task: asyncio.Task[bool] = Mock(spec=asyncio.Task)
         old_task.done.return_value = True  # type: ignore[attr-defined]
         old_task.cancelled.return_value = False  # type: ignore[attr-defined]
-        old_task.result.return_value = True  # type: ignore[attr-defined]
+        old_task.exception.return_value = True  # type: ignore[attr-defined]
         new_task: asyncio.Task[bool] = Mock(spec=asyncio.Task)
         conn._connect_task = new_task
 

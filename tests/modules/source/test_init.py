@@ -115,21 +115,6 @@ class TestARDataCollection:
         assert collection is not None
         assert len(collection) == len(source_items)
 
-    def test_getitem(self) -> None:
-        """Test that slicing and indexing returns correct types."""
-
-        source_items = [ARDataSource(), ARDataTypeGeneric.UNKNOWN]
-        collection = ARDataCollection.from_value(source_items)
-
-        assert collection is not None
-        sliced = collection[0:1]
-
-        assert isinstance(sliced, ARDataCollection)
-        assert list(sliced) == [source_items[0]]
-
-        indexed = collection[1]
-        assert indexed == source_items[1]
-
     def test_bool(self) -> None:
         """Test boolean behavior of the collection."""
 
@@ -192,7 +177,6 @@ class TestARDataState:
             assert instance._source == source
             assert instance._content is None
             assert instance._last_update is None
-            assert instance._callback is None
             return
 
         with pytest.raises(
@@ -300,9 +284,6 @@ class TestARDataState:
         source = ARDataTypeGeneric.UNKNOWN
         instance = ARDataState(source)
 
-        async def mock_async_callback() -> None:
-            """Mock an async callback."""
-
         async def mock_async_callable() -> None:
             """Mock async callable."""
 
@@ -312,7 +293,6 @@ class TestARDataState:
         # Mock the properties
         instance._content = "content"
         instance._last_update = datetime_value
-        instance._callback = mock_async_callback
         instance._state_caller = mock_async_callable
         instance._translate_caller = mock_async_translate
         instance._state_caller_multi = True
@@ -321,7 +301,6 @@ class TestARDataState:
         assert instance.source == source
         assert instance.content == "content"
         assert instance.last_update == datetime_value
-        assert instance.callback == mock_async_callback
         assert instance.state_caller == mock_async_callable
         assert instance.translate_caller == mock_async_translate
         assert instance.state_caller_multi is True
@@ -332,22 +311,17 @@ class TestARDataState:
 
         instance = ARDataState(ARDataTypeGeneric.UNKNOWN)
 
-        async def mock_async_callback() -> None:
-            """Mock an async callback."""
-
         async def mock_async_callable() -> None:
             """Mock async callable."""
 
         async def mock_async_translate() -> None:
             """Mock async translate callable."""
 
-        instance.callback = mock_async_callback
         instance.state_caller = mock_async_callable
         instance.translate_caller = mock_async_translate
         instance.state_caller_multi = 1
         instance.translate_caller_multi = 1
 
-        assert instance.callback == mock_async_callback
         assert instance.state_caller == mock_async_callable
         assert instance.translate_caller == mock_async_translate
         assert instance.state_caller_multi is True
@@ -409,7 +383,6 @@ class TestARDataStateStatic:
         assert instance._source == inst_source
         assert instance._content is None
         assert instance._last_update is None
-        assert instance._callback is None
 
     def test_property_source(self) -> None:
         """Test the source property."""
@@ -440,7 +413,6 @@ class TestARDataStateDynamic:
         assert instance._source == inst_source
         assert instance._content is None
         assert instance._last_update is None
-        assert instance._callback is None
 
     def test_property_source(self) -> None:
         """Test the source property."""

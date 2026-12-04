@@ -19,16 +19,6 @@ TEST_INSTANCE_DEFAULTS = {
 }
 
 
-@pytest.fixture(autouse=True)
-def reset_global() -> None:
-    """Reset the configuration before each test."""
-
-    ARConfig.set(ARConfKey.OPTIMISTIC_TEMPERATURE, CONFIG_DEFAULT_BOOL)
-    ARConfig.set(
-        ARConfKey.NOTIFIED_OPTIMISTIC_TEMPERATURE, CONFIG_DEFAULT_BOOL
-    )
-
-
 class TestInstance:
     """Tests for the empty instance configuration."""
 
