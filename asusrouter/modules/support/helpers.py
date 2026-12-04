@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, TypeVar
 
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.readers import is_true_in_dict
 
+_K = TypeVar("_K")
 _T = TypeVar("_T")
 
 
@@ -18,8 +19,6 @@ def make_bool_translator(
     """Create a bool translator for the given support key."""
 
     def translate(data: dict[str, Any]) -> bool:
-        if not isinstance(data, dict):
-            return False  # type: ignore[unreachable]
         result = is_true_in_dict(key, data)
         return not result if negate else result
 
@@ -32,23 +31,10 @@ def make_enum_translator(
     """Create a translator returning the first matching value or default."""
 
     def translate(data: dict[str, Any]) -> _T:
-        if not isinstance(data, dict):
-            return default  # type: ignore[unreachable]
         for key, value in table.items():
             if is_true_in_dict(key, data):
                 return value
         return default
-
-    return translate
-
-
-def make_int_translator(key: str) -> Callable[[dict[str, Any]], int]:
-    """Create an int translator for the given support key."""
-
-    def translate(data: dict[str, Any]) -> int:
-        if not isinstance(data, dict):
-            return 0  # type: ignore[unreachable]
-        return raw_to_int(data.get(key)) or 0
 
     return translate
 
@@ -59,13 +45,33 @@ def make_list_translator(
     """Create a list translator for the given support value table."""
 
     def translate(data: dict[str, Any]) -> list[_T]:
-        if not isinstance(data, dict):
-            return []  # type: ignore[unreachable]
         return [
             value for key, value in table.items() if is_true_in_dict(key, data)
         ]
 
     return translate
+
+
+def read_flags(
+    table: Mapping[str, _K], data: dict[str, Any]
+) -> dict[_K, bool]:
+    """Read the capabilities whose support flags are set."""
+
+    return {
+        capability: True
+        for key, capability in table.items()
+        if is_true_in_dict(key, data)
+    }
+
+
+def read_ints(table: Mapping[str, _K], data: dict[str, Any]) -> dict[_K, int]:
+    """Read the capabilities reported as a non-zero integer."""
+
+    return {
+        capability: value
+        for key, capability in table.items()
+        if (value := raw_to_int(data.get(key)))
+    }
 
 
 def support_available(

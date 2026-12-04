@@ -6,8 +6,7 @@ from typing import Any
 
 from asusrouter.modules.credentials.enums import ARCredentialsCapability
 from asusrouter.modules.support.flag import ARSupportValue
-from asusrouter.tools.converters.raw import raw_to_int
-from asusrouter.tools.readers import is_true_in_dict
+from asusrouter.modules.support.helpers import read_flags, read_ints
 
 _CAPABILITY_FLAGS = {
     ARSupportValue.CHPASS.value: ARCredentialsCapability.CHPASS,
@@ -31,15 +30,8 @@ def translate_credentials_capabilities(
 ) -> dict[ARCredentialsCapability, bool | int]:
     """Map advertised login capabilities; the MAX_LENGTHs carry ints."""
 
-    capabilities: dict[ARCredentialsCapability, bool | int] = {
-        capability: True
-        for key, capability in _CAPABILITY_FLAGS.items()
-        if is_true_in_dict(key, data)
-    }
-    for key, capability in _CAPABILITY_LENGTHS.items():
-        # Unreported reads as 0 - leave it out so the caller uses its default
-        length = raw_to_int(data.get(key))
-        if length:
-            capabilities[capability] = length
-
+    # Unreported lengths read as 0 and stay out so the caller uses its default
+    capabilities: dict[ARCredentialsCapability, bool | int] = read_flags(
+        _CAPABILITY_FLAGS, data
+    ) | read_ints(_CAPABILITY_LENGTHS, data)
     return capabilities

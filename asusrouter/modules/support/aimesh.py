@@ -6,9 +6,11 @@ from typing import Any
 
 from asusrouter.modules.aimesh import ARAiMeshCapability
 from asusrouter.modules.support.flag import ARSupportValue
-from asusrouter.modules.support.helpers import make_bool_translator
-from asusrouter.tools.converters.raw import raw_to_int
-from asusrouter.tools.readers import is_true_in_dict
+from asusrouter.modules.support.helpers import (
+    make_bool_translator,
+    read_flags,
+    read_ints,
+)
 
 translate_aimesh = make_bool_translator(ARSupportValue.AIMESH.value)
 
@@ -21,19 +23,17 @@ _CAPABILITY_FLAGS = {
 }
 
 
+_CAPABILITY_INTS: dict[str, ARAiMeshCapability] = {
+    ARSupportValue.AIMESH.value: ARAiMeshCapability.GENERATION,
+}
+
+
 def translate_aimesh_capabilities(
     data: dict[str, Any],
 ) -> dict[ARAiMeshCapability, bool | int]:
     """Map advertised AiMesh capabilities; GENERATION carries the version."""
 
-    capabilities: dict[ARAiMeshCapability, bool | int] = {
-        capability: True
-        for key, capability in _CAPABILITY_FLAGS.items()
-        if is_true_in_dict(key, data)
-    }
-
-    generation = raw_to_int(data.get(ARSupportValue.AIMESH.value))
-    if generation:
-        capabilities[ARAiMeshCapability.GENERATION] = generation
-
+    capabilities: dict[ARAiMeshCapability, bool | int] = read_flags(
+        _CAPABILITY_FLAGS, data
+    ) | read_ints(_CAPABILITY_INTS, data)
     return capabilities

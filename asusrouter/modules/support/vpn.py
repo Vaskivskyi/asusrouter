@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from asusrouter.modules.support.flag import ARSupportValue
+from asusrouter.modules.support.helpers import read_flags
 from asusrouter.modules.vpn.enums import ARVpnCapability
 from asusrouter.tools.converters.raw import raw_to_int
-from asusrouter.tools.readers import is_true_in_dict
 
 # Firmware default active connections when Fusion reports 0
 _VPN_FUSION_DEFAULT_CONNECTIONS = 2
@@ -36,11 +36,9 @@ def translate_vpn_capabilities(
 ) -> dict[ARVpnCapability, bool | int]:
     """Map advertised VPN capabilities; FUSION_CONNECTIONS carries an int."""
 
-    capabilities: dict[ARVpnCapability, bool | int] = {
-        capability: True
-        for key, capability in _CAPABILITY_FLAGS.items()
-        if is_true_in_dict(key, data)
-    }
+    capabilities: dict[ARVpnCapability, bool | int] = dict(
+        read_flags(_CAPABILITY_FLAGS, data)
+    )
     if ARVpnCapability.FUSION in capabilities:
         capabilities[ARVpnCapability.FUSION_CONNECTIONS] = _fusion_connections(
             data

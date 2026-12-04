@@ -73,7 +73,8 @@ ARNvramItem = ARNvramType | ARNvramIndexSource
 
 
 # Translators per member; indexed values key on their template type
-# Only general (common / utility) translations belong here - module-specific
+# General (common / utility) translations plus WAN state converters,
+# which wan/source consumes already translated; other module-specific
 # conversions stay in their own module
 # Flat and indexed keys never collide: index templates contain `{}`
 _TRANSLATION: dict[ARNvramType | ARNvramIndexType, ARCallableType] = {

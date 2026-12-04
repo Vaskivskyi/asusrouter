@@ -15,3 +15,8 @@ class ARIPMethod(FromStrMixin, StrEnum):
 
     DHCP = "dhcp"
     MANUAL = "manual"
+
+
+__all__ = [
+    "ARIPMethod",
+]

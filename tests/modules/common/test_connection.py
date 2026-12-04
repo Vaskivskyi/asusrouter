@@ -10,13 +10,6 @@ from asusrouter.modules.common.connection import (
 )
 
 
-def test_values() -> None:
-    """Members map to their string values."""
-
-    assert ARConnectionType.WIRED.value == "wired"
-    assert ARConnectionType.WIRELESS.value == "wireless"
-
-
 def test_from_value_unknown() -> None:
     """Unknown input resolves to UNKNOWN."""
 

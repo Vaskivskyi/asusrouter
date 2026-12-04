@@ -652,7 +652,7 @@ class TestLogin:
             AsusRouterAccessError(
                 "Access error",
                 error=ARAccessError.TRY_AGAIN,
-                attributes={"timeout": 60},
+                timeout=60,
             ),
             AsusRouterAccessError("Access error", error=ARAccessError.CAPTCHA),
             AsusRouterAccessError("Access error"),
@@ -1010,7 +1010,7 @@ class TestAsyncSetCredentials:
             AsusRouterAccessError(
                 "Access error",
                 error=ARAccessError.TRY_AGAIN,
-                attributes={"timeout": 60},
+                timeout=60,
             ),
             # No code carried at all - not provably a stale-credentials bounce
             AsusRouterAccessError("Access error"),

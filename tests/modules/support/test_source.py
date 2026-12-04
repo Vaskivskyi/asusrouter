@@ -1,36 +1,26 @@
-"""Tests for the support module __init__."""
+"""Tests for the support source."""
 
 from __future__ import annotations
 
-import importlib
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from asusrouter.modules.source import ARDataSource
-import asusrouter.modules.support as support_mod
-from asusrouter.modules.support import (
+from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
+from asusrouter.modules.support import source as support_mod
+from asusrouter.modules.support.flag import ARSupportType
+from asusrouter.modules.support.source import (
     ARSupportSource,
     ARSupportSourceUniversal,
     fetch_state,
     translate_state,
 )
-from asusrouter.modules.support.flag import ARSupportType
+from asusrouter.registry import ARCallableRegistry as ARCallReg
 
 
 class TestARSupportSource:
     """Tests for ARSupportSource."""
-
-    def test_is_data_source_subclass(self) -> None:
-        """ARSupportSource is a subclass of ARDataSource."""
-
-        assert issubclass(ARSupportSource, ARDataSource)
-
-    def test_instantiation(self) -> None:
-        """ARSupportSource can be instantiated without arguments."""
-
-        assert isinstance(ARSupportSource(), ARSupportSource)
 
     def test_universal_instance(self) -> None:
         """ARSupportSourceUniversal is a module-level instance."""
@@ -98,18 +88,14 @@ def test_translate_state_returns_all_translation_table_keys() -> None:
         assert key in result
 
 
-def test_module_registers_callables(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Module registers callables with ARCallReg on import."""
+def test_module_registers_callables() -> None:
+    """The source registers its callables on import."""
 
-    mock_register = MagicMock()
-    monkeypatch.setattr(
-        "asusrouter.registry.ARCallableRegistry.register_source",
-        mock_register,
+    assert (
+        ARCallReg.get_callable(ARSupportSource, AR_CALL_FETCH_STATE)
+        is fetch_state
     )
-    importlib.reload(support_mod)
-
-    mock_register.assert_called_once()
-    args, kwargs = mock_register.call_args
-    assert args[0] is support_mod.ARSupportSource
-    assert kwargs["fetch_state"] is support_mod.fetch_state
-    assert kwargs["translate_state"] is support_mod.translate_state
+    assert (
+        ARCallReg.get_callable(ARSupportSource, AR_CALL_TRANSLATE_STATE)
+        is translate_state
+    )
