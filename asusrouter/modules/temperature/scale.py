@@ -7,7 +7,6 @@ orders of magnitude off, plus the one-time user notification.
 from __future__ import annotations
 
 import logging
-import threading
 from typing import Any, TypeVar
 
 from asusrouter.config import ARConfigKey as ARConfKey
@@ -18,8 +17,6 @@ EXPECTED_DECIMAL_PLACES = 2
 EXPECTED_TEMPERATURE_MIN = 10.0
 EXPECTED_TEMPERATURE_MAX = 150.0
 MAX_SCALE_COUNT = 5
-
-_temperature_warned_lock = threading.Lock()
 
 # Scaling is agnostic to the key type used by the caller.
 _K = TypeVar("_K")
@@ -68,15 +65,12 @@ def warn_temperature_scaled(
 ) -> None:
     """Issue a one-time warning when temperature values are rescaled."""
 
-    config.ensure_notification_flag(ARConfKey.NOTIFIED_OPTIMISTIC_TEMPERATURE)
-    with _temperature_warned_lock:
-        if config.get(ARConfKey.NOTIFIED_OPTIMISTIC_TEMPERATURE) is False:
-            _LOGGER.warning(
-                "Temperature values were rescaled due to the issue with "
-                "the raw data. The original data is: "
-                "`%s` and the expected range is between %s and %s.",
-                variables,
-                EXPECTED_TEMPERATURE_MIN,
-                EXPECTED_TEMPERATURE_MAX,
-            )
-            config.set(ARConfKey.NOTIFIED_OPTIMISTIC_TEMPERATURE, True)
+    if config.notify_once(ARConfKey.NOTIFIED_OPTIMISTIC_TEMPERATURE):
+        _LOGGER.warning(
+            "Temperature values were rescaled due to the issue with "
+            "the raw data. The original data is: "
+            "`%s` and the expected range is between %s and %s.",
+            variables,
+            EXPECTED_TEMPERATURE_MIN,
+            EXPECTED_TEMPERATURE_MAX,
+        )

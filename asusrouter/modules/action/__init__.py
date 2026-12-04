@@ -5,11 +5,10 @@ from __future__ import annotations
 import asyncio
 from enum import StrEnum
 import logging
-from typing import Any
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.tools.enum import FromStrMixin
-from asusrouter.tools.types import ARCallbackType
+from asusrouter.tools.types import ARCallbackType, ARKeyedMixin
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -28,7 +27,7 @@ class ARActionType(FromStrMixin, StrEnum):
     REMOVE = "remove"
 
 
-class ARAction:
+class ARAction(ARKeyedMixin):
     """AsusRouter action.
 
     A universal class representing an action to run on the device.
@@ -40,30 +39,6 @@ class ARAction:
 
     def __init__(self) -> None:
         """Initialize the action."""
-
-    def _key(self) -> tuple[Any, ...]:
-        """Return the defining fields for equality and hashing."""
-
-        return ()
-
-    def __eq__(self, other: object) -> bool:
-        """Equal by exact type and defining fields."""
-
-        if type(other) is not type(self):
-            return NotImplemented
-        return self._key() == other._key()
-
-    def __hash__(self) -> int:
-        """Hash by type and defining fields."""
-
-        return hash((type(self), *self._key()))
-
-    def __repr__(self) -> str:
-        """Representation of the action."""
-
-        key = self._key()
-        name = type(self).__name__
-        return f"<{name} {key!r}>" if key else f"<{name}>"
 
 
 async def async_start_run(

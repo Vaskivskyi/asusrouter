@@ -202,6 +202,22 @@ class TestNextFallbackConfig:
         with pytest.raises(expected_exc):
             conn._next_fallback_config()
 
+    def test_no_upgrade_back_to_failed_https(
+        self, connection_factory: ConnectionFactory
+    ) -> None:
+        """A failed default HTTPS is not tried again from HTTP."""
+
+        conn = connection_factory()
+        conn.config.set(ARCCKey.USE_SSL, True)
+        conn.config.set(ARCCKey.PORT, DEFAULT_PORT_HTTPS)
+        conn.config.set(ARCCKey.ALLOW_UPGRADE_HTTP_TO_HTTPS, True)
+
+        for key, value in conn._next_fallback_config().items():
+            conn.config.set(key, value)
+
+        with pytest.raises(AsusRouterFallbackLoopError):
+            conn._next_fallback_config()
+
 
 class TestApplyFallback:
     """Tests for Connection._apply_fallback."""

@@ -78,14 +78,13 @@ class TestCreateDataState:
         source: ARDataSource | ARDataTypeGeneric,
         expected_type: type[ARDataState],
     ) -> None:
-        """Creates the correct state type and assigns the read callback."""
+        """Creates the correct state type."""
 
         router._create_data_state(ARDataCollection([source]))
 
         assert source in router._data_states
         state = router._data_states[source]
         assert isinstance(state, expected_type)
-        assert state.callback == router.async_read
 
     def test_skips_existing_and_creates_new(self, router: AsusRouter) -> None:
         """Existing items are preserved; new items are created in same call."""
@@ -100,7 +99,6 @@ class TestCreateDataState:
         assert router._data_states[existing] is sentinel
         new_state = router._data_states[new_source]
         assert isinstance(new_state, ARDataStateDynamic)
-        assert new_state.callback == router.async_read
 
 
 class TestCommitState:
@@ -703,16 +701,18 @@ class TestEnsureConnected:
         connect.assert_not_awaited()
 
 
+@pytest.fixture
+def skip_ensure_connected(
+    router: AsusRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Assume an already-connected router for these unit tests."""
+
+    monkeypatch.setattr(router, "_async_ensure_connected", AsyncMock())
+
+
+@pytest.mark.usefixtures("skip_ensure_connected")
 class TestAsyncFetchData:
     """Tests for AsusRouter.async_fetch_data."""
-
-    @pytest.fixture(autouse=True)
-    def _skip_ensure_connected(
-        self, router: AsusRouter, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Assume an already-connected router for these unit tests."""
-
-        monkeypatch.setattr(router, "_async_ensure_connected", AsyncMock())
 
     @pytest.mark.asyncio
     async def test_returns_none_when_no_data_state(
@@ -828,16 +828,64 @@ class TestAsyncFetchData:
         self,
         router: AsusRouter,
         make_state: MakeStateFactory,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The reboot handler clears the identity flag."""
 
         identity = self._seed_identity(router, make_state, rebooted=True)
         router._identity_stale = True
+        monkeypatch.setattr(
+            router, "_async_identify", AsyncMock(return_value=True)
+        )
 
         await router._async_handle_reboot()
 
         assert identity.rebooted is False
         assert router._identity_stale is False
+
+    @pytest.mark.asyncio
+    async def test_handle_reboot_failed_identify_retries(
+        self,
+        router: AsusRouter,
+        make_state: MakeStateFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A failed identify keeps the identity stale and skips the LED."""
+
+        self._seed_identity(router, make_state, rebooted=True)
+        monkeypatch.setattr(
+            router, "_async_identify", AsyncMock(return_value=False)
+        )
+        recover = AsyncMock()
+        monkeypatch.setattr(
+            "asusrouter.asusrouter.async_recover_state", recover
+        )
+
+        await router._async_handle_reboot()
+
+        assert router._identity_stale is True
+        recover.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_handle_reboot_identify_error_retries(
+        self,
+        router: AsusRouter,
+        make_state: MakeStateFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An identify error keeps the identity stale and propagates."""
+
+        self._seed_identity(router, make_state, rebooted=True)
+        monkeypatch.setattr(
+            router,
+            "_async_identify",
+            AsyncMock(side_effect=AsusRouterError("down")),
+        )
+
+        with pytest.raises(AsusRouterError, match="down"):
+            await router._async_handle_reboot()
+
+        assert router._identity_stale is True
 
     @pytest.mark.asyncio
     async def test_handle_reboot_rebuilds_identity_first(
@@ -853,7 +901,7 @@ class TestAsyncFetchData:
         monkeypatch.setattr(
             router,
             "_async_identify",
-            AsyncMock(side_effect=lambda: order.append("identify")),
+            AsyncMock(side_effect=lambda: order.append("identify") or True),
         )
         monkeypatch.setattr(
             "asusrouter.asusrouter.async_recover_state",
@@ -875,6 +923,9 @@ class TestAsyncFetchData:
 
         self._seed_identity(router, make_state, rebooted=True)
         router._led_state = False
+        monkeypatch.setattr(
+            router, "_async_identify", AsyncMock(return_value=True)
+        )
         recover = AsyncMock()
         monkeypatch.setattr(
             "asusrouter.asusrouter.async_recover_state", recover
@@ -887,16 +938,9 @@ class TestAsyncFetchData:
         )
 
 
+@pytest.mark.usefixtures("skip_ensure_connected")
 class TestAsyncRunAction:
     """Tests for AsusRouter.async_run_action."""
-
-    @pytest.fixture(autouse=True)
-    def _skip_ensure_connected(
-        self, router: AsusRouter, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Assume an already-connected router for these unit tests."""
-
-        monkeypatch.setattr(router, "_async_ensure_connected", AsyncMock())
 
     @pytest.mark.asyncio
     async def test_no_caller_returns_none(
@@ -1012,7 +1056,7 @@ class TestAsyncRunAction:
 
         monkeypatch.setattr(ARCallReg, "get_callable", get_callable)
         drop = Mock()
-        monkeypatch.setattr(router, "_async_drop_connection", drop)
+        monkeypatch.setattr(router, "_drop_connection", drop)
         recover = AsyncMock()
         monkeypatch.setattr(router, "_async_recover_after_reboot", recover)
 

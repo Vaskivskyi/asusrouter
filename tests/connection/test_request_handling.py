@@ -504,6 +504,18 @@ class TestMakeRequest:
         mock_cm.__aexit__.return_value = None
         return mock_cm
 
+    async def test_no_session(
+        self, connection_factory: ConnectionFactory
+    ) -> None:
+        """A missing session raises a connection error."""
+
+        conn = connection_factory()
+        self._setup_conn(conn)
+        conn._session = None
+
+        with pytest.raises(AsusRouterConnectionError, match="No HTTP session"):
+            await conn._make_request(AREndpoint.LOGIN)
+
     @pytest.mark.parametrize(
         ("request_type", "payload", "expect_data", "url_suffix"),
         [

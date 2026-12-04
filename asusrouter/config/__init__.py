@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from enum import StrEnum
 import logging
@@ -29,21 +29,22 @@ class ARConfigKeyBase(StrEnum):
 class ARConfigKey(ARConfigKeyBase):
     """Configuration keys for AsusRouter."""
 
-    # Optimistic temperature
-    OPTIMISTIC_TEMPERATURE = "optimistic_temperature"
-    NOTIFIED_OPTIMISTIC_TEMPERATURE = "notified_optimistic_temperature"
     # Seed boot time; when set it anchors the first stabilization
     BOOTTIME = "boottime"
-    # Data dump sensitive-data warning shown once per session
-    NOTIFIED_DUMP = "notified_dump"
-    # Probe report redaction warning shown once per session
-    NOTIFIED_PROBE = "notified_probe"
     # How many log entries are kept across reads
     LOG_HISTORY_LIMIT = "log_history_limit"
-    # Security level applied to logged data
-    SECURITY_LEVEL_LOG = "security_level_log"
+    # Data dump sensitive-data warning shown once per session
+    NOTIFIED_DUMP = "notified_dump"
+    # Optimistic temperature warning shown once per session
+    NOTIFIED_OPTIMISTIC_TEMPERATURE = "notified_optimistic_temperature"
+    # Probe report redaction warning shown once per session
+    NOTIFIED_PROBE = "notified_probe"
+    # Optimistic temperature
+    OPTIMISTIC_TEMPERATURE = "optimistic_temperature"
     # Security level applied to data exposed to consumers
     SECURITY_LEVEL_DATA = "security_level_data"
+    # Security level applied to logged data
+    SECURITY_LEVEL_LOG = "security_level_log"
 
 
 CONFIG_DEFAULT_BOOL: bool = False
@@ -196,6 +197,24 @@ class ARConfigBase:
             self._options = {}
             self._types = {}
 
+    def _load_defaults(
+        self,
+        keys: Iterable[ARConfigKeyBase],
+        defaults: Mapping[Any, Any],
+        types: Mapping[Any, Callable[[Any], Any]],
+        overrides: Mapping[Any, Any] | None,
+    ) -> None:
+        """Set every key from the defaults merged with the overrides."""
+
+        values = {**defaults, **(overrides or {})}
+        with self._lock:
+            for key in keys:
+                converter: Callable[[Any], Any] = types.get(
+                    key, safe_bool_config
+                )
+                self._types[key] = converter
+                self._options[key] = converter(values.get(key))
+
     def register(
         self,
         key: ARConfigKeyBase,
@@ -213,12 +232,15 @@ class ARConfigBase:
             self._types[key] = converter
             self._options[key] = converter(None)
 
-    def ensure_notification_flag(self, key: ARConfigKeyBase) -> None:
-        """Register a notification-flag key with its default if absent."""
+    def notify_once(self, key: ARConfigKeyBase) -> bool:
+        """Set a notification flag; True only the first time."""
 
-        if key not in self:
-            self.register(key)
-            self.set(key, CONFIG_DEFAULT_ALREADY_NOTIFIED)
+        with self._lock:
+            if self._options.get(key):
+                return False
+            self._types.setdefault(key, safe_bool_config)
+            self._options[key] = True
+            return True
 
     def __contains__(self, key: ARConfigKeyBase) -> bool:
         """Check if a configuration key exists."""
@@ -253,12 +275,9 @@ class ARGlobalConfig(ARConfigBase):
         """Reset all configuration options."""
 
         super().reset()
-
-        with self._lock:
-            defaults = defaults or CONFIG_DEFAULT
-            for key in ARConfigKey:
-                self._options[key] = defaults.get(key)
-                self._types[key] = TYPES_DEFAULT.get(key, safe_bool_config)
+        self._load_defaults(
+            ARConfigKey, CONFIG_DEFAULT, TYPES_DEFAULT, defaults
+        )
 
 
 ARConfig: ARGlobalConfig = ARGlobalConfig()
@@ -288,7 +307,7 @@ class ARInstanceConfig(ARConfigBase):
 
         Any key with an unknown default converter will be considered a boolean.
         For any custom converter, it must be registered separately using
-        the `register_type` method after initialization of the key.
+        the `register` method after initialization of the key.
         """
 
         super().reset()

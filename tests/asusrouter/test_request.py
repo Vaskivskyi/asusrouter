@@ -105,7 +105,7 @@ class TestAsyncFetch:
         conn.async_query = AsyncMock(
             side_effect=[auth_error, (200, {}, "retried content")]
         )
-        monkeypatch.setattr(router, "_async_drop_connection", Mock())
+        monkeypatch.setattr(router, "_drop_connection", Mock())
 
         with patch(
             "asusrouter.asusrouter.asyncio.sleep", new_callable=AsyncMock
@@ -141,7 +141,7 @@ class TestAsyncFetch:
         """Re-raises a second auth error or any non-auth access error."""
 
         conn.async_query = AsyncMock(side_effect=side_effect)
-        monkeypatch.setattr(router, "_async_drop_connection", Mock())
+        monkeypatch.setattr(router, "_drop_connection", Mock())
 
         with (
             patch(

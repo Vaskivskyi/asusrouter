@@ -236,6 +236,40 @@ class TestARServiceAction:
             is run_action
         )
 
+    def test_equal_by_services_and_arguments(self) -> None:
+        """Equal services and arguments make equal actions."""
+
+        first = ARServiceAction(
+            ARService.WIRELESS_RESTART, arguments={"wl0_radio": "0"}
+        )
+        second = ARServiceAction(
+            [ARService.WIRELESS_RESTART], arguments={"wl0_radio": "0"}
+        )
+
+        assert first == second
+        assert hash(first) == hash(second)
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            ARServiceAction(ARService.REBOOT),
+            ARServiceAction(
+                ARService.WIRELESS_RESTART, arguments={"wl0_radio": "1"}
+            ),
+        ],
+    )
+    def test_differ_by_services_or_arguments(
+        self, other: ARServiceAction
+    ) -> None:
+        """Different services or arguments make different actions."""
+
+        action = ARServiceAction(
+            ARService.WIRELESS_RESTART, arguments={"wl0_radio": "0"}
+        )
+
+        assert action != other
+        assert hash(action) != hash(other)
+
 
 class TestRunAction:
     """Tests for run_action."""

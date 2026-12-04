@@ -159,21 +159,5 @@ class ARCallableRegistryBase:
         with self._lock:
             return [cls for cls, entry in self._map.items() if name in entry]
 
-    def get_all_for(self, source: Any) -> dict[str, ARCallableEntry]:
-        """Return all resolved callables for `source` by name (MRO merged).
-
-        More specific classes override less specific ones.
-        """
-
-        cls = source if isinstance(source, type) else type(source)
-        merged: dict[str, ARCallableEntry] = {}
-        with self._lock:
-            # walk MRO from base -> subclass so subclasses override
-            for base in reversed(cls.__mro__):
-                entry = self._map.get(base)
-                if entry:
-                    merged.update(entry)
-        return merged
-
 
 ARCallableRegistry: ARCallableRegistryBase = ARCallableRegistryBase()

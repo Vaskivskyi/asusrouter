@@ -75,6 +75,17 @@ class ConnectionFallback(StrEnum):
     HTTPS = "https"
 
 
+# Fallback targets
+_FALLBACK_HTTP: dict[ARCCKey, Any] = {
+    ARCCKey.USE_SSL: False,
+    ARCCKey.PORT: DEFAULT_PORT_HTTP,
+}
+_FALLBACK_HTTPS: dict[ARCCKey, Any] = {
+    ARCCKey.USE_SSL: True,
+    ARCCKey.PORT: DEFAULT_PORT_HTTPS,
+}
+
+
 def generate_credentials(
     username: str, password: str
 ) -> tuple[str, dict[str, str]]:
@@ -402,9 +413,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
             if self._connected:
                 return None
             if self._connect_task is not None and self._connect_task.done():
-                if not self._connect_task.cancelled():
-                    with contextlib.suppress(Exception):
-                        self._connect_task.result()
+                _consume_task_exception(self._connect_task)
                 self._connect_task = None
             if self._connect_task is None:
                 self._connect_task = asyncio.create_task(self._login())
@@ -421,11 +430,8 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         """Clear a finished connect Task and consume its exception if any."""
 
         if task.done() and self._connect_task is task:
-            # Consume unhandled exception to prevent "never retrieved" noise.
-            # Skip cancelled tasks — CancelledError is not an Exception.
-            if not task.cancelled():
-                with contextlib.suppress(Exception):
-                    task.result()
+            # Consume unhandled exception to prevent "never retrieved" noise
+            _consume_task_exception(task)
             self._connect_task = None
 
     async def _login(self) -> bool:
@@ -538,22 +544,36 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         _LOGGER.debug("Disconnected from %s", self._log_hostname)
         return True
 
-    async def _async_cancel_connect_task(self) -> None:
-        """Cancel any in-flight connect task so it cannot re-establish auth."""
+    async def _async_cancel_connect_task(self) -> bool:
+        """Cancel any in-flight connect task so it cannot re-establish auth.
+
+        Returns True when called from within that task (login context):
+        it is left running and `_connect_task` keeps pointing to it, so
+        further fallbacks in the same login chain also detect it.
+        """
 
         old_task: asyncio.Task[bool] | None = None
         async with self._connect_task_lock:
-            if (
-                self._connect_task is not None
-                and not self._connect_task.done()
-            ):
-                old_task = self._connect_task
-                self._connect_task = None
-                old_task.cancel()
+            task = self._connect_task
+            if task is None or task.done():
+                return False
+            if task is asyncio.current_task():
+                return True
+            old_task = task
+            self._connect_task = None
+            _LOGGER.debug("Cancelling in-flight connect attempt")
+            old_task.cancel()
 
-        if old_task is not None:
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await old_task
+        def _log_task_exc(task: asyncio.Task[bool]) -> None:
+            if not task.cancelled() and (exc := task.exception()):
+                _LOGGER.debug(
+                    "In-flight connect task raised after cancel: %s", exc
+                )
+
+        old_task.add_done_callback(_log_task_exc)
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await old_task
+        return False
 
     def reset_auth(self) -> None:
         """Clear auth state when the connection is no longer valid."""
@@ -766,10 +786,9 @@ class Connection:  # pylint: disable=too-many-instance-attributes
                     "configuration is disabled, falling back to HTTP "
                     "with a default port"
                 )
-                self._used_fallbacks.add(ConnectionFallback.HTTPS)
-                await self._apply_fallback(
-                    {ARCCKey.USE_SSL: False, ARCCKey.PORT: DEFAULT_PORT_HTTP}
-                )
+                # The certificate fails again, never go back to HTTPS
+                self._used_fallbacks.update(ConnectionFallback)
+                await self._apply_fallback(dict(_FALLBACK_HTTP))
                 return await self._send_request(
                     endpoint, payload, headers, request_type
                 )
@@ -801,6 +820,10 @@ class Connection:  # pylint: disable=too-many-instance-attributes
     ) -> tuple[int, Any, str]:
         """Make an HTTP request and return raw (status, headers, content)."""
 
+        session = self._session
+        if session is None:
+            raise AsusRouterConnectionError("No HTTP session")
+
         if headers is None:
             headers = self._header
 
@@ -824,7 +847,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         # including reading the body (the connection stays in use until then)
         async with (
             self._request_semaphore,
-            self._session.request(  # type: ignore[union-attr]
+            session.request(
                 request_type.value,
                 url,
                 data=payload_to_send,
@@ -888,10 +911,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
                     DEFAULT_PORT_HTTPS,
                 )
                 self._used_fallbacks.add(ConnectionFallback.HTTPS)
-                return {
-                    ARCCKey.USE_SSL: True,
-                    ARCCKey.PORT: DEFAULT_PORT_HTTPS,
-                }
+                return dict(_FALLBACK_HTTPS)
 
             if self.config.get(ARCCKey.STRICT_SSL):
                 raise AsusRouterFallbackForbiddenError(
@@ -910,8 +930,9 @@ class Connection:  # pylint: disable=too-many-instance-attributes
                 DEFAULT_PORT_HTTPS,
                 DEFAULT_PORT_HTTP,
             )
-            self._used_fallbacks.add(ConnectionFallback.HTTP)
-            return {ARCCKey.USE_SSL: False, ARCCKey.PORT: DEFAULT_PORT_HTTP}
+            # Default HTTPS failed, never upgrade back to it
+            self._used_fallbacks.update(ConnectionFallback)
+            return dict(_FALLBACK_HTTP)
 
         if port != DEFAULT_PORT_HTTP:
             if ConnectionFallback.HTTP in self._used_fallbacks:
@@ -926,7 +947,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
                 DEFAULT_PORT_HTTP,
             )
             self._used_fallbacks.add(ConnectionFallback.HTTP)
-            return {ARCCKey.USE_SSL: False, ARCCKey.PORT: DEFAULT_PORT_HTTP}
+            return dict(_FALLBACK_HTTP)
 
         if not self.config.get(ARCCKey.ALLOW_UPGRADE_HTTP_TO_HTTPS):
             raise AsusRouterFallbackError(
@@ -944,10 +965,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
             DEFAULT_PORT_HTTPS,
         )
         self._used_fallbacks.add(ConnectionFallback.HTTPS)
-        return {
-            ARCCKey.USE_SSL: True,
-            ARCCKey.PORT: DEFAULT_PORT_HTTPS,
-        }
+        return dict(_FALLBACK_HTTPS)
 
     async def _apply_fallback(self, config: dict[ARCCKey, Any]) -> None:
         """Apply fallback config, then reconnect unless in login context.
@@ -966,39 +984,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         for key, value in config.items():
             self.config.set(key, value)
 
-        current = asyncio.current_task()
-        old_task: asyncio.Task[bool] | None = None
-        login_context = False
-        async with self._connect_task_lock:
-            if (
-                self._connect_task is not None
-                and not self._connect_task.done()
-            ):
-                old_task = self._connect_task
-                if old_task is current:
-                    login_context = True
-                    # Leave _connect_task as-is so the next fallback
-                    # call in this login chain also detects login context.
-                else:
-                    self._connect_task = None
-                    _LOGGER.debug(
-                        "Cancelling in-flight connect attempt to "
-                        "allow fallback reconnect"
-                    )
-                    old_task.cancel()
-
-        if old_task is not None and not login_context:
-
-            def _log_task_exc(task: asyncio.Task[bool]) -> None:
-                if not task.cancelled() and (exc := task.exception()):
-                    _LOGGER.debug(
-                        "In-flight connect task raised after cancel: %s",
-                        exc,
-                    )
-
-            old_task.add_done_callback(_log_task_exc)
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await old_task
+        login_context = await self._async_cancel_connect_task()
 
         self.reset_auth()
         if login_context:

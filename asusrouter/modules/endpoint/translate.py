@@ -8,18 +8,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from asusrouter.tools.converters.raw import raw_to_str
 from asusrouter.tools.readers import read_json_content
 
 
-def read_wan_lan_status(content: str, **kwargs: Any) -> dict[str, Any]:
+def read_wan_lan_status(content: str) -> dict[str, Any]:
     """Read the wan/lan port status content.
 
     The endpoint wraps the JSON in a `get_wan_lan_status = {...};`
     assignment, so the prefix and trailing semicolon are stripped first.
     """
 
-    content = raw_to_str(content) or ""
-    content = content.replace("get_wan_lan_status = ", "").replace(";", "")
+    content = (
+        content.strip().removeprefix("get_wan_lan_status = ").removesuffix(";")
+    )
 
     return read_json_content(content)

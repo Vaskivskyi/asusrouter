@@ -20,7 +20,6 @@ class MakeStateFactory(Protocol):
     def __call__(
         self,
         source: ARDataSource,
-        callback: Any = None,
         caller: Any = None,
         translator: Any = None,
         caller_multi: bool = False,
@@ -36,7 +35,6 @@ class BindStateFactory(Protocol):
     def __call__(
         self,
         source: ARDataSource,
-        callback: Any = None,
         caller: Any = None,
         translator: Any = None,
         caller_multi: bool = False,

@@ -14,6 +14,17 @@ class ARHook(FromStrMixin, StrEnum):
 
     UNKNOWN = UNKNOWN_MEMBER_STR
 
+    # Clients
+    CFG_CLIENTLIST = "get_cfg_clientlist"
+    CLIENTLIST = "get_clientlist"
+    CLIENTLIST_DATABASE = "get_clientlist_from_json_database"
+    NEWOB_ONBOARDINGLIST = "get_newob_onboardinglist"
+
+    # SpeedTest
+    OOKLA_SPEEDTEST_HISTORY = "ookla_speedtest_get_history"
+    OOKLA_SPEEDTEST_RESULT = "ookla_speedtest_get_result"
+    OOKLA_SPEEDTEST_SERVERS = "ookla_speedtest_get_servers"
+
     # System
     CPU_USAGE = "cpu_usage"
     HEADER_INFO = "get_header_info"
@@ -26,19 +37,8 @@ class ARHook(FromStrMixin, StrEnum):
     UI_SUPPORT = "get_ui_support"
     UPTIME = "uptime"
 
-    # SpeedTest
-    OOKLA_SPEEDTEST_HISTORY = "ookla_speedtest_get_history"
-    OOKLA_SPEEDTEST_RESULT = "ookla_speedtest_get_result"
-    OOKLA_SPEEDTEST_SERVERS = "ookla_speedtest_get_servers"
-
     # Traffic
     NETDEV = "netdev"
-
-    # Clients
-    CFG_CLIENTLIST = "get_cfg_clientlist"
-    CLIENTLIST = "get_clientlist"
-    CLIENTLIST_DATABASE = "get_clientlist_from_json_database"
-    NEWOB_ONBOARDINGLIST = "get_newob_onboardinglist"
 
     # VPN
     IPSEC_CONNECTIONS = "get_ipsec_conn"

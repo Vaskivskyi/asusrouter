@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -13,10 +13,7 @@ from asusrouter.asusrouter import AsusRouter
 from asusrouter.const import RequestType
 from asusrouter.error import AsusRouterError
 from asusrouter.modules.ddns.source import ARDdnsSource
-from asusrouter.modules.device import ARDeviceSourceUniversal
-from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.firmware.version import ARFirmware
 from asusrouter.modules.led import ARLedSource
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
@@ -46,19 +43,6 @@ class _AltDumpSource(ARDataSource):
 
 class _ThirdDumpSource(ARDataSource):
     """A third distinct source type for dump tests."""
-
-
-@pytest.fixture
-def dump_router(router: AsusRouter) -> AsusRouter:
-    """Router with a complete device identity for dumping."""
-
-    identity = ARDeviceIdentity()
-    identity._model = "RT-AX88U"
-    identity._firmware = ARFirmware(
-        major=(3, 0, 0, 4), minor=388, build=24762, revision=1
-    )
-    router._data_states[ARDeviceSourceUniversal] = Mock(content=identity)
-    return router
 
 
 class TestAsyncFetchRecording:
@@ -104,8 +88,22 @@ class TestWarnDumpOnce:
 class TestAsyncDumpData:
     """Tests for async_dump_data."""
 
+    async def test_source_error_propagates(
+        self, identified_router: AsusRouter, tmp_path: Path
+    ) -> None:
+        """A failing source stops a requested dump."""
+
+        identified_router._async_dump_source = AsyncMock(  # type: ignore[method-assign]
+            side_effect=AsusRouterError("boom")
+        )
+
+        with pytest.raises(AsusRouterError, match="boom"):
+            await identified_router.async_dump_data(
+                _DumpSource(), path=tmp_path
+            )
+
     async def test_writes_scenario(
-        self, dump_router: AsusRouter, tmp_path: Path
+        self, identified_router: AsusRouter, tmp_path: Path
     ) -> None:
         """Dumps a source's raw replies to disk."""
 
@@ -117,9 +115,9 @@ class TestAsyncDumpData:
                 AREndpoint.FETCH_DATA, RequestType.POST, "p", "body"
             )
 
-        dump_router.async_fetch_data = fake_fetch  # type: ignore[method-assign]
+        identified_router.async_fetch_data = fake_fetch  # type: ignore[method-assign]
 
-        result = await dump_router.async_dump_data(
+        result = await identified_router.async_dump_data(
             _DumpSource(), path=tmp_path
         )
 
@@ -129,7 +127,7 @@ class TestAsyncDumpData:
         assert active_recorder() is None
 
     async def test_writes_device_snapshot(
-        self, dump_router: AsusRouter, tmp_path: Path
+        self, identified_router: AsusRouter, tmp_path: Path
     ) -> None:
         """A successful dump also emits the device context snapshot."""
 
@@ -140,19 +138,19 @@ class TestAsyncDumpData:
                 AREndpoint.FETCH_DATA, RequestType.POST, "p", "body"
             )
 
-        dump_router.async_fetch_data = fake_fetch  # type: ignore[method-assign]
+        identified_router.async_fetch_data = fake_fetch  # type: ignore[method-assign]
 
-        await dump_router.async_dump_data(_DumpSource(), path=tmp_path)
+        await identified_router.async_dump_data(_DumpSource(), path=tmp_path)
 
         device = tmp_path / "RT-AX88U" / "3.0.0.4.388.24762_1" / "device.json"
         assert device.is_file()
 
     async def test_empty_request(
-        self, dump_router: AsusRouter, tmp_path: Path
+        self, identified_router: AsusRouter, tmp_path: Path
     ) -> None:
         """A request that yields no collection writes nothing."""
 
-        result = await dump_router.async_dump_data(
+        result = await identified_router.async_dump_data(
             "not-a-source",  # type: ignore[arg-type]
             path=tmp_path,
         )
@@ -160,16 +158,16 @@ class TestAsyncDumpData:
         assert result == []
 
     async def test_skips_when_nothing_recorded(
-        self, dump_router: AsusRouter, tmp_path: Path
+        self, identified_router: AsusRouter, tmp_path: Path
     ) -> None:
         """A source with no wire traffic produces no files."""
 
         async def fake_fetch(item: Any, force: bool) -> None:
             return None
 
-        dump_router.async_fetch_data = fake_fetch  # type: ignore[method-assign]
+        identified_router.async_fetch_data = fake_fetch  # type: ignore[method-assign]
 
-        result = await dump_router.async_dump_data(
+        result = await identified_router.async_dump_data(
             _DumpSource(), path=tmp_path
         )
 
@@ -177,7 +175,7 @@ class TestAsyncDumpData:
 
     async def test_collection_warns_once(
         self,
-        dump_router: AsusRouter,
+        identified_router: AsusRouter,
         tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
@@ -188,10 +186,10 @@ class TestAsyncDumpData:
             assert recorder is not None
             recorder.record(AREndpoint.FETCH_DATA, RequestType.POST, "p", "b")
 
-        dump_router.async_fetch_data = fake_fetch  # type: ignore[method-assign]
+        identified_router.async_fetch_data = fake_fetch  # type: ignore[method-assign]
 
         with caplog.at_level(logging.WARNING):
-            result = await dump_router.async_dump_data(
+            result = await identified_router.async_dump_data(
                 [_DumpSource(), _AltDumpSource()], path=tmp_path
             )
 
@@ -245,7 +243,7 @@ class TestAsyncDumpAll:
 
     async def test_dumps_and_skips_failures(
         self,
-        dump_router: AsusRouter,
+        identified_router: AsusRouter,
         tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
@@ -256,7 +254,7 @@ class TestAsyncDumpAll:
             _AltDumpSource(),
             _ThirdDumpSource(),
         )
-        dump_router._default_sources = lambda: [  # type: ignore[method-assign]
+        identified_router._default_sources = lambda: [  # type: ignore[method-assign]
             ok,
             failing,
             empty,
@@ -272,10 +270,10 @@ class TestAsyncDumpAll:
                     AREndpoint.FETCH_DATA, RequestType.POST, "p", "b"
                 )
 
-        dump_router.async_fetch_data = fake_fetch  # type: ignore[method-assign]
+        identified_router.async_fetch_data = fake_fetch  # type: ignore[method-assign]
 
         with caplog.at_level(logging.WARNING):
-            result = await dump_router.async_dump_all(path=tmp_path)
+            result = await identified_router.async_dump_all(path=tmp_path)
 
         assert len(result) == 1
         assert result[0].parent.name == "_DumpSource"

@@ -12,13 +12,6 @@ from asusrouter.modules.common.access import ARAccessError
 class AsusRouterError(Exception):
     """Base class for errors in AsusRouter library."""
 
-    def __init__(
-        self, *args: Any, message: str | None = None, **_kwargs: Any
-    ) -> None:
-        """Initialise base error."""
-
-        super().__init__(*args, message)
-
 
 class AsusRouter404Error(AsusRouterError):
     """Page not found error."""
@@ -32,11 +25,10 @@ class AsusRouterAccessError(AsusRouterError):
         *args: Any,
         error: ARAccessError = ARAccessError.UNKNOWN,
         timeout: int | None = None,
-        **kwargs: Any,
     ) -> None:
         """Initialise access error."""
 
-        super().__init__(*args, **kwargs)
+        super().__init__(*args)
         self.error = error
         self.timeout = timeout  # seconds of a login lock, TRY_AGAIN only
 

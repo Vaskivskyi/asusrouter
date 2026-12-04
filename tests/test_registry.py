@@ -66,8 +66,8 @@ def test_classes_with_lists_only_matching_names() -> None:
     assert ARCallReg.classes_with("run_action") == []
 
 
-def test_get_all_for_merges_mro_correctly() -> None:
-    """Test that get_all_for merges MRO correctly."""
+def test_get_callable_resolves_mro() -> None:
+    """A subclass overrides a callable and inherits the rest."""
 
     class A:
         pass
@@ -87,10 +87,9 @@ def test_get_all_for_merges_mro_correctly() -> None:
     ARCallReg.register(A, fetch_state=a_get, set_state=a_set)
     ARCallReg.register(B, fetch_state=b_get)
 
-    merged = ARCallReg.get_all_for(B())
     # B overrides fetch_state, but inherits set_state from A
-    assert merged["fetch_state"] is b_get
-    assert merged["set_state"] is a_set
+    assert ARCallReg.get_callable(B(), "fetch_state") is b_get
+    assert ARCallReg.get_callable(B(), "set_state") is a_set
 
 
 def test_register_with_callable_flag_tuple() -> None:
@@ -118,10 +117,6 @@ def test_register_with_callable_flag_tuple() -> None:
     assert ARCallReg.get_callable_flag(A(), "set_state") is False
     assert ARCallReg.get_callable_flag(fetch_state) is True
     assert ARCallReg.get_callable_flag(set_state) is False
-
-    all_map = ARCallReg.get_all_for(A())
-    assert all_map["fetch_state"] == (fetch_state, True)
-    assert all_map["set_state"] is set_state
 
 
 def test_register_plain_callable_resets_flag_to_false() -> None:
@@ -246,7 +241,6 @@ def test_get_callable_returns_none_when_missing() -> None:
         pass
 
     assert ARCallReg.get_callable(X(), "nope") is None
-    assert ARCallReg.get_all_for(X()) == {}
 
 
 def test_concurrent_registers_are_thread_safe() -> None:
@@ -276,9 +270,6 @@ def test_concurrent_registers_are_thread_safe() -> None:
     for t in threads:
         t.join()
 
-    all_map = ARCallReg.get_all_for(Root())
     # expect all registered names to be present
     for i in range(8):
-        key = f"fn{i}"
-        assert key in all_map
-        assert callable(all_map[key])
+        assert callable(ARCallReg.get_callable(Root(), f"fn{i}"))

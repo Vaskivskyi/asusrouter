@@ -51,6 +51,15 @@ class TestConnectionDefaults:
         config = ARConnectionConfig({ARCCKey.USE_SSL: True})
         assert config.get(ARCCKey.USE_SSL) is True
 
+    def test_partial_defaults_keep_the_rest(self) -> None:
+        """Keys missing from custom defaults keep the built-in ones."""
+
+        config = ARConnectionConfig({ARCCKey.PORT: "80"})
+        assert config.get(ARCCKey.PORT) == 80
+        for key, expected in CONNECTION_CONFIG_DEFAULT.items():
+            if key is not ARCCKey.PORT:
+                assert config.get(key) == expected
+
     def test_defaults_match_constant(self) -> None:
         """Built-in defaults equal CONNECTION_CONFIG_DEFAULT."""
 

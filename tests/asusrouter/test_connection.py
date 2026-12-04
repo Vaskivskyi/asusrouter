@@ -242,20 +242,22 @@ async def test_async_connect_returns_false_when_no_device_data(
 
 
 @pytest.mark.asyncio
-async def test_async_disconnect_calls_connection_and_returns_true(
+@pytest.mark.parametrize("disconnected", [True, False])
+async def test_async_disconnect_returns_connection_result(
     router: AsusRouter,
     monkeypatch: pytest.MonkeyPatch,
+    disconnected: bool,
 ) -> None:
-    """async_disconnect calls _connection.async_disconnect and returns True."""
+    """async_disconnect returns the connection's result."""
 
     conn = Mock()
-    conn.async_disconnect = AsyncMock()
+    conn.async_disconnect = AsyncMock(return_value=disconnected)
     monkeypatch.setattr(router, "_connection", conn)
 
     result = await router.async_disconnect()
 
     conn.async_disconnect.assert_awaited_once()
-    assert result is True
+    assert result is disconnected
 
 
 @pytest.mark.asyncio
@@ -273,16 +275,16 @@ async def test_async_disconnect_re_raises_exception(
         await router.async_disconnect()
 
 
-def test_async_drop_connection_resets_connection(
+def test_drop_connection_resets_connection(
     router: AsusRouter,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """_async_drop_connection calls reset_auth on the connection."""
+    """_drop_connection calls reset_auth on the connection."""
 
     conn = Mock()
     monkeypatch.setattr(router, "_connection", conn)
 
-    router._async_drop_connection()
+    router._drop_connection()
 
     conn.reset_auth.assert_called_once()
 

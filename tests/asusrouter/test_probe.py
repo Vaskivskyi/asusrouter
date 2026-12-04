@@ -5,14 +5,11 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 
 from asusrouter.asusrouter import AsusRouter
-from asusrouter.modules.device import ARDeviceSourceUniversal
-from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.firmware.version import ARFirmware
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.probe import ARProbeSection
@@ -42,15 +39,10 @@ class _BareSource(ARDataSource):
 
 
 @pytest.fixture
-def probe_router(router: AsusRouter) -> AsusRouter:
-    """Router with a complete device identity for probing."""
+def probe_router(identified_router: AsusRouter) -> AsusRouter:
+    """Return the identified router without connecting."""
 
-    identity = ARDeviceIdentity()
-    identity._model = "RT-AX88U"
-    identity._firmware = ARFirmware(
-        major=(3, 0, 0, 4), minor=388, build=24762, revision=1
-    )
-    router._data_states[ARDeviceSourceUniversal] = Mock(content=identity)
+    router = identified_router
     router._async_ensure_connected = AsyncMock()  # type: ignore[method-assign]
     return router
 
