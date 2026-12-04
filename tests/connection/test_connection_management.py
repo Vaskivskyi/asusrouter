@@ -18,7 +18,7 @@ from asusrouter.error import (
     AsusRouterLogoutError,
     AsusRouterSSLCertificateError,
 )
-from asusrouter.modules.endpoint.error import ARAccessError
+from asusrouter.modules.common.access import ARAccessError
 from tests.helpers import AsyncPatch, ConnectionFactory, SyncPatch
 
 

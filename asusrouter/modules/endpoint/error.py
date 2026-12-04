@@ -57,6 +57,5 @@ def handle_access_error(
 
 
 __all__ = [
-    "ARAccessError",
     "handle_access_error",
 ]
