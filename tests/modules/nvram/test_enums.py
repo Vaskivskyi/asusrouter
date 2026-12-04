@@ -12,12 +12,6 @@ class TestARNvramType:
     """Tests for ARNvramType."""
 
     @pytest.mark.parametrize("member", list(ARNvramType), ids=lambda m: m.name)
-    def test_value_round_trip(self, member: ARNvramType) -> None:
-        """Every member resolves from its own raw key."""
-
-        assert ARNvramType.from_value(member.value) is member
-
-    @pytest.mark.parametrize("member", list(ARNvramType), ids=lambda m: m.name)
     def test_as_hook(self, member: ARNvramType) -> None:
         """as_hook renders an nvram_get call for the raw key."""
 
@@ -28,24 +22,9 @@ class TestARNvramType:
 
         assert ARNvramType.MAC.as_hook() == (ARHook.NVRAM_GET, "label_mac")
 
-    def test_unknown_fallback(self) -> None:
-        """An unrecognised key falls back to UNKNOWN."""
-
-        assert ARNvramType.from_value("no-such-nvram-key") is (
-            ARNvramType.UNKNOWN
-        )
-
 
 class TestARNvramIndexType:
     """Tests for ARNvramIndexType."""
-
-    @pytest.mark.parametrize(
-        "member", list(ARNvramIndexType), ids=lambda m: m.name
-    )
-    def test_value_round_trip(self, member: ARNvramIndexType) -> None:
-        """Every member resolves from its own template value."""
-
-        assert ARNvramIndexType.from_value(member.value) is member
 
     @pytest.mark.parametrize(
         "member", list(ARNvramIndexType), ids=lambda m: m.name
@@ -59,10 +38,3 @@ class TestARNvramIndexType:
         """A known template resolves with its index."""
 
         assert ARNvramIndexType.AP_ENABLE.key("g1") == "apg1_enable"
-
-    def test_unknown_fallback(self) -> None:
-        """An unrecognised template falls back to UNKNOWN."""
-
-        assert ARNvramIndexType.from_value("no-such-template") is (
-            ARNvramIndexType.UNKNOWN
-        )

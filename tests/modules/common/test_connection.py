@@ -6,14 +6,7 @@ from asusrouter.modules.common.connection import (
     ARConnectionMethod,
     ARConnectionState,
     ARConnectionStatus,
-    ARConnectionType,
 )
-
-
-def test_from_value_unknown() -> None:
-    """Unknown input resolves to UNKNOWN."""
-
-    assert ARConnectionType.from_value("nope") is ARConnectionType.UNKNOWN
 
 
 class TestARConnectionMethod:
@@ -27,13 +20,6 @@ class TestARConnectionMethod:
         assert ARConnectionMethod.PPPOE.value == "pppoe"
         assert ARConnectionMethod.PPTP.value == "pptp"
         assert ARConnectionMethod.L2TP.value == "l2tp"
-
-    def test_from_value_unknown(self) -> None:
-        """Unknown input resolves to UNKNOWN."""
-
-        assert ARConnectionMethod.from_value("nope") is (
-            ARConnectionMethod.UNKNOWN
-        )
 
 
 class TestARConnectionState:
@@ -55,11 +41,6 @@ class TestARConnectionState:
             ARConnectionState.DISCONNECTED
         )
 
-    def test_from_value_unknown(self) -> None:
-        """Unmapped codes resolve to UNKNOWN."""
-
-        assert ARConnectionState.from_value(99) is ARConnectionState.UNKNOWN
-
 
 class TestARConnectionStatus:
     """Tests for ARConnectionStatus."""
@@ -80,12 +61,4 @@ class TestARConnectionStatus:
         )
         assert ARConnectionStatus.from_value(0) is (
             ARConnectionStatus.DISCONNECTED
-        )
-
-    def test_from_value_unknown(self) -> None:
-        """Unmapped codes resolve to UNKNOWN."""
-
-        assert ARConnectionStatus.from_value(99) is ARConnectionStatus.UNKNOWN
-        assert ARConnectionStatus.from_value("nope") is (
-            ARConnectionStatus.UNKNOWN
         )

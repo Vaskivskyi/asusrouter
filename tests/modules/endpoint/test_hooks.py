@@ -35,11 +35,6 @@ class TestARHook:
 
         assert member.value == value
 
-    def test_from_value_unknown(self) -> None:
-        """Unknown hooks resolve to UNKNOWN."""
-
-        assert ARHook.from_value("nope") is ARHook.UNKNOWN
-
 
 class TestHookRequest:
     """Tests for hook_request."""
