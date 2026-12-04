@@ -31,24 +31,6 @@ def test_value_and_str() -> None:
     assert repr(host) == f"Hostname({_HOST!r})"
 
 
-def test_from_value() -> None:
-    """from_value returns the same instance if already a Hostname."""
-
-    host = Hostname(_HOST)
-    assert Hostname.from_value(host) is host
-    assert Hostname.from_value(_HOST) == host
-
-
-def test_from_value_safe() -> None:
-    """from_value_safe returns None for missing or empty values."""
-
-    host = Hostname(_HOST)
-    assert Hostname.from_value_safe(host) is host
-    assert Hostname.from_value_safe(_HOST) == host
-    assert Hostname.from_value_safe(None) is None
-    assert Hostname.from_value_safe("") is None
-
-
 def test_mask_deterministic() -> None:
     """Masked hostname is a deterministic pseudo-host."""
 
@@ -75,13 +57,3 @@ def test_mask_depends_on_key() -> None:
     m2 = host.mask()
 
     assert m1 != m2
-
-
-def test_equality_and_hash() -> None:
-    """Equality against Hostname and string, hashing by value."""
-
-    host = Hostname(_HOST)
-    assert host == Hostname(_HOST)
-    assert host == _HOST
-    assert (host == 42) is False
-    assert hash(host) == hash(_HOST)

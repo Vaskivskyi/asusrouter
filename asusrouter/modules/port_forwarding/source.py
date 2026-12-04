@@ -13,7 +13,7 @@ from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
 from asusrouter.tools.identifiers.ip import IpAddress, IpInterface
-from asusrouter.tools.readers.nvram_list import get_field, split_rows
+from asusrouter.tools.readers.nvram_list import get_field, split_table
 from asusrouter.tools.types import ARCallbackType
 
 if TYPE_CHECKING:
@@ -110,13 +110,7 @@ def _parse_rules(
 ) -> list[dict[ARPortForwardingField, Any]]:
     """Parse one WAN's rule list into rule dicts."""
 
-    rules: list[dict[ARPortForwardingField, Any]] = []
-    for row in split_rows(raw):
-        if row == "":
-            continue
-        rules.append(_parse_rule(row.split(">"), wan_unit))
-
-    return rules
+    return [_parse_rule(parts, wan_unit) for parts in split_table(raw)]
 
 
 def _rule_columns(rule: dict[ARPortForwardingField, Any]) -> list[str]:

@@ -78,8 +78,8 @@ def read_as_base(
     converter: type[UnitConverterBase],
     units: StrEnum,
     check_calls: ARCallableType | list[ARCallableType] | None = None,
-    fallback_value: float = 0.0,
-) -> ARCallableType:
+    fallback_value: float | None = 0.0,
+) -> Callable[[Any], float | None]:
     """Create a reader from the units to the base."""
 
     if not isinstance(converter, type) or not issubclass(
@@ -91,7 +91,7 @@ def read_as_base(
     if check_calls is not None and not isinstance(check_calls, list):
         check_calls = [check_calls]
 
-    def reader(value: Any) -> float:
+    def reader(value: Any) -> float | None:
         """Read the value as a base unit."""
 
         fval = raw_to_float(value)

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-import re
 from typing import TYPE_CHECKING, Final
 
 from asusrouter.const import __version__
+from asusrouter.tools.writers.path import UNKNOWN_IDENTITY, path_token
 
 if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
@@ -23,21 +23,8 @@ PROBE_SENSITIVE_WARNING: Final[str] = (
     "survive the scrubbing. Read a report before sharing it"
 )
 
-# Path token for an incomplete identity
-UNKNOWN_IDENTITY: Final[str] = "unknown"
-
 # Width the row labels are padded to
 _LABEL_WIDTH: Final[int] = 26
-
-_UNSAFE_PATH = re.compile(r"[^A-Za-z0-9._-]+")
-
-
-def _path_token(value: str | None) -> str:
-    """Reduce a value to a token safe to put in a file name."""
-
-    token = _UNSAFE_PATH.sub("_", value or "").strip("_")
-
-    return token or UNKNOWN_IDENTITY
 
 
 def format_report(report: ARProbeReport, identity: ARDeviceIdentity) -> str:
@@ -85,9 +72,9 @@ def write_probe(
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     name = "_".join(
         (
-            _path_token(identity.model),
-            _path_token(str(identity.firmware)),
-            _path_token(report.source),
+            path_token(identity.model),
+            path_token(str(identity.firmware)),
+            path_token(report.source),
             stamp,
         )
     )
@@ -101,7 +88,6 @@ def write_probe(
 __all__ = [
     "DEFAULT_PROBE_PATH",
     "PROBE_SENSITIVE_WARNING",
-    "UNKNOWN_IDENTITY",
     "format_report",
     "write_probe",
 ]

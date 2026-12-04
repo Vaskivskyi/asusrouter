@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from asusrouter.const import UNKNOWN_MEMBER_STR
+from asusrouter.tools.enum import FromStrMixin
 from asusrouter.tools.types import ARCallableType
 from asusrouter.tools.units.base import (
     UnitConverterBase,
@@ -12,29 +14,31 @@ from asusrouter.tools.units.base import (
 )
 
 
-class UnitOfDataRate(StrEnum):
+class UnitOfDataRate(FromStrMixin, StrEnum):
     """Units of data rate."""
+
+    UNKNOWN = UNKNOWN_MEMBER_STR
 
     # Base unit
     BIT_PER_SECOND = "bps"
     BYTE_PER_SECOND = "Bps"
     # Base 10
-    KILOBIT_PER_SECOND = "kbps"
-    MEGABIT_PER_SECOND = "Mbps"
     GIGABIT_PER_SECOND = "Gbps"
-    TERABIT_PER_SECOND = "Tbps"
-    KILOBYTE_PER_SECOND = "KBps"
-    MEGABYTE_PER_SECOND = "MBps"
     GIGABYTE_PER_SECOND = "GBps"
+    KILOBIT_PER_SECOND = "kbps"
+    KILOBYTE_PER_SECOND = "KBps"
+    MEGABIT_PER_SECOND = "Mbps"
+    MEGABYTE_PER_SECOND = "MBps"
+    TERABIT_PER_SECOND = "Tbps"
     TERABYTE_PER_SECOND = "TBps"
     # Base 2 (native Asus Type)
-    KIBIBIT_PER_SECOND = "Kibps"
-    MEBIBIT_PER_SECOND = "Mibps"
     GIBIBIT_PER_SECOND = "Gibps"
-    TEBIBIT_PER_SECOND = "Tibps"
-    KIBIBYTE_PER_SECOND = "KiBps"
-    MEBIBYTE_PER_SECOND = "MiBps"
     GIBIBYTE_PER_SECOND = "GiBps"
+    KIBIBIT_PER_SECOND = "Kibps"
+    KIBIBYTE_PER_SECOND = "KiBps"
+    MEBIBIT_PER_SECOND = "Mibps"
+    MEBIBYTE_PER_SECOND = "MiBps"
+    TEBIBIT_PER_SECOND = "Tibps"
     TEBIBYTE_PER_SECOND = "TiBps"
 
 

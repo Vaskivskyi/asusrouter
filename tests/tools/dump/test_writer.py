@@ -139,8 +139,15 @@ class TestWriteDump:
             ),
             (_MODEL, ARFirmware(), (_MODEL, "unknown")),
             (None, ARFirmware(), ("unknown", "unknown")),
+            ("GT/BE19000 AI", _FIRMWARE_OBJ, ("GT_BE19000_AI", _FIRMWARE)),
         ],
-        ids=["no_model", "partial_firmware", "no_firmware", "no_identity"],
+        ids=[
+            "no_model",
+            "partial_firmware",
+            "no_firmware",
+            "no_identity",
+            "unsafe_model",
+        ],
     )
     def test_incomplete_identity_falls_back(
         self,

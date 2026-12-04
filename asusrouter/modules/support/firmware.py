@@ -29,11 +29,11 @@ def translate_firmware_capabilities(
 
     if is_true_in_dict(
         ARSupportValue.FIRMWARE_LIVE_UPDATE.value, data
-    ) and not is_true_in_dict(ARSupportValue.FIRMWARE_NO_UPDATE.value, data):
+    ) and not is_true_in_dict(ARSupportValue.FIRMWARE_NO_UPDATE, data):
         capabilities[ARFirmwareCapability.LIVE_UPDATE] = True
 
     # Manual upload is available unless the device opts out
-    if not is_true_in_dict(ARSupportValue.FIRMWARE_NO_MANUAL.value, data):
+    if not is_true_in_dict(ARSupportValue.FIRMWARE_NO_MANUAL, data):
         capabilities[ARFirmwareCapability.MANUAL_UPLOAD] = True
     return capabilities
 

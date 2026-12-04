@@ -16,6 +16,12 @@ from asusrouter.modules.speedtest.models import (
 )
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.types import ARCallbackType
+from asusrouter.tools.units import TimeUnitConverter, UnitOfTime
+
+# The WebUI keeps the start time in milliseconds
+_to_ms = TimeUnitConverter.converter_factory(
+    UnitOfTime.SECOND, UnitOfTime.MILLISECOND
+)
 
 
 class ARSpeedTestAction(ARAction):
@@ -55,7 +61,7 @@ async def run_action(
     # The start time is only stored for the WebUI display; result not checked
     await poster(
         endpoint=AREndpoint.SET_SPEEDTEST_START_TIME,
-        request=build_start_time_request(int(time.time() * 1000)),
+        request=build_start_time_request(int(_to_ms(time.time()))),
     )
     data = await poster(
         endpoint=AREndpoint.RUN_SPEEDTEST,

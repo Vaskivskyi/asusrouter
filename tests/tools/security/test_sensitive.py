@@ -13,11 +13,7 @@ from asusrouter.tools.security import (
     render,
 )
 from asusrouter.tools.security.sensitive import ARSensitive
-
-_MAC = "aa:bb:cc:11:22:33"
-_IP = "192.168.1.10"
-_SSID = "my-network"
-_PASSWORD = "s3cr3t"
+from tests.tools.security import IP, MAC, PASSWORD, SSID
 
 
 class TestRedacted:
@@ -119,7 +115,7 @@ class TestRenderMatrix:
     def test_ssid(self, level: ARSecurityLevel, expected: str) -> None:
         """Test SSID rendering."""
 
-        ssid = Ssid(_SSID)
+        ssid = Ssid(SSID)
         result = render(ssid, level)
         if expected == "raw":
             assert result is ssid
@@ -139,7 +135,7 @@ class TestRenderMatrix:
     def test_mac(self, level: ARSecurityLevel, expected: str) -> None:
         """Test MAC rendering."""
 
-        mac = MacAddress.from_value(_MAC)
+        mac = MacAddress.from_value(MAC)
         result = render(mac, level)
         if expected == "raw":
             assert result is mac
@@ -163,7 +159,7 @@ class TestRenderMatrix:
     def test_ip(self, level: ARSecurityLevel, expected: str) -> None:
         """Test IP rendering."""
 
-        ip = IpAddress.from_value(_IP)
+        ip = IpAddress.from_value(IP)
         result = render(ip, level)
         if expected == "raw":
             assert result is ip
@@ -187,7 +183,7 @@ class TestRenderMatrix:
     def test_password(self, level: ARSecurityLevel, expected: str) -> None:
         """Test password rendering - never masked, only raw at UNSAFE."""
 
-        password = Password(_PASSWORD)
+        password = Password(PASSWORD)
         result = render(password, level)
         if expected == "raw":
             assert result is password

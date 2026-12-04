@@ -35,6 +35,12 @@ def split_fields(raw: Any) -> list[str]:
     return text.split(">") if text else []
 
 
+def split_table(raw: Any) -> list[list[str]]:
+    """Decode a nvram list into the `>`-split fields of each non-empty row."""
+
+    return [row.split(">") for row in split_rows(raw) if row != ""]
+
+
 def get_field(parts: list[str], index: int) -> str | None:
     """Return a `>`-split field, or None when absent."""
 

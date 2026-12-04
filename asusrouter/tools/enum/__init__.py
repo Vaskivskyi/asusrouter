@@ -37,10 +37,10 @@ class FromIntMixin:
         # Try integer conversion first
         vint = raw_to_int(value)
         if vint is not None:
-            try:
-                return cls(vint)  # type: ignore[call-arg]
-            except ValueError:
-                pass
+            value_map = getattr(cls, "_value2member_map_", {})
+            member = value_map.get(vint)
+            if member is not None:
+                return cast(Self, member)
 
         # Try key names
         vstr = raw_to_str(value)

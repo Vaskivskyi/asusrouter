@@ -11,6 +11,7 @@ from asusrouter.tools.readers.nvram_list import (
     get_field,
     split_fields,
     split_rows,
+    split_table,
 )
 
 
@@ -72,6 +73,26 @@ class TestSplitRows:
         """No usable data yields no rows."""
 
         assert split_rows(raw) == []
+
+
+class TestSplitTable:
+    """Tests for split_table."""
+
+    def test_splits_rows_into_fields(self) -> None:
+        """Each decoded row is split into its fields."""
+
+        assert split_table("a>1&#60b&#622") == [["a", "1"], ["b", "2"]]
+
+    def test_skips_empty_rows(self) -> None:
+        """Empty rows are dropped."""
+
+        assert split_table("<a>1<<b>2") == [["a", "1"], ["b", "2"]]
+
+    @pytest.mark.parametrize("raw", [None, "", 5])
+    def test_no_data(self, raw: Any) -> None:
+        """No list reads as no rows."""
+
+        assert split_table(raw) == []
 
 
 class TestGetField:

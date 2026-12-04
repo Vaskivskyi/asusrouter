@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.const import __version__
+from asusrouter.tools.writers.path import path_token
 
 if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
-    from asusrouter.modules.firmware.version import ARFirmware
     from asusrouter.modules.source import ARDataSource, ARDataType
     from asusrouter.tools.dump.recorder import ARDumpRecorder
 
@@ -24,15 +24,6 @@ DUMP_SENSITIVE_WARNING = (
     "(MAC and IP addresses, SSIDs, serial numbers, credentials). "
     "Sanitize them before sharing"
 )
-
-# Path token for incomplete identity
-UNKNOWN_IDENTITY = "unknown"
-
-
-def _firmware_path(firmware: ARFirmware) -> str:
-    """Filesystem name for a firmware, dropping unknown components."""
-
-    return str(firmware) or UNKNOWN_IDENTITY
 
 
 def _next_scenario(source_dir: Path) -> str:
@@ -52,9 +43,11 @@ def _next_scenario(source_dir: Path) -> str:
 def _device_dir(path: str | Path, identity: ARDeviceIdentity) -> Path:
     """Return the `{path}/{model}/{firmware}` directory for a device."""
 
-    model = identity.model or UNKNOWN_IDENTITY
-    firmware = _firmware_path(identity.firmware)
-    return Path(path) / model / firmware
+    return (
+        Path(path)
+        / path_token(identity.model)
+        / path_token(str(identity.firmware))
+    )
 
 
 def write_device_snapshot(

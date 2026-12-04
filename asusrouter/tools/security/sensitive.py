@@ -65,7 +65,8 @@ class Sensitive(ARSensitive):
     level and redacted otherwise.
     """
 
-    __slots__ = ("_reveal_level", "_value")
+    # The slot shadows the class-level default per instance
+    __slots__ = ("_value", "reveal_level")
 
     def __init__(
         self,
@@ -75,13 +76,7 @@ class Sensitive(ARSensitive):
         """Initialize the sensitive value."""
 
         self._value = value
-        self._reveal_level = reveal_level
-
-    @property
-    def reveal_level(self) -> ARSecurityLevel:  # type: ignore[override]
-        """Return the per-instance reveal level."""
-
-        return self._reveal_level
+        self.reveal_level = reveal_level
 
     @property
     def value(self) -> Any:
@@ -97,7 +92,7 @@ class Sensitive(ARSensitive):
     def __repr__(self) -> str:
         """Return the sensitive value representation."""
 
-        return f"Sensitive({self._value!r}, {self._reveal_level!r})"
+        return f"Sensitive({self._value!r}, {self.reveal_level!r})"
 
 
 def render(value: Any, level: ARSecurityLevel) -> Any:

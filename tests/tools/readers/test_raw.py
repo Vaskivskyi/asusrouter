@@ -12,6 +12,7 @@ from asusrouter.tools.readers.raw import (
     is_true_in_dict,
     read_json_content,
 )
+from asusrouter.tools.security import ARSecurityLevel, Sensitive
 
 
 @pytest.mark.parametrize(
@@ -102,6 +103,13 @@ def test_is_true_in_dict(
         (None, {}),
         # Test invalid JSON content
         ("not a json", {}),
+        # Valid JSON keeps fixup-like text inside string values
+        (
+            '{"name": "a:,b", "n2": "x , , y", "n3": "c:}"}',
+            {"name": "a:,b", "n2": "x , , y", "n3": "c:}"},
+        ),
+        # Valid JSON that is not an object
+        ("[1, 2]", {}),
         # Test missing values
         (
             '{ , "key1": "value1", , "key2": "value2", }',
@@ -155,6 +163,17 @@ def test_read_json_content_fail() -> None:
         "asusrouter.tools.readers.raw.json.loads", return_value="some value"
     ):
         assert read_json_content("invalid json") == {}
+
+
+def test_read_json_content_logs_sensitive_payload() -> None:
+    """A decode failure logs the payload wrapped as UNSAFE."""
+
+    with patch("asusrouter.tools.readers.raw._LOGGER") as logger:
+        read_json_content("not a json")
+
+    payload = logger.error.call_args.args[-1]
+    assert isinstance(payload, Sensitive)
+    assert payload.reveal_level is ARSecurityLevel.UNSAFE
 
 
 @pytest.mark.parametrize(

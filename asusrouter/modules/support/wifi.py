@@ -55,11 +55,11 @@ WiFiCapabilityValue = (
 def _smart_connect(data: dict[str, Any]) -> int:
     """Band steering level: 2 for v2, 1 for v1, 0 when unsupported."""
 
-    if is_true_in_dict(ARSupportValue.WIFI_SMART_CONNECT_V2.value, data):
+    if is_true_in_dict(ARSupportValue.WIFI_SMART_CONNECT_V2, data):
         return 2
     if is_true_in_dict(
         ARSupportValue.WIFI_SMART_CONNECT.value, data
-    ) or is_true_in_dict(ARSupportValue.WIFI_BANDSTEERING.value, data):
+    ) or is_true_in_dict(ARSupportValue.WIFI_BANDSTEERING, data):
         return 1
     return 0
 
@@ -67,7 +67,7 @@ def _smart_connect(data: dict[str, Any]) -> int:
 def _units(data: dict[str, Any]) -> list[int]:
     """Wireless unit indices; empty when the device reports no WiFi."""
 
-    if is_true_in_dict(ARSupportValue.WIFI_UNIT_NONE.value, data):
+    if is_true_in_dict(ARSupportValue.WIFI_UNIT_NONE, data):
         return []
     return [
         idx for value, idx in _UNITS.items() if is_true_in_dict(value, data)
@@ -103,6 +103,6 @@ def translate_wifi_capabilities(
 def translate_wifi(data: dict[str, Any]) -> bool:
     """Whether the device has WiFi - false when it opts out or has none."""
 
-    if is_true_in_dict(ARSupportValue.WIFI_UNIT_NONE.value, data):
+    if is_true_in_dict(ARSupportValue.WIFI_UNIT_NONE, data):
         return False
     return bool(translate_wifi_capabilities(data))

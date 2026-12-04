@@ -14,13 +14,13 @@ def translate_device_mode(data: dict[str, Any]) -> list[AROperationMode]:
 
     modes: list[AROperationMode] = []
 
-    if not is_true_in_dict(ARSupportValue.MODE_NO_ROUTER.value, data):
+    if not is_true_in_dict(ARSupportValue.MODE_NO_ROUTER, data):
         modes.append(AROperationMode.ROUTER)
 
-    if is_true_in_dict(ARSupportValue.MODE_REPEATER.value, data):
+    if is_true_in_dict(ARSupportValue.MODE_REPEATER, data):
         modes.append(AROperationMode.REPEATER)
 
-    if not is_true_in_dict(ARSupportValue.MODE_NO_ACCESS_POINT.value, data):
+    if not is_true_in_dict(ARSupportValue.MODE_NO_ACCESS_POINT, data):
         modes.append(AROperationMode.ACCESS_POINT)
 
     if is_true_in_dict(
@@ -30,7 +30,7 @@ def translate_device_mode(data: dict[str, Any]) -> list[AROperationMode]:
     ):
         modes.append(AROperationMode.MEDIA_BRIDGE)
 
-    if is_true_in_dict(ARSupportValue.AIMESH_NODE.value, data):
+    if is_true_in_dict(ARSupportValue.AIMESH_NODE, data):
         modes.append(AROperationMode.AIMESH_NODE)
 
     return modes

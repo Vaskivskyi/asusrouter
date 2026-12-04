@@ -7,10 +7,14 @@ from typing import Any
 
 from asusrouter.modules.network.enums import ARNetworkField
 from asusrouter.modules.wifi import ARWiFiMacFilterMode
-from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int
+from asusrouter.tools.converters.raw import raw_to_bool
 from asusrouter.tools.identifiers.mac import MacAddress
 from asusrouter.tools.readers.nvram_list import decode
-from asusrouter.tools.units import DataRateUnitConverter, UnitOfDataRate
+from asusrouter.tools.units import (
+    DataRateUnitConverter,
+    UnitOfDataRate,
+    read_as_base,
+)
 
 # Matches a colon-separated MAC address anywhere in a string
 _MAC_RE = re.compile(r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}")
@@ -42,17 +46,18 @@ def mac_filter_mode(raw: Any) -> ARWiFiMacFilterMode | None:
     return _MAC_FILTER_MODES.get(str(raw))
 
 
+_read_kibibits = read_as_base(
+    DataRateUnitConverter,
+    UnitOfDataRate.KIBIBIT_PER_SECOND,
+    fallback_value=None,
+)
+
+
 def _to_bits(raw: Any) -> int | None:
     """Convert a Kib/s rate to bits/s, or None if unparsable."""
 
-    value = raw_to_int(raw)
-    if value is None:
-        return None
-    return int(
-        DataRateUnitConverter.convert_to_base(
-            value, UnitOfDataRate.KIBIBIT_PER_SECOND
-        )
-    )
+    bits = _read_kibibits(raw)
+    return None if bits is None else int(bits)
 
 
 def bandwidth_limit(

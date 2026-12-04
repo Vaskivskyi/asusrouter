@@ -38,12 +38,12 @@ def translate_usb_capabilities(
 
     if is_true_in_dict(
         ARSupportValue.USB_MODEM.value, data
-    ) and not is_true_in_dict(ARSupportValue.USB_NO_MODEM.value, data):
+    ) and not is_true_in_dict(ARSupportValue.USB_NO_MODEM, data):
         capabilities[ARUSBCapability.MODEM] = True
 
     capabilities |= read_ints(_CAPABILITY_INTS, data)
 
-    if is_true_in_dict(ARSupportValue.USB_WAN.value, data):
+    if is_true_in_dict(ARSupportValue.USB_WAN, data):
         capabilities[ARUSBCapability.WAN] = True
     return capabilities
 

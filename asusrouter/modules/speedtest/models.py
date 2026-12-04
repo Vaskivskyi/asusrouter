@@ -14,7 +14,11 @@ from asusrouter.tools.converters.raw import (
     raw_to_int,
     raw_to_str,
 )
-from asusrouter.tools.units import DataRateUnitConverter, UnitOfDataRate
+from asusrouter.tools.units import (
+    DataRateUnitConverter,
+    UnitOfDataRate,
+    read_as_base,
+)
 from asusrouter.tools.writers import dict_to_request
 
 # Ookla marks a failed run (bad server, disconnect) with this log level
@@ -90,15 +94,11 @@ def build_history_request(entries: list[dict[str, Any]]) -> str:
 
 
 # Bandwidth arrives in bytes/s; store rate in bits/s as base units
-def _bandwidth_to_bits(value: Any) -> float | None:
-    """Convert a bytes/s bandwidth into bits/s, or None if unparsable."""
-
-    raw = raw_to_float(value)
-    if raw is None:
-        return None
-    return DataRateUnitConverter.convert_to_base(
-        raw, UnitOfDataRate.BYTE_PER_SECOND
-    )
+_bandwidth_to_bits = read_as_base(
+    DataRateUnitConverter,
+    UnitOfDataRate.BYTE_PER_SECOND,
+    fallback_value=None,
+)
 
 
 def _server_from_dict(data: Any) -> ARSpeedTestServer | None:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from typing import Any, Final
 
-from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.security import ARSecurityLevel, ARSensitive, hmac_digest
 
 MAC_CLEAN_RE: Final[re.Pattern[str]] = re.compile(r"[^0-9a-fA-F]")
@@ -16,6 +15,12 @@ ERROR_MAC_BYTE: Final[str] = "MAC address must be exactly 6 bytes"
 ERROR_MAC_INT: Final[str] = "MAC address must be a 48-bit integer"
 ERROR_MAC_STR: Final[str] = "Invalid MAC address string"
 ERROR_MAC_UNSUPPORTED_TYPE: Final[str] = "Unsupported MAC address type"
+
+
+def _locally_administered(raw: bytes) -> bytes:
+    """Set the locally-administered bit and clear the multicast bit."""
+
+    return bytes([(raw[0] & ~0x01) | 0x02]) + raw[1:]
 
 
 class MacAddress(ARSensitive):
@@ -51,7 +56,7 @@ class MacAddress(ARSensitive):
         - MacAddress -> returns underlying bytes
         - bytes/bytearray (length 6)
         - int in [0, 2**48)
-        - str with separators or plain hex
+        - str, always hex, with separators or plain
         """
 
         # Already a MacAddress instance
@@ -64,20 +69,14 @@ class MacAddress(ARSensitive):
                 raise ValueError(ERROR_MAC_BYTE)
             return bytes(value)
 
-        # A separated MAC is never an integer, fast path
-        if isinstance(value, str) and (":" in value or "-" in value):
-            return cls._from_str(value)
-
-        # Integer-compatible
-        vint = raw_to_int(value)
-        if isinstance(vint, int):
-            if vint < 0 or vint >= (1 << 48):
-                raise ValueError(ERROR_MAC_INT)
-            return int.to_bytes(vint, 6, "big")
-
-        # String-compatible
+        # A MAC string is hex, never a decimal number
         if isinstance(value, str):
             return cls._from_str(value)
+
+        if isinstance(value, int) and not isinstance(value, bool):
+            if value < 0 or value >= (1 << 48):
+                raise ValueError(ERROR_MAC_INT)
+            return value.to_bytes(MAC_LENGTH_BYTES, "big")
 
         raise ValueError(f"{ERROR_MAC_UNSUPPORTED_TYPE}: {type(value)!r}")
 
@@ -137,23 +136,12 @@ class MacAddress(ARSensitive):
 
         return int.from_bytes(self._bytes, "big")
 
-    def set_locally_administered(self) -> None:
-        """Transform the MAC address to a locally-administered address.
-
-        For this, the locally-administered bit (bit 1) is set to 1 and the
-        multicast bit (LSB) is cleared (set to 0).
-        """
-
-        _bytes = bytearray(self._bytes)
-        _bytes[0] = (_bytes[0] & ~0x01) | 0x02
-        self._bytes = bytes(_bytes)
-
     def mask(self) -> MacAddress:
         """Return a deterministic locally-administered pseudo-MAC."""
 
-        masked = MacAddress(hmac_digest(self._bytes)[:MAC_LENGTH_BYTES])
-        masked.set_locally_administered()
-        return masked
+        return MacAddress(
+            _locally_administered(hmac_digest(self._bytes)[:MAC_LENGTH_BYTES])
+        )
 
     def __str__(self) -> str:
         """Return the string representation of the MAC address."""

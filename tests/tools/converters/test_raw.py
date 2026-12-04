@@ -17,6 +17,7 @@ from asusrouter.tools.converters.raw import (
     raw_to_int,
     raw_to_str,
     raw_to_str_list,
+    strip_bom,
 )
 
 
@@ -273,3 +274,18 @@ def test_raw_to_str_list(
     """Test raw_to_str_list."""
 
     assert raw_to_str_list(value, delimiter) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("﻿note", "note"),
+        ("a﻿b﻿", "ab"),
+        ("plain", "plain"),
+    ],
+    ids=["leading", "inner", "none"],
+)
+def test_strip_bom(value: str, expected: str) -> None:
+    """Every byte order mark is removed."""
+
+    assert strip_bom(value) == expected

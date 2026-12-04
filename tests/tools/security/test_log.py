@@ -24,11 +24,7 @@ from asusrouter.tools.security.log import (
     render_for_log,
     unregister_log_config,
 )
-
-_MAC = "aa:bb:cc:11:22:33"
-_IP = "192.168.1.10"
-_SSID = "my-network"
-_PASSWORD = "s3cr3t"
+from tests.tools.security import IP, MAC, PASSWORD, SSID
 
 _LOGGER_NAME = "asusrouter.test_log"
 
@@ -71,24 +67,24 @@ class TestSensitiveFilter:
     def test_mac_sanitized_is_masked(self) -> None:
         """MAC is replaced by a pseudo value at SANITIZED."""
 
-        record = _make_record("mac=%s", MacAddress.from_value(_MAC))
+        record = _make_record("mac=%s", MacAddress.from_value(MAC))
         message = self._apply(ARSecurityLevel.SANITIZED, record)
 
-        assert _MAC not in message
+        assert MAC not in message
         assert "-=REDACTED=-" not in message
 
     def test_mac_reasonable_is_raw(self) -> None:
         """MAC is shown raw at REASONABLE."""
 
-        record = _make_record("mac=%s", MacAddress.from_value(_MAC))
+        record = _make_record("mac=%s", MacAddress.from_value(MAC))
         message = self._apply(ARSecurityLevel.REASONABLE, record)
 
-        assert message == f"mac={_MAC}"
+        assert message == f"mac={MAC}"
 
     def test_mac_default_is_redacted(self) -> None:
         """MAC is redacted below SANITIZED."""
 
-        record = _make_record("mac=%s", MacAddress.from_value(_MAC))
+        record = _make_record("mac=%s", MacAddress.from_value(MAC))
         message = self._apply(ARSecurityLevel.DEFAULT, record)
 
         assert message == "mac=-=REDACTED=-"
@@ -96,42 +92,42 @@ class TestSensitiveFilter:
     def test_ip_sanitized_is_masked(self) -> None:
         """IP is replaced by a pseudo value at SANITIZED."""
 
-        record = _make_record("ip=%s", IpAddress.from_value(_IP))
+        record = _make_record("ip=%s", IpAddress.from_value(IP))
         message = self._apply(ARSecurityLevel.SANITIZED, record)
 
-        assert _IP not in message
+        assert IP not in message
         assert "-=REDACTED=-" not in message
 
     def test_ssid_shown_by_default(self) -> None:
         """SSID is shown at DEFAULT."""
 
-        record = _make_record("ssid=%s", Ssid(_SSID))
+        record = _make_record("ssid=%s", Ssid(SSID))
         message = self._apply(ARSecurityLevel.DEFAULT, record)
 
-        assert message == f"ssid={_SSID}"
+        assert message == f"ssid={SSID}"
 
     def test_password_redacted_below_unsafe(self) -> None:
         """Password is redacted at every level below UNSAFE."""
 
-        record = _make_record("pw=%s", Password(_PASSWORD))
+        record = _make_record("pw=%s", Password(PASSWORD))
         message = self._apply(ARSecurityLevel.REASONABLE, record)
 
-        assert _PASSWORD not in message
+        assert PASSWORD not in message
         assert message == "pw=-=REDACTED=-"
 
     def test_password_never_raw_even_unsafe(self) -> None:
         """Password string form redacts even when rendered raw at UNSAFE."""
 
-        record = _make_record("pw=%s", Password(_PASSWORD))
+        record = _make_record("pw=%s", Password(PASSWORD))
         message = self._apply(ARSecurityLevel.UNSAFE, record)
 
-        assert _PASSWORD not in message
+        assert PASSWORD not in message
 
     def test_mapping_args_masked(self) -> None:
         """Sensitive values in mapping-style args are masked."""
 
         record = _make_record(
-            "mac=%(mac)s", {"mac": MacAddress.from_value(_MAC)}
+            "mac=%(mac)s", {"mac": MacAddress.from_value(MAC)}
         )
         message = self._apply(ARSecurityLevel.DEFAULT, record)
 
@@ -140,7 +136,7 @@ class TestSensitiveFilter:
     def test_sensitive_message_itself(self) -> None:
         """A sensitive value logged as the message is masked."""
 
-        record = _make_record(MacAddress.from_value(_MAC))
+        record = _make_record(MacAddress.from_value(MAC))
         message = self._apply(ARSecurityLevel.DEFAULT, record)
 
         assert message == "-=REDACTED=-"
@@ -243,7 +239,7 @@ class TestRenderForLog:
         """A MAC is rendered against the effective log level."""
 
         ARConfig.set(ARConfKey.SECURITY_LEVEL_LOG, ARSecurityLevel.SANITIZED)
-        mac = MacAddress.from_value(_MAC)
+        mac = MacAddress.from_value(MAC)
 
         result = render_for_log(mac)
 
@@ -255,7 +251,7 @@ class TestRenderForLog:
         """A MAC is revealed raw at REASONABLE."""
 
         ARConfig.set(ARConfKey.SECURITY_LEVEL_LOG, ARSecurityLevel.REASONABLE)
-        mac = MacAddress.from_value(_MAC)
+        mac = MacAddress.from_value(MAC)
 
         assert render_for_log(mac) is mac
 
@@ -320,10 +316,10 @@ class TestInstall:
             )
             child = logging.getLogger(_LOGGER_NAME)
             child.setLevel(logging.DEBUG)
-            child.debug("mac=%s", MacAddress.from_value(_MAC))
+            child.debug("mac=%s", MacAddress.from_value(MAC))
         finally:
             package_logger.removeHandler(capture)
 
         assert len(captured) == 1
-        assert _MAC not in captured[0]
+        assert MAC not in captured[0]
         assert "-=REDACTED=-" not in captured[0]
