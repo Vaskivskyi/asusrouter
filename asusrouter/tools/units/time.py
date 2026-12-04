@@ -4,21 +4,25 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from asusrouter.const import UNKNOWN_MEMBER_STR
+from asusrouter.tools.enum import FromStrMixin
 from asusrouter.tools.units.base import UnitConverterBase
 
 
-class UnitOfTime(StrEnum):
+class UnitOfTime(FromStrMixin, StrEnum):
     """Units of time."""
+
+    UNKNOWN = UNKNOWN_MEMBER_STR
 
     # Base unit
     SECOND = "s"
-
-    NANOSECOND = "ns"
+    # Other units
+    DAY = "d"
+    HOUR = "h"
     MICROSECOND = "us"
     MILLISECOND = "ms"
     MINUTE = "min"
-    HOUR = "h"
-    DAY = "d"
+    NANOSECOND = "ns"
     WEEK = "w"
 
 

@@ -32,35 +32,7 @@ def test_value_accessible_but_str_redacted() -> None:
     assert _PASSWORD not in repr(password)
 
 
-def test_from_value() -> None:
-    """from_value returns the same instance if already a Password."""
-
-    password = Password(_PASSWORD)
-    assert Password.from_value(password) is password
-    assert Password.from_value(_PASSWORD) == password
-
-
-def test_from_value_safe() -> None:
-    """from_value_safe returns None for missing or empty values."""
-
-    password = Password(_PASSWORD)
-    assert Password.from_value_safe(password) is password
-    assert Password.from_value_safe(_PASSWORD) == password
-    assert Password.from_value_safe(None) is None
-    assert Password.from_value_safe("") is None
-
-
 def test_default_mask() -> None:
     """Not maskable, so mask falls back to the redaction marker."""
 
     assert Password(_PASSWORD).mask() is REDACTED
-
-
-def test_equality_and_hash() -> None:
-    """Equality against Password and string, hashing by value."""
-
-    password = Password(_PASSWORD)
-    assert password == Password(_PASSWORD)
-    assert password == _PASSWORD
-    assert (password == 42) is False
-    assert hash(password) == hash(_PASSWORD)

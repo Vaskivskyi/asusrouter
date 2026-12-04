@@ -13,6 +13,7 @@ from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_datetime
 from asusrouter.tools.types import ARCallbackType
+from asusrouter.tools.units import TimeUnitConverter, UnitOfTime
 
 if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
@@ -23,7 +24,9 @@ _REBOOT_DELTA_THRESHOLD = 2
 _UPTIME_MIN_PARTS = 2
 
 # Consider no device online more than 100 years. If so, reboot it right away
-_UPTIME_MAX_SECONDS = 100 * 365 * 24 * 3600
+_UPTIME_MAX_SECONDS = TimeUnitConverter.convert(
+    100 * 365, UnitOfTime.DAY, UnitOfTime.SECOND
+)
 
 # Old firmware returns the uptime hook as invalid JSON (the value is not
 # quoted), so the JSON reader drops it - pull it out of the raw content

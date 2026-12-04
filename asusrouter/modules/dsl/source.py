@@ -10,9 +10,12 @@ from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.support.helpers import support_available
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.types import ARCallbackType
-from asusrouter.tools.units import DataRateUnitConverter, UnitOfDataRate
+from asusrouter.tools.units import (
+    DataRateUnitConverter,
+    UnitOfDataRate,
+    read_as_base,
+)
 
 if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
@@ -27,18 +30,20 @@ _RATE_KEYS: tuple[tuple[ARNvramType, ARMetricType], ...] = (
 _DSL_REQUEST: tuple[ARNvramType, ...] = tuple(key for key, _ in _RATE_KEYS)
 
 
+_read_kilobits = read_as_base(
+    DataRateUnitConverter,
+    UnitOfDataRate.KILOBIT_PER_SECOND,
+    fallback_value=None,
+)
+
+
 def _read_rate(value: Any) -> float | None:
     """Read a DSL data rate (`<n> Kbps`) as a rate in bits per second."""
 
     if value is None:
         return None
     # The value carries a unit suffix (e.g. `12345 Kbps`); keep the number
-    number = raw_to_int(str(value).split(" ")[0])
-    if number is None:
-        return None
-    return DataRateUnitConverter.convert_to_base(
-        number, UnitOfDataRate.KILOBIT_PER_SECOND
-    )
+    return _read_kilobits(str(value).split(" ")[0])
 
 
 class ARDSLSource(ARDataSource):

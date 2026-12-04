@@ -27,7 +27,11 @@ from asusrouter.tools.converters.raw import (
 )
 from asusrouter.tools.identifiers import IpAddress, IpInterface, Password
 from asusrouter.tools.identifiers.ip import read_ip_interface_list
-from asusrouter.tools.readers.nvram_list import get_field, split_rows
+from asusrouter.tools.readers.nvram_list import (
+    get_field,
+    split_rows,
+    split_table,
+)
 from asusrouter.tools.readers.table import read_table
 
 if TYPE_CHECKING:
@@ -145,8 +149,7 @@ def _status(data: dict[str, Any]) -> dict[int, tuple[ARVpnState, int | None]]:
     """Map vpnc_idx -> (state, reason) from the status hook."""
 
     status: dict[int, tuple[ARVpnState, int | None]] = {}
-    for row in split_rows(data.get(STATUS_HOOK.value)):
-        parts = row.split(">")
+    for parts in split_table(data.get(STATUS_HOOK.value)):
         vpnc_idx = raw_to_int(get_field(parts, _S_VPNC_IDX))
         if vpnc_idx is None:
             continue
@@ -164,8 +167,7 @@ def _default_wan_support(data: dict[str, Any]) -> dict[int, bool]:
     """Map vpnc_idx -> whether the profile supports default-WAN routing."""
 
     support: dict[int, bool] = {}
-    for row in split_rows(data.get(NONDEF_WAN_HOOK.value)):
-        parts = row.split(">")
+    for parts in split_table(data.get(NONDEF_WAN_HOOK.value)):
         vpnc_idx = raw_to_int(get_field(parts, 0))
         if vpnc_idx is None:
             continue

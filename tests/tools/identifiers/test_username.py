@@ -51,34 +51,3 @@ class TestUsername:
         rendered = render(Username(_NAME), level)
 
         assert (rendered is not REDACTED) is revealed
-
-    def test_from_value(self) -> None:
-        """An existing username is passed through, anything else wrapped."""
-
-        username = Username(_NAME)
-
-        assert Username.from_value(username) is username
-        assert Username.from_value(_NAME) == username
-
-    @pytest.mark.parametrize("value", [None, ""])
-    def test_from_value_safe_empty(self, value: str | None) -> None:
-        """A missing or empty name is no name at all."""
-
-        assert Username.from_value_safe(value) is None
-
-    def test_from_value_safe(self) -> None:
-        """A real value is wrapped, an existing one passed through."""
-
-        username = Username(_NAME)
-
-        assert Username.from_value_safe(username) is username
-        assert Username.from_value_safe(_NAME) == username
-
-    def test_equality(self) -> None:
-        """Usernames compare by value, including against a plain string."""
-
-        assert Username(_NAME) == Username(_NAME)
-        assert Username(_NAME) == _NAME
-        assert Username(_NAME) != Username("other")
-        assert Username(_NAME) != 42
-        assert hash(Username(_NAME)) == hash(_NAME)

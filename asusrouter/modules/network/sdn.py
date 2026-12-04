@@ -30,7 +30,7 @@ from asusrouter.modules.nvram import (
 from asusrouter.modules.wifi import ARWiFiAuthMode, ARWiFiBand
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
 from asusrouter.tools.identifiers import Password, Ssid
-from asusrouter.tools.readers.nvram_list import split_rows
+from asusrouter.tools.readers.nvram_list import split_table
 from asusrouter.tools.types import ARCallbackType
 
 # `sdn_rl` column indices (see `set_sdn_profile` in the firmware)
@@ -90,7 +90,7 @@ _BAND_BITS: dict[ARWiFiBand, int] = {
 def _rows(raw: Any) -> list[list[str]]:
     """Decode a char-encoded rule-list into rows of `>`-separated columns."""
 
-    return [row.split(">") for row in split_rows(raw) if row != ""]
+    return split_table(raw)
 
 
 def _parse_sdn_rl(raw: Any) -> list[tuple[str, str, int, int, bool]]:

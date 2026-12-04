@@ -11,6 +11,7 @@ from asusrouter.tools.converters.raw import (
     raw_to_int,
     raw_to_str,
     raw_to_str_list,
+    strip_bom,
 )
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "raw_to_int",
     "raw_to_str",
     "raw_to_str_list",
+    "strip_bom",
 ]

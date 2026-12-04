@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from asusrouter.tools.converters.raw import _BOM, raw_to_str
+from asusrouter.tools.converters.raw import raw_to_str, strip_bom
 
 # Header lines that are not part of the actual change list
 _NOTE_HEADERS = ("Firmware version", "Release Note")
@@ -15,7 +15,7 @@ def read_firmware_note(content: str) -> str | None:
     Returns None for an empty note.
     """
 
-    raw_note = content.replace(_BOM, "")
+    raw_note = strip_bom(content)
 
     clean_lines = [
         line

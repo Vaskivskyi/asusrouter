@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_str
+from asusrouter.tools.security import ARSecurityLevel, Sensitive
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,10 +42,10 @@ def is_redirect_page(content: str | None) -> bool:
     return bool(text and _HTML_REDIRECT.search(text))
 
 
-def is_true_in_dict(value: str, data: dict[str, Any]) -> bool:
-    """Check if the value exists in the dict and is truthy."""
+def is_true_in_dict(key: str, data: dict[str, Any]) -> bool:
+    """Check if the key exists in the dict and is truthy."""
 
-    return raw_to_bool(data.get(value)) is True
+    return raw_to_bool(data.get(key)) is True
 
 
 def read_json_content(content: str | None) -> dict[str, Any]:
@@ -56,6 +57,12 @@ def read_json_content(content: str | None) -> dict[str, Any]:
 
     # Drop control characters that break json
     content = content.translate(_STRIP_CONTROL)
+
+    # Valid JSON is never repaired, the fixups would alter string values
+    try:
+        return _as_dict(json.loads(content))
+    except json.JSONDecodeError:
+        pass
 
     # Handle missing values in JSON
     content = _JSON_DOUBLE_COMMA.sub(", ", content)
@@ -69,15 +76,19 @@ def read_json_content(content: str | None) -> dict[str, Any]:
     content = _JSON_CLIENTLIST.sub(r"\1{\2}\3", content)
 
     try:
-        json_data = json.loads(content)
-        if isinstance(json_data, dict):
-            return json_data
-        return {}
+        return _as_dict(json.loads(content))
     except json.JSONDecodeError as ex:
         _LOGGER.error(
-            "Unable to decode json content with exception `%s`.\
-                Please, copy this and fill in a bug report: %s",
+            "Unable to decode json content with exception `%s`. "
+            "Please, capture it with `async_dump_data` and fill in "
+            "a bug report: %s",
             ex,
-            content,
+            Sensitive(content, ARSecurityLevel.UNSAFE),
         )
         return {}
+
+
+def _as_dict(data: Any) -> dict[str, Any]:
+    """Return the decoded JSON if it is an object, else empty."""
+
+    return data if isinstance(data, dict) else {}

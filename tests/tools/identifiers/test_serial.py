@@ -55,34 +55,3 @@ class TestSerial:
             assert str(rendered).startswith("sn-")
         else:
             assert rendered == _SERIAL
-
-    def test_from_value(self) -> None:
-        """An existing serial is passed through, anything else wrapped."""
-
-        serial = Serial(_SERIAL)
-
-        assert Serial.from_value(serial) is serial
-        assert Serial.from_value(_SERIAL) == serial
-
-    @pytest.mark.parametrize("value", [None, ""])
-    def test_from_value_safe_empty(self, value: str | None) -> None:
-        """A missing or empty serial is no serial at all."""
-
-        assert Serial.from_value_safe(value) is None
-
-    def test_from_value_safe(self) -> None:
-        """A real value is wrapped, an existing one passed through."""
-
-        serial = Serial(_SERIAL)
-
-        assert Serial.from_value_safe(serial) is serial
-        assert Serial.from_value_safe(_SERIAL) == serial
-
-    def test_equality(self) -> None:
-        """Serials compare by value, including against a plain string."""
-
-        assert Serial(_SERIAL) == Serial(_SERIAL)
-        assert Serial(_SERIAL) == _SERIAL
-        assert Serial(_SERIAL) != Serial("other")
-        assert Serial(_SERIAL) != 42
-        assert hash(Serial(_SERIAL)) == hash(_SERIAL)

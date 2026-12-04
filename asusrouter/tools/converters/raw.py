@@ -122,3 +122,9 @@ def raw_to_str_list(value: Any, delimiter: str = " ") -> list[str]:
         return []
 
     return cleaned.split(delimiter)
+
+
+def strip_bom(value: str) -> str:
+    """Remove every byte order mark from the text."""
+
+    return value.replace(_BOM, "")

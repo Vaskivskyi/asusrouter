@@ -4,32 +4,36 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from asusrouter.const import UNKNOWN_MEMBER_STR
+from asusrouter.tools.enum import FromStrMixin
 from asusrouter.tools.units.base import UnitConverterBase
 
 
-class UnitOfData(StrEnum):
+class UnitOfData(FromStrMixin, StrEnum):
     """Units of data."""
+
+    UNKNOWN = UNKNOWN_MEMBER_STR
 
     # Base unit
     BIT = "b"
     BYTE = "B"
     # Base 10
-    KILOBIT = "kb"
-    MEGABIT = "Mb"
     GIGABIT = "Gb"
-    TERABIT = "Tb"
-    KILOBYTE = "KB"
-    MEGABYTE = "MB"
     GIGABYTE = "GB"
+    KILOBIT = "kb"
+    KILOBYTE = "KB"
+    MEGABIT = "Mb"
+    MEGABYTE = "MB"
+    TERABIT = "Tb"
     TERABYTE = "TB"
     # Base 2 (native Asus Type)
-    KIBIBIT = "Kib"
-    MEBIBIT = "Mib"
     GIBIBIT = "Gib"
-    TEBIBIT = "Tib"
-    KIBIBYTE = "KiB"
-    MEBIBYTE = "MiB"
     GIBIBYTE = "GiB"
+    KIBIBIT = "Kib"
+    KIBIBYTE = "KiB"
+    MEBIBIT = "Mib"
+    MEBIBYTE = "MiB"
+    TEBIBIT = "Tib"
     TEBIBYTE = "TiB"
 
 

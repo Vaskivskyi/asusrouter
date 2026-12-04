@@ -8,6 +8,7 @@ from urllib.parse import quote_plus
 
 from asusrouter.const import RequestType
 from asusrouter.tools.identifiers import MacAddress
+from asusrouter.tools.writers.path import UNKNOWN_IDENTITY, path_token
 
 REQUEST_DELIMITER: Final[dict[RequestType, str]] = {
     RequestType.GET: "&",
@@ -57,5 +58,7 @@ def dict_to_request(
 
 __all__ = [
     "REQUEST_DELIMITER",
+    "UNKNOWN_IDENTITY",
     "dict_to_request",
+    "path_token",
 ]

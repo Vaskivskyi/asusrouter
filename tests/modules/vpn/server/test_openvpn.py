@@ -147,6 +147,11 @@ class TestClients:
         assert ovpn._clients("") == []
         assert ovpn._clients(None) == []
 
+    def test_skips_account_without_name(self) -> None:
+        """An account row without a name is dropped."""
+
+        assert ovpn._clients("&#60&#62secret") == []
+
 
 class TestConnected:
     """Tests for _connected."""

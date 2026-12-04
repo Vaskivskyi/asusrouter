@@ -4,19 +4,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.firmware.version import ARFirmware
 from asusrouter.tools.probe.report import ARProbeReport, ARProbeSection
 from asusrouter.tools.probe.writer import (
     PROBE_SENSITIVE_WARNING,
-    UNKNOWN_IDENTITY,
-    _path_token,
     format_report,
     write_probe,
 )
 from asusrouter.tools.security import ARSecurityLevel
+from asusrouter.tools.writers.path import UNKNOWN_IDENTITY
 
 _REPORT = ARProbeReport(
     source="ARLogSource",
@@ -26,39 +22,6 @@ _REPORT = ARProbeReport(
         ARProbeSection("empty", ()),
     ),
 )
-
-
-@pytest.fixture
-def identity() -> ARDeviceIdentity:
-    """Build a device identity complete enough to name a report."""
-
-    value = ARDeviceIdentity()
-    value._model = "RT-AX88U"
-    value._firmware = ARFirmware(
-        major=(3, 0, 0, 4), minor=388, build=24762, revision=1
-    )
-    return value
-
-
-class TestPathToken:
-    """Tests for _path_token."""
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            ("RT-AX88U", "RT-AX88U"),
-            ("3.0.0.4.388_24762", "3.0.0.4.388_24762"),
-            ("GT/BE19000 AI", "GT_BE19000_AI"),
-            ("", UNKNOWN_IDENTITY),
-            (None, UNKNOWN_IDENTITY),
-            # Nothing survives the substitution but the separators
-            ("///", UNKNOWN_IDENTITY),
-        ],
-    )
-    def test_token(self, value: str | None, expected: str) -> None:
-        """A value is reduced to a token usable in a file name."""
-
-        assert _path_token(value) == expected
 
 
 class TestFormatReport:

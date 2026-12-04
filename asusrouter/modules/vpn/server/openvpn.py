@@ -30,7 +30,7 @@ from asusrouter.tools.converters.raw import (
     raw_to_str,
 )
 from asusrouter.tools.identifiers import IpAddress, IpInterface, Password
-from asusrouter.tools.readers.nvram_list import get_field, split_rows
+from asusrouter.tools.readers.nvram_list import get_field, split_table
 from asusrouter.tools.readers.table import read_table
 
 if TYPE_CHECKING:
@@ -223,8 +223,7 @@ def _clients(raw: Any) -> list[dict[ARVpnPeerField, Any]]:
     """Parse the `<username>password` account list of the active unit."""
 
     clients: list[dict[ARVpnPeerField, Any]] = []
-    for entry in split_rows(raw):
-        parts = entry.split(">")
+    for parts in split_table(raw):
         name = raw_to_str(parts[0])
         if name is None:
             continue

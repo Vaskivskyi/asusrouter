@@ -12,6 +12,7 @@ from asusrouter.tools.identifiers.mac import (
     ERROR_MAC_INT,
     ERROR_MAC_STR,
     ERROR_MAC_UNSUPPORTED_TYPE,
+    _locally_administered,
 )
 from asusrouter.tools.security import configure_key
 
@@ -60,7 +61,6 @@ def test_from_bytes_fail(value: bytes) -> None:
     [
         (CORRECT_MAC_INT, CORRECT_MAC),
         (123, "00:00:00:00:00:7b"),
-        ("  123  ", "00:00:00:00:00:7b"),
     ],
 )
 def test_from_int(value: int, result: str) -> None:
@@ -95,6 +95,9 @@ def test_from_int_fail(value: int) -> None:
         ("AA-BB-CC-DD-EE-FF", CORRECT_MAC),
         ("aabb.ccdd.eeff", CORRECT_MAC),
         ("AABBCCDDEEFF", CORRECT_MAC),
+        # Digit-only hex is never read as a decimal number
+        ("001122334455", "00:11:22:33:44:55"),
+        ("0011223344e5", "00:11:22:33:44:e5"),
         (f"  {CORRECT_MAC}  ", CORRECT_MAC),
     ],
 )
@@ -111,6 +114,7 @@ def test_from_string(value: str, result: str) -> None:
     [
         "not a mac",
         "ff:aa:bb:cc:dd:ee:ff",
+        "  123  ",
     ],
 )
 def test_from_string_fail(value: str) -> None:
@@ -128,6 +132,8 @@ def test_from_string_fail(value: str) -> None:
     [
         None,
         object(),
+        True,
+        1.5,
     ],
 )
 def test_from_unsupported(value: Any) -> None:
@@ -185,12 +191,11 @@ def test_to_int() -> None:
         ("ff:00:00:00:00:00", "fe:00:00:00:00:00"),
     ],
 )
-def test_set_locally_administered(value: str, expected: str) -> None:
+def test_locally_administered(value: str, expected: str) -> None:
     """Test setting the locally-administered bit."""
 
-    instance = MacAddress.from_value(value)
-    instance.set_locally_administered()
-    assert str(instance) == expected
+    raw = MacAddress.from_value(value).to_bytes()
+    assert str(MacAddress(_locally_administered(raw))) == expected
 
 
 def test_repr() -> None:

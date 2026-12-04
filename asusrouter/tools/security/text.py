@@ -9,6 +9,7 @@ from asusrouter.tools.security.level import ARSecurityLevel
 from asusrouter.tools.security.sensitive import (
     REDACTED_STR,
     ARSensitive,
+    Sensitive,
     render,
 )
 
@@ -16,12 +17,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 
-class SensitiveText(ARSensitive):
+class SensitiveText(Sensitive):
     """A device string exposed only from its own level upwards."""
 
-    __slots__ = ("_reveal_level", "_value")
-
-    maskable = False
+    __slots__ = ()
 
     def __init__(
         self,
@@ -30,20 +29,7 @@ class SensitiveText(ARSensitive):
     ) -> None:
         """Initialize the text and the level it may be shown at."""
 
-        self._value = value
-        self._reveal_level = reveal_level
-
-    @property
-    def reveal_level(self) -> ARSecurityLevel:  # type: ignore[override]
-        """Return the level from which the text may be shown."""
-
-        return self._reveal_level
-
-    @property
-    def value(self) -> str:
-        """Return the text itself."""
-
-        return self._value
+        super().__init__(value, reveal_level)
 
     def __str__(self) -> str:
         """Return the redacted representation."""
@@ -61,14 +47,14 @@ class SensitiveText(ARSensitive):
         if isinstance(other, SensitiveText):
             return (
                 self._value == other._value
-                and self._reveal_level == other._reveal_level
+                and self.reveal_level == other.reveal_level
             )
         return NotImplemented
 
     def __hash__(self) -> int:
         """Return the hash of the text and its level."""
 
-        return hash((self._value, self._reveal_level))
+        return hash((self._value, self.reveal_level))
 
 
 def searchable(secret: ARSensitive) -> str | None:
