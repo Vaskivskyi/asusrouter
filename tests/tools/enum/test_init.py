@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from asusrouter.const import UNKNOWN_MEMBER, UNKNOWN_MEMBER_STR
 from asusrouter.tools import enum as enum_tools
 from asusrouter.tools.enum import FromIntMixin, FromStrMixin
 
@@ -204,3 +205,42 @@ def test_enums_define_unknown() -> None:
         )
 
     # If nothing is missing, the test passes
+
+
+# Enums re-exported by several modules are discovered once per module
+_ENUMS = [
+    e for e in dict.fromkeys(_iter_enum_classes()) if hasattr(e, "UNKNOWN")
+]
+# An empty-string value (e.g. ARDdnsStatus.NONE) is a sentinel: from_value
+# treats blank input as UNKNOWN
+_MEMBERS = [
+    member for enum_cls in _ENUMS for member in enum_cls if member.value != ""
+]
+
+
+@pytest.mark.parametrize(
+    "member", _MEMBERS, ids=lambda m: f"{type(m).__name__}.{m.name}"
+)
+def test_value_round_trips(member: Any) -> None:
+    """Every member resolves from its own stored value."""
+
+    assert type(member).from_value(member.value) is member
+
+
+@pytest.mark.parametrize("enum_cls", _ENUMS, ids=lambda e: e.__name__)
+def test_unknown_fallback(enum_cls: Any) -> None:
+    """An unrecognised value falls back to UNKNOWN."""
+
+    assert enum_cls.from_value("zzz-not-a-real-enum-value") is enum_cls.UNKNOWN
+    if issubclass(enum_cls, IntEnum):
+        assert enum_cls.from_value(12345) is enum_cls.UNKNOWN
+
+
+@pytest.mark.parametrize("enum_cls", _ENUMS, ids=lambda e: e.__name__)
+def test_unknown_sentinel(enum_cls: Any) -> None:
+    """UNKNOWN carries the shared sentinel value."""
+
+    sentinel = (
+        UNKNOWN_MEMBER if issubclass(enum_cls, IntEnum) else UNKNOWN_MEMBER_STR
+    )
+    assert enum_cls.UNKNOWN.value == sentinel

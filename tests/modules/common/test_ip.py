@@ -10,9 +10,3 @@ def test_values() -> None:
 
     assert ARIPMethod.DHCP.value == "dhcp"
     assert ARIPMethod.MANUAL.value == "manual"
-
-
-def test_from_value_unknown() -> None:
-    """Unknown input resolves to UNKNOWN."""
-
-    assert ARIPMethod.from_value("nope") is ARIPMethod.UNKNOWN

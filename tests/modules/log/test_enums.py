@@ -16,12 +16,6 @@ def test_field_values() -> None:
     assert ARLogField.PROGRAM_LIST.value == "program_list"
 
 
-def test_field_unknown_fallback() -> None:
-    """An unrecognised field value maps to UNKNOWN."""
-
-    assert ARLogField.from_value("nope") is ARLogField.UNKNOWN
-
-
 @pytest.mark.parametrize(
     ("value", "expected"),
     [

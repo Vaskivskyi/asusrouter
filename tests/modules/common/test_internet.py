@@ -11,9 +11,3 @@ def test_values() -> None:
     assert ARInternetMode.ALLOW.value == "allow"
     assert ARInternetMode.BLOCK.value == "block"
     assert ARInternetMode.TIME.value == "time"
-
-
-def test_from_value_unknown() -> None:
-    """Unknown input resolves to UNKNOWN."""
-
-    assert ARInternetMode.from_value("nope") is ARInternetMode.UNKNOWN
