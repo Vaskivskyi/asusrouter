@@ -31,8 +31,8 @@ class ARVpnClientAction(ARAction):
     ) -> None:
         """Initialize the action with the target client and desired state.
 
-        `unit` is the per-protocol client unit (`wgc{unit}` / `vpn_client
-        {unit}`), the same value the read source reports as `UNIT`.
+        `unit` is the per-protocol client unit (WGC_* / VPN_CLIENT_* nvram
+        index), the same value the read source reports as `UNIT`.
         """
 
         super().__init__()

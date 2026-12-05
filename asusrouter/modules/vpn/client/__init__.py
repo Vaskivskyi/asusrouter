@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from asusrouter.modules.vpn.client.action import ARVpnClientAction
+from asusrouter.modules.vpn.client.action import ARVpnClientAction, run_action
 from asusrouter.modules.vpn.client.source import (
     ARVpnClientSource,
     ARVpnClientSourceUniversal,
@@ -15,5 +15,6 @@ __all__ = [
     "ARVpnClientSource",
     "ARVpnClientSourceUniversal",
     "fetch_state",
+    "run_action",
     "translate_state",
 ]

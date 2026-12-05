@@ -23,6 +23,7 @@ from asusrouter.modules.aura.support import aura_supported
 from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
 from asusrouter.modules.nvram import ARNvramType, async_expire_values
 from asusrouter.modules.service.action import ARServiceResult
+from asusrouter.modules.source import async_fetch_source
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.color import COLOR_SCALE_ASUS_DAY, Color, dump_colors
 from asusrouter.tools.types import ARCallbackType
@@ -109,11 +110,10 @@ async def run_action(
         _LOGGER.debug("Aura unsupported on this device; ignoring action")
         return ARServiceResult(success=False)
 
-    current: dict[ARAuraField, Any] = {}
-    if fetch_data_callback is not None:
-        fetched = await fetch_data_callback(ARAuraSourceUniversal)
-        if isinstance(fetched, dict):
-            current = fetched.get(ARAuraSourceUniversal) or {}
+    current: dict[ARAuraField, Any] = (
+        await async_fetch_source(fetch_data_callback, ARAuraSourceUniversal)
+        or {}
+    )
 
     scheme = _resolve_scheme(action, current)
     payload: dict[str, Any] = {ARNvramType.AURA_SCHEME.value: int(scheme)}

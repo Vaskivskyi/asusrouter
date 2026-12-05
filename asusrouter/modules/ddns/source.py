@@ -15,7 +15,12 @@ from asusrouter.modules.nvram import ARNvramType, async_fetch_values
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
-from asusrouter.tools.identifiers import Hostname, IpAddress, Password
+from asusrouter.tools.identifiers import (
+    Hostname,
+    IpAddress,
+    Password,
+    Username,
+)
 from asusrouter.tools.types import ARCallbackType
 
 if TYPE_CHECKING:
@@ -127,7 +132,11 @@ _TRANSLATION: tuple[
     (ARNvramType.DDNS_STATE, ARDdnsField.STATE, _read_state),
     (ARNvramType.DDNS_TOKEN_STATE, ARDdnsField.TOKEN_STATE, raw_to_bool),
     (ARNvramType.DDNS_UPDATED, ARDdnsField.UPDATED, raw_to_bool),
-    (ARNvramType.DDNS_USERNAME, ARDdnsField.USERNAME, raw_to_str),
+    (
+        ARNvramType.DDNS_USERNAME,
+        ARDdnsField.USERNAME,
+        Username.from_value_safe,
+    ),
     (ARNvramType.DDNS_WAN_UNIT, ARDdnsField.WAN_UNIT, raw_to_int),
     (ARNvramType.DDNS_WILDCARD, ARDdnsField.WILDCARD, raw_to_bool),
 )

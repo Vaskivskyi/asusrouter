@@ -34,6 +34,15 @@ _DEFAULT_NEEDED_TIME = 5
 # argument, e.g. `restart_sdn 3`)
 ARServiceInput = ARService | str
 
+
+def service_with_arg(
+    service: ARService, arg: Any, *, separator: str = " "
+) -> str:
+    """Append an inline argument to a service, e.g. `restart_sdn 3`."""
+
+    return f"{service}{separator}{arg}"
+
+
 # Services that drop the current session by rebooting the device
 _REBOOT_SERVICES = {ARService.REBOOT}
 
@@ -221,4 +230,5 @@ __all__ = [
     "build_service_request",
     "read_service_result",
     "run_action",
+    "service_with_arg",
 ]

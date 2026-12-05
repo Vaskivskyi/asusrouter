@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from base64 import b64encode
-from hashlib import md5
 import logging
 from unittest.mock import AsyncMock, Mock
-from urllib.parse import parse_qs
 
 import pytest
 
 from asusrouter.const import AR_CALL_RUN_ACTION
-from asusrouter.error import AsusRouterConnectionError
+from asusrouter.error import (
+    AsusRouterAccessError,
+    AsusRouterConnectionError,
+    AsusRouterTimeoutError,
+)
+from asusrouter.modules.common.access import ARAccessError
 from asusrouter.modules.credentials.action import (
     ARCredentialsAction,
     run_action,
@@ -20,24 +22,19 @@ from asusrouter.modules.credentials.enums import ARCredentialsCapability
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-
-# Fake credentials only - never a real login
-_CUR_USER = "curuser"
-_CUR_PASS = "curpass"
-
-
-def _md5(value: str) -> str:
-    return md5(value.encode("utf-8"), usedforsecurity=False).hexdigest()
-
-
-def _b64(value: str) -> str:
-    return b64encode(value.encode("utf-8")).decode("ascii")
+from tests.modules.credentials.helpers import (
+    CUR_PASS,
+    CUR_USER,
+    b64,
+    form_fields,
+    md5_hex,
+)
 
 
 def _getter() -> Mock:
     """Sync getter returning the current fake credentials."""
 
-    return Mock(return_value=(_CUR_USER, _CUR_PASS))
+    return Mock(return_value=(CUR_USER, CUR_PASS))
 
 
 def _poster(status: str | None = "200") -> AsyncMock:
@@ -54,7 +51,7 @@ def _sent_fields(
 
     assert poster.await_args.kwargs["endpoint"] is endpoint
     body = poster.await_args.kwargs["request"]
-    return {k: v[0] for k, v in parse_qs(body, keep_blank_values=True).items()}
+    return form_fields(body)
 
 
 def _identity(
@@ -83,64 +80,31 @@ def _identity(
     return Mock(support={ARSupportType.CREDENTIALS_CAPABILITIES: capabilities})
 
 
-async def test_password_change_success() -> None:
-    """A 200 response applies the change and resyncs stored credentials."""
-
-    poster = _poster("200")
-    setter = AsyncMock(return_value=True)
-
-    result = await run_action(
-        poster,
-        ARCredentialsAction(new_password="freshpass"),
-        credentials_get_callback=_getter(),
-        credentials_set_callback=setter,
-        fetch_raw_callback=poster,
-        identity=_identity(),
-    )
-
-    assert result.success is True
-    fields = _sent_fields(poster)
-    assert fields["cur_username"] == _md5(_CUR_USER)
-    assert fields["cur_passwd"] == _md5(_CUR_PASS)
-    assert fields["new_passwd"] == _b64("freshpass")
-    assert "new_username" not in fields
-    # Password changed, username kept
-    setter.assert_awaited_once_with(_CUR_USER, "freshpass")
-
-
-async def test_username_change_success() -> None:
-    """A username-only change keeps the current password on resync."""
-
-    poster = _poster("200")
-    setter = AsyncMock(return_value=True)
-
-    result = await run_action(
-        poster,
-        ARCredentialsAction(new_username="freshuser"),
-        credentials_get_callback=_getter(),
-        credentials_set_callback=setter,
-        fetch_raw_callback=poster,
-        identity=_identity(),
-    )
-
-    assert result.success is True
-    fields = _sent_fields(poster)
-    assert fields["new_username"] == _b64("freshuser")
-    assert "new_passwd" not in fields
-    setter.assert_awaited_once_with("freshuser", _CUR_PASS)
-
-
-async def test_both_change_success() -> None:
-    """Changing both resyncs to both new values."""
-
-    poster = _poster("200")
-    setter = AsyncMock(return_value=True)
-
-    result = await run_action(
-        poster,
-        ARCredentialsAction(
-            new_username="freshuser", new_password="freshpass"
+@pytest.mark.parametrize(
+    ("username", "password", "expected"),
+    [
+        pytest.param(
+            None, "freshpass", (CUR_USER, "freshpass"), id="password"
         ),
+        pytest.param(
+            "freshuser", None, ("freshuser", CUR_PASS), id="username"
+        ),
+        pytest.param(
+            "freshuser", "freshpass", ("freshuser", "freshpass"), id="both"
+        ),
+    ],
+)
+async def test_change_success(
+    username: str | None, password: str | None, expected: tuple[str, str]
+) -> None:
+    """A 200 response applies the change and resyncs the changed values."""
+
+    poster = _poster("200")
+    setter = AsyncMock(return_value=True)
+
+    result = await run_action(
+        poster,
+        ARCredentialsAction(new_username=username, new_password=password),
         credentials_get_callback=_getter(),
         credentials_set_callback=setter,
         fetch_raw_callback=poster,
@@ -148,7 +112,12 @@ async def test_both_change_success() -> None:
     )
 
     assert result.success is True
-    setter.assert_awaited_once_with("freshuser", "freshpass")
+    fields = _sent_fields(poster)
+    assert fields["cur_username"] == md5_hex(CUR_USER)
+    assert fields["cur_passwd"] == md5_hex(CUR_PASS)
+    assert fields.get("new_username") == (username and b64(username))
+    assert fields.get("new_passwd") == (password and b64(password))
+    setter.assert_awaited_once_with(*expected)
 
 
 @pytest.mark.parametrize("status", ["401", "402", "999"])
@@ -189,10 +158,24 @@ async def test_lost_response_does_not_resync() -> None:
     setter.assert_not_awaited()
 
 
-async def test_connection_drop_reports_failure_without_swap() -> None:
-    """A dropped connection on chpass fails without touching credentials."""
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(
+            AsusRouterConnectionError("Server gone"), id="connection"
+        ),
+        pytest.param(AsusRouterTimeoutError(), id="timeout"),
+        pytest.param(
+            AsusRouterAccessError(error=ARAccessError.CREDENTIALS), id="access"
+        ),
+    ],
+)
+async def test_request_error_reports_failure_without_swap(
+    error: Exception,
+) -> None:
+    """A failed chpass request fails without touching credentials."""
 
-    poster = AsyncMock(side_effect=AsusRouterConnectionError("Server gone"))
+    poster = AsyncMock(side_effect=error)
     setter = AsyncMock()
 
     result = await run_action(
@@ -311,7 +294,7 @@ async def test_rejects_username_equal_password(
     with caplog.at_level(logging.WARNING):
         result = await run_action(
             poster,
-            ARCredentialsAction(new_password=_CUR_USER),
+            ARCredentialsAction(new_password=CUR_USER),
             credentials_get_callback=_getter(),
             fetch_raw_callback=poster,
             identity=_identity(),
@@ -356,18 +339,31 @@ async def test_strict_policy_accepts_compliant_password() -> None:
 
     assert result.success is True
     poster.assert_awaited_once()
-    setter.assert_awaited_once_with(_CUR_USER, "Str0ng!pwd")
+    setter.assert_awaited_once_with(CUR_USER, "Str0ng!pwd")
 
 
-async def test_legacy_password_change() -> None:
-    """Without chpass support, the change goes via start_apply.htm in plain."""
+@pytest.mark.parametrize(
+    ("username", "password", "expected"),
+    [
+        pytest.param(
+            None, "freshpass", (CUR_USER, "freshpass"), id="password"
+        ),
+        pytest.param(
+            "freshuser", None, ("freshuser", CUR_PASS), id="username"
+        ),
+    ],
+)
+async def test_legacy_change(
+    username: str | None, password: str | None, expected: tuple[str, str]
+) -> None:
+    """Without chpass support, the change goes via START_APPLY in plain."""
 
     poster = AsyncMock(return_value="<html>ok</html>")
     setter = AsyncMock(return_value=True)
 
     result = await run_action(
         poster,
-        ARCredentialsAction(new_password="freshpass"),
+        ARCredentialsAction(new_username=username, new_password=password),
         credentials_get_callback=_getter(),
         credentials_set_callback=setter,
         fetch_raw_callback=poster,
@@ -377,34 +373,12 @@ async def test_legacy_password_change() -> None:
     assert result.success is True
     fields = _sent_fields(poster, AREndpoint.START_APPLY)
     assert fields["action_mode"] == "apply"
-    # Username unchanged -> current; password plaintext, not hashed
-    assert fields["http_username"] == _CUR_USER
-    assert fields["http_passwd"] == "freshpass"
-    assert fields["http_passwd2"] == "freshpass"
-    assert fields["v_password2"] == "freshpass"
-    setter.assert_awaited_once_with(_CUR_USER, "freshpass")
-
-
-async def test_legacy_username_change() -> None:
-    """A legacy username change sends the new name and current password."""
-
-    poster = AsyncMock(return_value="<html>ok</html>")
-    setter = AsyncMock(return_value=True)
-
-    result = await run_action(
-        poster,
-        ARCredentialsAction(new_username="freshuser"),
-        credentials_get_callback=_getter(),
-        credentials_set_callback=setter,
-        fetch_raw_callback=poster,
-        identity=_identity(chpass=False),
-    )
-
-    assert result.success is True
-    fields = _sent_fields(poster, AREndpoint.START_APPLY)
-    assert fields["http_username"] == "freshuser"
-    assert fields["http_passwd"] == _CUR_PASS
-    setter.assert_awaited_once_with("freshuser", _CUR_PASS)
+    # Unchanged values carry the current ones; plaintext, not hashed
+    assert fields["http_username"] == expected[0]
+    assert fields["http_passwd"] == expected[1]
+    assert fields["http_passwd2"] == expected[1]
+    assert fields["v_password2"] == expected[1]
+    setter.assert_awaited_once_with(*expected)
 
 
 async def test_legacy_empty_response_fails() -> None:

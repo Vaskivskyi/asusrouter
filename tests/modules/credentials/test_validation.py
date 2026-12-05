@@ -8,10 +8,7 @@ from asusrouter.modules.credentials.validation import (
     CredentialsPolicy,
     validate_credentials,
 )
-
-# Fake credentials only - never a real login
-_CUR_USER = "curuser"
-_CUR_PASS = "curpass"
+from tests.modules.credentials.helpers import CUR_PASS, CUR_USER
 
 _STRICT = CredentialsPolicy(strict=True)
 # A password that satisfies every strict rule (>=10, letter+digit+special,
@@ -23,8 +20,8 @@ def _validate(**kwargs: object) -> str | None:
     """Validate with the fake current credentials and given overrides."""
 
     return validate_credentials(
-        cur_username=_CUR_USER,
-        cur_password=_CUR_PASS,
+        cur_username=CUR_USER,
+        cur_password=CUR_PASS,
         new_username=kwargs.get("new_username"),  # type: ignore[arg-type]
         new_password=kwargs.get("new_password"),  # type: ignore[arg-type]
         policy=kwargs.get("policy", CredentialsPolicy()),  # type: ignore[arg-type]
@@ -113,14 +110,14 @@ def test_rejects_bad_username_charset(new_username: str) -> None:
 def test_rejects_username_equal_password() -> None:
     """The resulting username and password must differ."""
 
-    error = _validate(new_password=_CUR_USER)
+    error = _validate(new_password=CUR_USER)
     assert error == "username and password must not be the same"
 
 
 def test_username_change_conflicts_with_current_password() -> None:
     """A new username equal to the current password is rejected."""
 
-    error = _validate(new_username=_CUR_PASS)
+    error = _validate(new_username=CUR_PASS)
     assert error == "username and password must not be the same"
 
 

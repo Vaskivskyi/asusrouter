@@ -7,7 +7,11 @@ from dataclasses import dataclass
 import logging
 from typing import TYPE_CHECKING, Any
 
-from asusrouter.error import AsusRouterConnectionError, AsusRouterTimeoutError
+from asusrouter.error import (
+    AsusRouterAccessError,
+    AsusRouterConnectionError,
+    AsusRouterTimeoutError,
+)
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.credentials.enums import (
     ARCredentialsCapability,
@@ -160,8 +164,12 @@ async def run_action(
     poster = fetch_raw_callback or callback
     try:
         raw = await poster(endpoint=endpoint, request=request)
-    except (AsusRouterConnectionError, AsusRouterTimeoutError) as ex:
-        _LOGGER.warning("Login change could not be confirmed: %s", ex)
+    except (
+        AsusRouterAccessError,
+        AsusRouterConnectionError,
+        AsusRouterTimeoutError,
+    ) as ex:
+        _LOGGER.warning("Login change could not be confirmed: %r", ex)
         return ARServiceResult(success=False)
 
     if not _change_accepted(use_chpass, raw):

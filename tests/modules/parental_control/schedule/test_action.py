@@ -29,7 +29,6 @@ from asusrouter.modules.parental_control.schedule.action import (
 from asusrouter.modules.parental_control.schedule.source import (
     PC_REQUEST,
     ARParentalControlSourceUniversal,
-    serialize_rules,
 )
 from asusrouter.modules.parental_control.schedule.timemap import (
     DEFAULT_TIMEMAP,
@@ -170,7 +169,7 @@ class TestRules:
         callback.assert_not_awaited()
 
     async def test_add_none_data(self) -> None:
-        """A None source payload is treated as no current rules."""
+        """A None source payload refuses, never overwriting unread rules."""
 
         callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.ADD, rules=[RULE_A])
@@ -178,11 +177,8 @@ class TestRules:
             callback, action, fetch_data_callback=_data(None)
         )
 
-        assert pushed_payload(callback) == serialize_rules([RULE_A]) | {
-            "action_mode": "apply",
-            "rc_service": "restart_firewall",
-        }
-        assert result.success is True
+        assert result.success is False
+        callback.assert_not_awaited()
 
     async def test_add_empty_noop(self) -> None:
         """ADD with no rules is a no-op."""

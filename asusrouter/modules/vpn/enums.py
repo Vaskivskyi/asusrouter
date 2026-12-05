@@ -149,7 +149,8 @@ class ARVpnClientField(FromStrMixin, StrEnum):
     # Identity
     POSITION = "position"  # VPN Fusion list position, the control target
     SERVER = "server"  # server host
-    UNIT = "unit"  # per-protocol client unit (`wgc{n}` / `vpn_client{n}`)
+    SERVER_PORT = "server_port"
+    UNIT = "unit"  # per-protocol client unit (WGC_* / VPN_CLIENT_* index)
     VPNC_INDEX = "vpnc_index"  # VPN Fusion connection id, keys the live status
 
     # Provider

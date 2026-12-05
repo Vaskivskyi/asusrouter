@@ -16,13 +16,16 @@ from asusrouter.modules.port_forwarding.enums import (
 )
 from asusrouter.modules.port_forwarding.source import (
     PF_REQUEST,
+    RULE_KEYS,
     ARPortForwardingSourceUniversal,
+    read_external,
     serialize_rules,
 )
 from asusrouter.modules.service.action import (
     ARServiceResult,
     async_run_service,
 )
+from asusrouter.modules.source import async_fetch_source
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers.ip import IpAddress, IpInterface
 from asusrouter.tools.types import ARCallbackType
@@ -31,12 +34,6 @@ _LOGGER = logging.getLogger(__name__)
 
 # A rule shares the shape the read source emits, for a clean round-trip
 ARPortForwardingRule = dict[ARPortForwardingField, Any]
-
-# nvram rule-list key per WAN unit
-_LIST_KEYS = {
-    0: ARNvramType.PORT_FORWARDING_LIST.value,
-    1: ARNvramType.PORT_FORWARDING_LIST_SECONDARY.value,
-}
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
@@ -51,11 +48,27 @@ class ARPortForwardingAction(ARAction):
     # exact match and a partial one (e.g. `{INTERNAL_IP: ...}`) is a wildcard
     rules: list[ARPortForwardingRule] = field(default_factory=list)
 
+    def _key(self) -> tuple[Any, ...]:
+        """Key by command, state and the rules."""
+
+        return (
+            self.command,
+            self.state,
+            tuple(tuple(sorted(rule.items())) for rule in self.rules),
+        )
+
 
 # Rule fields with a defined value when absent from a rule dict
 _FIELD_DEFAULTS: dict[ARPortForwardingField, Any] = {
     ARPortForwardingField.WAN_UNIT: 0,
 }
+
+
+def _wan_unit(rule: ARPortForwardingRule) -> Any:
+    """Read a rule's WAN unit, the default when absent."""
+
+    field_ = ARPortForwardingField.WAN_UNIT
+    return rule.get(field_, _FIELD_DEFAULTS[field_])
 
 
 def _norm(field_: ARPortForwardingField, value: Any) -> str:
@@ -94,16 +107,10 @@ def _dedup_key(rule: ARPortForwardingRule) -> tuple[Any, ...]:
     are not part of it, since one external port maps to a single forward.
     """
 
-    protocol = ARPortForwardingProtocol.from_value(
-        rule.get(ARPortForwardingField.PROTOCOL)
-    )
-    if protocol is ARPortForwardingProtocol.OTHER:
-        external = rule.get(ARPortForwardingField.PROTOCOL_NUMBER)
-    else:
-        external = rule.get(ARPortForwardingField.EXTERNAL_PORT)
+    protocol, external = read_external(rule)
 
     return (
-        rule.get(ARPortForwardingField.WAN_UNIT, 0),
+        _wan_unit(rule),
         str(protocol),
         "" if external is None else str(external),
         _norm(
@@ -132,22 +139,20 @@ def _dedup(
 def _is_complete(rule: ARPortForwardingRule) -> bool:
     """Whether a rule carries the fields the device needs to store it."""
 
-    protocol = ARPortForwardingProtocol.from_value(
-        rule.get(ARPortForwardingField.PROTOCOL)
-    )
+    protocol, external = read_external(rule)
     if protocol is ARPortForwardingProtocol.UNKNOWN:
         return False
     if rule.get(ARPortForwardingField.INTERNAL_IP) is None:
         return False
     if protocol is ARPortForwardingProtocol.OTHER:
-        return rule.get(ARPortForwardingField.PROTOCOL_NUMBER) is not None
-    return bool(rule.get(ARPortForwardingField.EXTERNAL_PORT))
+        return external is not None
+    return bool(external)
 
 
 def _units(rules: list[ARPortForwardingRule]) -> set[int]:
     """Collect the WAN units referenced by a rule list."""
 
-    return {rule.get(ARPortForwardingField.WAN_UNIT, 0) for rule in rules}
+    return {_wan_unit(rule) for rule in rules}
 
 
 def _by_unit(
@@ -155,11 +160,7 @@ def _by_unit(
 ) -> list[ARPortForwardingRule]:
     """Filter rules belonging to a WAN unit."""
 
-    return [
-        rule
-        for rule in rules
-        if rule.get(ARPortForwardingField.WAN_UNIT, 0) == unit
-    ]
+    return [rule for rule in rules if _wan_unit(rule) == unit]
 
 
 def _state_arguments(action: ARPortForwardingAction) -> dict[str, Any] | None:
@@ -175,12 +176,11 @@ async def _fetch_rules(
 ) -> list[ARPortForwardingRule] | None:
     """Read the current rules, or None when they cannot be fetched."""
 
-    if fetch_data_callback is None:
+    data = await async_fetch_source(
+        fetch_data_callback, ARPortForwardingSourceUniversal
+    )
+    if not isinstance(data, dict):
         return None
-    fetched = await fetch_data_callback(ARPortForwardingSourceUniversal)
-    if not isinstance(fetched, dict):
-        return None
-    data = fetched.get(ARPortForwardingSourceUniversal) or {}
     return list(data.get(ARPortForwardingField.RULES, []))
 
 
@@ -230,9 +230,9 @@ async def _rules_arguments(
     final = _dedup(final)
 
     return {
-        _LIST_KEYS[unit]: serialize_rules(_by_unit(final, unit))
+        RULE_KEYS[unit].value: serialize_rules(_by_unit(final, unit))
         for unit in sorted(touched)
-        if unit in _LIST_KEYS
+        if unit in RULE_KEYS
     }
 
 

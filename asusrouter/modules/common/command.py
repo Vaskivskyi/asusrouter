@@ -138,10 +138,16 @@ class ARService(FromStrMixin, StrEnum):
     UPNP_RESTART = "restart_upnp"
 
     # VPN client
+    OPENVPN_CLIENT_START = "start_vpnclient"  # unit suffix, no space
+    OPENVPN_CLIENT_STOP = "stop_vpnclient"
     VPNC_RESTART = "restart_vpnc"
     VPNC_STOP = "stop_vpnc"
+    WIREGUARD_CLIENT_START = "start_wgc"  # unit argument
+    WIREGUARD_CLIENT_STOP = "stop_wgc"
 
     # VPN server
+    OPENVPN_SERVER_START = "start_vpnserver"  # unit suffix, no space
+    OPENVPN_SERVER_STOP = "stop_vpnserver"
     VPN_SERVER_RESTART = "restart_vpnd"  # vpnd, legacy servers
     VPN_SERVER_STOP = "stop_vpnd"
 

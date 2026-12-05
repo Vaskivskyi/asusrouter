@@ -21,6 +21,16 @@ _BACKENDS = {
     ARVpnProtocol.OPENVPN: openvpn,
 }
 
+# Every backend's config and status, built once
+_REQUEST = hook_request(
+    wireguard.HOOK,
+    *(
+        item
+        for backend in _BACKENDS.values()
+        for item in backend.nvram_items()
+    ),
+)
+
 
 class ARVpnServerSource(ARDataSource):
     """AsusRouter VPN server data source (router-global, all protocols)."""
@@ -39,20 +49,13 @@ async def fetch_state(
 ) -> Any:
     """Fetch the status hook and nvram config for every VPN server."""
 
-    items = [
-        item
-        for backend in _BACKENDS.values()
-        for item in backend.nvram_items()
-    ]
-
-    request = hook_request(wireguard.HOOK, *items)
-    data = await callback(endpoint=AREndpoint.FETCH_DATA, request=request)
+    data = await callback(endpoint=AREndpoint.FETCH_DATA, request=_REQUEST)
 
     # OpenVPN connected clients live in a separate endpoint; only worth
     # fetching when the server is enabled
     if isinstance(data, dict) and openvpn.server_enabled(data):
-        data[openvpn.CLIENT_STATUS_KEY] = openvpn.read_client_status(
-            await callback(endpoint=AREndpoint.FETCH_VPN_OPENVPN_STATUS)
+        data[openvpn.CLIENT_STATUS_KEY] = await callback(
+            endpoint=AREndpoint.FETCH_VPN_OPENVPN_STATUS
         )
 
     return data

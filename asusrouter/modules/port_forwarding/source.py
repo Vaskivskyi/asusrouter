@@ -21,13 +21,13 @@ if TYPE_CHECKING:
 
 KEY_STATE = ARNvramType.PORT_FORWARDING_STATE
 # Per-WAN rule lists; secondary is only populated on dual-WAN load-balance
-_RULE_KEYS: dict[int, ARNvramType] = {
+RULE_KEYS: dict[int, ARNvramType] = {
     0: ARNvramType.PORT_FORWARDING_LIST,
     1: ARNvramType.PORT_FORWARDING_LIST_SECONDARY,
 }
 
 # Full NVRAM request for the port forwarding state, built once
-PF_REQUEST: tuple[ARNvramType, ...] = (KEY_STATE, *_RULE_KEYS.values())
+PF_REQUEST: tuple[ARNvramType, ...] = (KEY_STATE, *RULE_KEYS.values())
 
 # nvram rule columns: name > external_port > internal_ip > internal_port >
 # protocol > source_ip
@@ -113,16 +113,26 @@ def _parse_rules(
     return [_parse_rule(parts, wan_unit) for parts in split_table(raw)]
 
 
-def _rule_columns(rule: dict[ARPortForwardingField, Any]) -> list[str]:
-    """Serialize a rule dict back into its ordered nvram columns."""
+def read_external(
+    rule: dict[ARPortForwardingField, Any],
+) -> tuple[ARPortForwardingProtocol, Any]:
+    """Read a rule's protocol and external value (number for OTHER)."""
 
     protocol = ARPortForwardingProtocol.from_value(
         rule.get(ARPortForwardingField.PROTOCOL)
     )
-    if protocol is ARPortForwardingProtocol.OTHER:
-        external = rule.get(ARPortForwardingField.PROTOCOL_NUMBER)
-    else:
-        external = rule.get(ARPortForwardingField.EXTERNAL_PORT)
+    external = rule.get(
+        ARPortForwardingField.PROTOCOL_NUMBER
+        if protocol is ARPortForwardingProtocol.OTHER
+        else ARPortForwardingField.EXTERNAL_PORT
+    )
+    return protocol, external
+
+
+def _rule_columns(rule: dict[ARPortForwardingField, Any]) -> list[str]:
+    """Serialize a rule dict back into its ordered nvram columns."""
+
+    protocol, external = read_external(rule)
 
     # In nvram column order: name, external, internal_ip, internal_port,
     # protocol, source_ip
@@ -155,7 +165,7 @@ def translate_state(
         return {}
 
     rules: list[dict[ARPortForwardingField, Any]] = []
-    for wan_unit, key in _RULE_KEYS.items():
+    for wan_unit, key in RULE_KEYS.items():
         rules.extend(_parse_rules(data.get(key), wan_unit))
 
     return {
@@ -172,9 +182,12 @@ ARCallReg.register_source(
 
 
 __all__ = [
+    "PF_REQUEST",
+    "RULE_KEYS",
     "ARPortForwardingSource",
     "ARPortForwardingSourceUniversal",
     "fetch_state",
+    "read_external",
     "serialize_rules",
     "translate_state",
 ]

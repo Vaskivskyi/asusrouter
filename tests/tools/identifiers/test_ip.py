@@ -16,6 +16,7 @@ from asusrouter.tools.identifiers.ip import (
     ERROR_IP_UNSUPPORTED_TYPE,
     read_ip_interface_list,
     read_ip_list,
+    split_host_port,
 )
 from asusrouter.tools.security import configure_key
 
@@ -480,3 +481,20 @@ class TestReadIpInterfaceList:
         """Comma/whitespace lists parse to valid interfaces only."""
 
         assert [str(i) for i in read_ip_interface_list(value)] == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param(
+            "192.168.1.1:1194", ("192.168.1.1", 1194), id="host_port"
+        ),
+        pytest.param("192.168.1.1", ("192.168.1.1", None), id="bare"),
+        pytest.param("host:abc", ("host", None), id="bad_port"),
+        pytest.param(":80", ("", 80), id="empty_host"),
+    ],
+)
+def test_split_host_port(value: str, expected: tuple[str, int | None]) -> None:
+    """The last colon splits host and port; a bare host has no port."""
+
+    assert split_host_port(value) == expected
