@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import AsyncMock
 
-from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.common.command import ARService
 from asusrouter.modules.network import legacy
 from asusrouter.modules.network.enums import (
     ARNetworkBackend,
@@ -12,6 +13,7 @@ from asusrouter.modules.network.enums import (
     ARNetworkType,
 )
 from asusrouter.modules.network.handle import ARNetworkHandle
+from asusrouter.modules.nvram import ARNvramIndexSource, ARNvramIndexType
 from asusrouter.modules.wifi import ARWiFiAuthMode, ARWiFiBand
 from asusrouter.tools.identifiers import MacAddress, Password, Ssid
 
@@ -48,27 +50,39 @@ _DATA = {
 }
 
 
+def _keyed(data: dict[str, Any]) -> dict[ARNvramIndexSource, Any]:
+    """Re-key raw nvram values by the items the backend reads."""
+
+    items = {
+        item.key: item
+        for unit in _WIFI.values()
+        for slot in (None, *legacy._GUEST_SLOTS)
+        for item in legacy._band_items(unit, slot)
+    }
+    return {items[key]: value for key, value in data.items()}
+
+
 class TestFetch:
     """Tests for the legacy fetch."""
 
     async def test_no_wifi(self) -> None:
-        """No wifi map returns None without a fetch."""
+        """No wifi map returns nothing without a fetch."""
 
         callback = AsyncMock()
-        assert await legacy.fetch(callback, {}) is None
+        assert await legacy.async_fetch(callback, {}) == {}
         callback.assert_not_called()
 
     async def test_request(self) -> None:
-        """The request covers main and guest keys for every band."""
+        """The nvram request covers main and guest keys for every band."""
 
-        callback = AsyncMock(return_value={"wl0_ssid": "X"})
-        await legacy.fetch(callback, _WIFI)
+        ssid = ARNvramIndexSource(ARNvramIndexType.WL_SSID, 0)
+        callback = AsyncMock(return_value={ssid: "X"})
 
-        args = callback.call_args.kwargs
-        assert args["endpoint"] is AREndpoint.FETCH_DATA
-        assert "nvram_get(wl0_ssid)" in args["request"]
-        assert "nvram_get(wl1_ssid)" in args["request"]
-        assert "nvram_get(wl0.1_ssid)" in args["request"]
+        assert await legacy.async_fetch(callback, _WIFI) == {ssid: "X"}
+        items = callback.call_args.args[0]
+        assert ssid in items
+        assert ARNvramIndexSource(ARNvramIndexType.WL_SSID, 1) in items
+        assert ARNvramIndexSource(ARNvramIndexType.WL_SSID, "0.1") in items
 
 
 class TestTranslate:
@@ -77,7 +91,7 @@ class TestTranslate:
     def test_main_grouped_by_ssid(self) -> None:
         """The shared main SSID groups both bands into one network."""
 
-        main = legacy.translate(_DATA, _WIFI)[ARNetworkType.MAINFH]
+        main = legacy.translate(_keyed(_DATA), _WIFI)[ARNetworkType.MAINFH]
 
         assert len(main) == 1
         net = main[0]
@@ -100,7 +114,7 @@ class TestTranslate:
     def test_guest(self) -> None:
         """A guest slot becomes a GUEST network on its band."""
 
-        guests = legacy.translate(_DATA, _WIFI)[ARNetworkType.GUEST]
+        guests = legacy.translate(_keyed(_DATA), _WIFI)[ARNetworkType.GUEST]
 
         assert len(guests) == 1
         guest = guests[0]
@@ -122,7 +136,7 @@ class TestTranslate:
     def test_main_has_no_guest_fields(self) -> None:
         """Guest-only nvram is absent on the main network."""
 
-        main = legacy.translate(_DATA, _WIFI)[ARNetworkType.MAINFH][0]
+        main = legacy.translate(_keyed(_DATA), _WIFI)[ARNetworkType.MAINFH][0]
 
         assert ARNetworkField.LAN_ACCESS not in main
         assert ARNetworkField.EXPIRE not in main
@@ -134,7 +148,7 @@ class TestTranslate:
 
         data = dict(_DATA)
         data["wl0_radio"] = "0"  # 2.4G off, 5G still on
-        net = legacy.translate(data, _WIFI)[ARNetworkType.MAINFH][0]
+        net = legacy.translate(_keyed(data), _WIFI)[ARNetworkType.MAINFH][0]
 
         assert net[ARNetworkField.ENABLED] is True
 
@@ -144,7 +158,7 @@ class TestTranslate:
         data = dict(_DATA)
         data["wl0_radio"] = "0"
         data["wl1_radio"] = "0"
-        net = legacy.translate(data, _WIFI)[ARNetworkType.MAINFH][0]
+        net = legacy.translate(_keyed(data), _WIFI)[ARNetworkType.MAINFH][0]
 
         assert net[ARNetworkField.ENABLED] is False
 
@@ -157,7 +171,7 @@ class TestTranslate:
             "wl1_ssid": "Net5G",
             "wl1_radio": "1",
         }
-        main = legacy.translate(data, _WIFI)[ARNetworkType.MAINFH]
+        main = legacy.translate(_keyed(data), _WIFI)[ARNetworkType.MAINFH]
 
         assert {n[ARNetworkField.SSID] for n in main} == {
             Ssid("Net2G"),
@@ -172,7 +186,7 @@ class TestTranslate:
     def test_main_handle(self) -> None:
         """The main network carries a legacy handle with per-band units."""
 
-        main = legacy.translate(_DATA, _WIFI)[ARNetworkType.MAINFH][0]
+        main = legacy.translate(_keyed(_DATA), _WIFI)[ARNetworkType.MAINFH][0]
         assert main[ARNetworkField.HANDLE] == ARNetworkHandle(
             backend=ARNetworkBackend.LEGACY, units=((0, None), (1, None))
         )
@@ -180,7 +194,7 @@ class TestTranslate:
     def test_guest_handle(self) -> None:
         """The guest network carries a legacy handle with its unit and slot."""
 
-        guest = legacy.translate(_DATA, _WIFI)[ARNetworkType.GUEST][0]
+        guest = legacy.translate(_keyed(_DATA), _WIFI)[ARNetworkType.GUEST][0]
         assert guest[ARNetworkField.HANDLE] == ARNetworkHandle(
             backend=ARNetworkBackend.LEGACY, units=((0, 1),)
         )
@@ -190,14 +204,14 @@ class TestBuildTogglePayload:
     """Tests for build_toggle_payload."""
 
     def test_main_toggles_radio(self) -> None:
-        """A main handle toggles the per-band radio via restart_wireless."""
+        """A main handle toggles the per-band radio, wireless restart only."""
 
         handle = ARNetworkHandle(
             backend=ARNetworkBackend.LEGACY, units=((0, None), (1, None))
         )
-        rc_service, arguments = legacy.build_toggle_payload(handle, False)
+        services, arguments = legacy.build_toggle_payload(handle, False)
 
-        assert rc_service == "restart_wireless"
+        assert services == [ARService.WIRELESS_RESTART]
         assert arguments == {"wl0_radio": 0, "wl1_radio": 0}
 
     def test_guest_enable_clears_expire(self) -> None:
@@ -206,9 +220,12 @@ class TestBuildTogglePayload:
         handle = ARNetworkHandle(
             backend=ARNetworkBackend.LEGACY, units=((0, 1),)
         )
-        rc_service, arguments = legacy.build_toggle_payload(handle, True)
+        services, arguments = legacy.build_toggle_payload(handle, True)
 
-        assert rc_service == "restart_wireless;restart_firewall"
+        assert services == [
+            ARService.WIRELESS_RESTART,
+            ARService.FIREWALL_RESTART,
+        ]
         assert arguments == {
             "wl0.1_bss_enabled": 1,
             "wl0.1_expire": 0,
@@ -223,3 +240,16 @@ class TestBuildTogglePayload:
         _, arguments = legacy.build_toggle_payload(handle, False)
 
         assert arguments == {"wl0.1_bss_enabled": 0}
+
+
+def test_toggled_items() -> None:
+    """A toggle may change every nvram item of the handle's bands."""
+
+    handle = ARNetworkHandle(
+        backend=ARNetworkBackend.LEGACY, units=((0, None), (0, 1))
+    )
+
+    items = legacy.toggled_items(handle)
+
+    assert ARNvramIndexSource(ARNvramIndexType.WL_RADIO, 0) in items
+    assert ARNvramIndexSource(ARNvramIndexType.WL_BSS_ENABLED, "0.1") in items

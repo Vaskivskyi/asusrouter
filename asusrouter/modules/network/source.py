@@ -1,11 +1,7 @@
-"""Network data source for AsusRouter.
+"""Network data source for AsusRouter."""
 
-The wireless networks (main + guest/IoT). On modern firmware they live in
-SDN; on legacy firmware they come from per-band nvram. `fetch_state` picks the
-backend by the `MaxRule_SDN` support flag; `translate_state` picks the parser
-by the shape of the fetched data. Both yield the same output: networks grouped
-by type -> list of network profiles.
-"""
+# Networks (main + guest/IoT) come from SDN on modern firmware and from
+# per-band nvram on legacy firmware; both yield networks grouped by type
 
 from __future__ import annotations
 
@@ -16,7 +12,7 @@ from asusrouter.modules.network.enums import ARNetworkField, ARNetworkType
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.support.flag import ARSupportType
-from asusrouter.modules.support.helpers import support_value
+from asusrouter.modules.support.helpers import support_available
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.types import ARCallbackType
 
@@ -35,9 +31,9 @@ ARNetworkSourceUniversal: ARNetworkSource = ARNetworkSource()
 def _sdn_supported(identity: ARDeviceIdentity | None) -> bool:
     """Whether the device supports SDN (the `mtlancfg` backend flag)."""
 
-    if identity is None:
-        return False
-    return support_value(identity.support, ARSupportType.SDN) is True
+    return identity is not None and support_available(
+        identity.support, ARSupportType.SDN
+    )
 
 
 async def fetch_state(
@@ -45,15 +41,16 @@ async def fetch_state(
     source: ARNetworkSource,
     *,
     identity: ARDeviceIdentity | None = None,
+    fetch_data_callback: ARCallbackType | None = None,
     **kwargs: Any,
-) -> Any:
+) -> dict[Any, Any]:
     """Fetch the networks from SDN or, on legacy firmware, per-band nvram."""
 
     if _sdn_supported(identity):
-        return await sdn.fetch(callback)
+        return await sdn.async_fetch(fetch_data_callback)
 
     wifi = identity.wifi if identity is not None else {}
-    return await legacy.fetch(callback, wifi)
+    return await legacy.async_fetch(fetch_data_callback, wifi)
 
 
 def translate_state(
@@ -67,7 +64,7 @@ def translate_state(
     if not isinstance(data, dict):
         return {}
 
-    if ARNvramType.SDN_RL.value in data:
+    if ARNvramType.SDN_RL in data:
         bands = list(identity.wifi) if identity is not None else []
         return sdn.translate(data, bands)
 

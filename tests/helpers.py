@@ -96,6 +96,13 @@ def assert_state_not_updated(state: ARDataStateDynamic) -> None:
 # Bytes in one KiB
 KIB = DataUnitConverter.convert(1, UnitOfData.KIBIBYTE, UnitOfData.BYTE)
 
+
+def encode_nvram_list(text: str) -> str:
+    """Char-encode `<`/`>` of a nvram list as the router does."""
+
+    return text.replace("<", "&#60").replace(">", "&#62")
+
+
 TCONST_HOST = "localhost"
 TCONST_USER = "user"
 TCONST_PASS = "pass"

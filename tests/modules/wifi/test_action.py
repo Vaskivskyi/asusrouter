@@ -10,6 +10,8 @@ import pytest
 
 from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.network.source import ARNetworkSourceUniversal
+from asusrouter.modules.nvram import ARNvramIndexSource, ARNvramIndexType
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.modules.wifi.action import ARWiFiAction, run_action
@@ -93,25 +95,22 @@ class TestRunAction:
         assert call["endpoint"] is AREndpoint.PUSH_DATA
         assert '"wl0_radio":0' in call["request"]
 
-    async def test_band_not_in_wifi(self) -> None:
-        """A band absent from the identity map fails without a call."""
+    @pytest.mark.parametrize(
+        ("band", "identity"),
+        [
+            (ARWiFiBand.BAND_6G1, _identity(_WIFI)),
+            (ARWiFiBand.BAND_2G1, None),
+        ],
+        ids=["band_not_in_wifi", "no_identity"],
+    )
+    async def test_fails_without_unit(
+        self, band: ARWiFiBand, identity: Any
+    ) -> None:
+        """A band with no known wl unit fails without a call."""
 
         callback = AsyncMock()
         result = await run_action(
-            callback,
-            ARWiFiAction(ARWiFiBand.BAND_6G1, True),
-            identity=_identity(_WIFI),
-        )
-
-        assert result == ARServiceResult(success=False)
-        callback.assert_not_awaited()
-
-    async def test_no_identity(self) -> None:
-        """No identity fails without a call."""
-
-        callback = AsyncMock()
-        result = await run_action(
-            callback, ARWiFiAction(ARWiFiBand.BAND_2G1, True)
+            callback, ARWiFiAction(band, True), identity=identity
         )
 
         assert result == ARServiceResult(success=False)
@@ -123,13 +122,23 @@ class TestRunActionExpire:
 
     @pytest.mark.parametrize(
         ("reply", "expected"),
-        [("NOT MODIFIED", [ARWiFiSourceUniversal]), (None, [])],
+        [
+            (
+                "NOT MODIFIED",
+                [
+                    ARWiFiSourceUniversal,
+                    ARNetworkSourceUniversal,
+                    ARNvramIndexSource(ARNvramIndexType.WL_RADIO, 1),
+                ],
+            ),
+            (None, []),
+        ],
         ids=["success", "failure"],
     )
     async def test_expire(
         self, reply: str | None, expected: list[Any]
     ) -> None:
-        """Only a successful action expires the radios."""
+        """Only a successful action expires the radios and their readers."""
 
         expire = AsyncMock()
         await run_action(

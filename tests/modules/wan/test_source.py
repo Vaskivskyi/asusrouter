@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from asusrouter.const import AR_CALL_FETCH_STATE
+from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
 from asusrouter.modules.common.connection import (
     ARConnectionMethod,
     ARConnectionStatus,
@@ -21,7 +21,6 @@ from asusrouter.modules.wan import (
     ARDualWanMode,
     ARWan,
     ARWanAuxState,
-    ARWanSource,
     ARWanSourceUniversal,
     ARWanState,
     ARWanStopReason,
@@ -142,40 +141,6 @@ def _full_values() -> dict[Any, Any]:
     }
 
 
-class TestARWanSource:
-    """Tests for ARWanSource."""
-
-    def test_equality_and_hash(self) -> None:
-        """All WAN sources are equal and share a hash."""
-
-        assert ARWanSource() == ARWanSource()
-        assert hash(ARWanSource()) == hash(ARWanSourceUniversal)
-
-    def test_equality_other_type(self) -> None:
-        """Comparison with a non-source returns NotImplemented / False."""
-
-        assert ARWanSource().__eq__("x") is NotImplemented
-        assert (ARWanSource() == "x") is False
-
-    def test_repr(self) -> None:
-        """The repr is stable."""
-
-        assert repr(ARWanSource()) == "<ARWanSource>"
-
-
-def test_wan_request() -> None:
-    """The request covers the flat members and per-unit indexed sources."""
-
-    request = _WAN_REQUEST
-
-    assert ARNvramType.DUAL_WAN_MODE in request
-    assert ARNvramType.WAN_UNIT in request
-    assert _idx(ARNvramIndexType.WAN_MTU, 0) in request
-    assert _idx(ARNvramIndexType.WAN_MTU, 1) in request
-    # 23 flat members + 60 indexed members per unit, two units
-    assert len(request) == 23 + 60 * 2
-
-
 class TestParseLbRatio:
     """Tests for _parse_lb_ratio."""
 
@@ -198,14 +163,12 @@ class TestParseLbRatio:
 class TestGetState:
     """Tests for fetch_state."""
 
-    @pytest.mark.asyncio
     async def test_no_data_callback(self) -> None:
         """Without a data callback an empty dict is returned."""
 
         result = await fetch_state(AsyncMock(), ARWanSourceUniversal)
         assert result == {}
 
-    @pytest.mark.asyncio
     async def test_returns_values(self) -> None:
         """The fetched NVRAM dict is returned as-is."""
 
@@ -221,7 +184,6 @@ class TestGetState:
         assert result == values
         fetch_data_callback.assert_awaited_once_with(_WAN_REQUEST)
 
-    @pytest.mark.asyncio
     async def test_non_dict_values(self) -> None:
         """A non-dict fetch result degrades to an empty dict."""
 
@@ -351,10 +313,15 @@ class TestTranslateState:
     def test_blocks_none_when_absent(self) -> None:
         """Dual WAN, aggregation and watchdog are None without data."""
 
-        wan = translate_state({})
+        wan = translate_state({ARNvramType.WAN_UNIT: 0})
         assert wan.dualwan is None
         assert wan.aggregation is None
         assert wan.watchdog is None
+
+    def test_empty_data(self) -> None:
+        """No data is nothing to report, not two empty units."""
+
+        assert translate_state({}) == ARWan()
 
     def test_dualwan_none_when_priority_empty(self) -> None:
         """A blank dual WAN priority (e.g. single WAN) yields None."""
@@ -512,9 +479,13 @@ class TestWanInternet:
 
 
 def test_module_registers_source() -> None:
-    """The WAN source resolves to the module fetch_state callable."""
+    """The WAN source registers fetch_state and translate_state."""
 
     assert (
         ARCallReg.get_callable(ARWanSourceUniversal, AR_CALL_FETCH_STATE)
         is fetch_state
+    )
+    assert (
+        ARCallReg.get_callable(ARWanSourceUniversal, AR_CALL_TRANSLATE_STATE)
+        is translate_state
     )

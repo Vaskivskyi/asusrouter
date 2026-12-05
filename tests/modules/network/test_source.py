@@ -17,15 +17,15 @@ from asusrouter.modules.network.source import (
     fetch_state,
     translate_state,
 )
+from asusrouter.modules.nvram import (
+    ARNvramIndexSource,
+    ARNvramIndexType,
+    ARNvramType,
+)
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-
-
-def _enc(text: str) -> str:
-    """Char-encode `<`/`>` as the router does."""
-
-    return text.replace("<", "&#60").replace(">", "&#62")
+from tests.helpers import encode_nvram_list as _enc
 
 
 def _identity(*, sdn: bool | None = None, wifi: dict | None = None) -> Any:
@@ -57,28 +57,32 @@ class TestGetState:
     """Tests for fetch_state backend selection."""
 
     async def test_sdn_backend(self) -> None:
-        """An SDN device fetches sdn_rl first."""
+        """An SDN device fetches sdn_rl first, through the nvram module."""
 
-        callback = AsyncMock(return_value={})
-        await fetch_state(
-            callback,
+        fetch_data_callback = AsyncMock(return_value={})
+        result = await fetch_state(
+            AsyncMock(),
             ARNetworkSourceUniversal,
             identity=_identity(sdn=True),
+            fetch_data_callback=fetch_data_callback,
         )
 
-        assert "nvram_get(sdn_rl)" in callback.call_args.kwargs["request"]
+        assert result == {}
+        assert fetch_data_callback.call_args.args[0] is ARNvramType.SDN_RL
 
     async def test_legacy_backend(self) -> None:
         """A non-SDN device fetches per-band nvram."""
 
-        callback = AsyncMock(return_value={})
+        fetch_data_callback = AsyncMock(return_value={})
         await fetch_state(
-            callback,
+            AsyncMock(),
             ARNetworkSourceUniversal,
             identity=_identity(wifi={ARWiFiBand.BAND_2G1: 0}),
+            fetch_data_callback=fetch_data_callback,
         )
 
-        assert "nvram_get(wl0_ssid)" in callback.call_args.kwargs["request"]
+        items = fetch_data_callback.call_args.args[0]
+        assert ARNvramIndexSource(ARNvramIndexType.WL_SSID, 0) in items
 
 
 class TestTranslateState:
@@ -93,7 +97,10 @@ class TestTranslateState:
     def test_sdn_data(self) -> None:
         """Data with sdn_rl uses the SDN parser."""
 
-        data = {"sdn_rl": _enc("<1>MAINFH>1>0>0>2"), "apm2_ssid": "Net"}
+        data = {
+            ARNvramType.SDN_RL: _enc("<1>MAINFH>1>0>0>2"),
+            ARNvramIndexSource(ARNvramIndexType.AP_SSID, "m2"): "Net",
+        }
         result = translate_state(
             data, identity=_identity(wifi={ARWiFiBand.BAND_2G1: 0})
         )
@@ -103,7 +110,10 @@ class TestTranslateState:
     def test_legacy_data(self) -> None:
         """Data without sdn_rl uses the legacy parser."""
 
-        data = {"wl0_ssid": "Net", "wl0_radio": "1"}
+        data = {
+            ARNvramIndexSource(ARNvramIndexType.WL_SSID, 0): "Net",
+            ARNvramIndexSource(ARNvramIndexType.WL_RADIO, 0): "1",
+        }
         result = translate_state(
             data, identity=_identity(wifi={ARWiFiBand.BAND_2G1: 0})
         )

@@ -41,7 +41,7 @@ class TestARNetworkHandle:
 
         handle = ARNetworkHandle(backend=ARNetworkBackend.SDN)
         with pytest.raises(dataclasses.FrozenInstanceError):
-            handle.sdn_idx = 5  # type: ignore[misc]
+            setattr(handle, "sdn_idx", 5)
 
     def test_equal_by_value(self) -> None:
         """Handles with the same fields compare equal and hash alike."""

@@ -6,7 +6,7 @@ from typing import Any
 
 from asusrouter.modules.support.flag import ARSupportValue
 from asusrouter.modules.support.helpers import make_enum_translator, read_flags
-from asusrouter.modules.wifi import (
+from asusrouter.modules.wifi.enums import (
     ARWiFiCapability,
     ARWiFiGeneration,
     ARWiFiMultiBand,

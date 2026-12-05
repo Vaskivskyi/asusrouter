@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.endpoint.hooks import ARHook, hook_request
+from asusrouter.modules.endpoint.hooks import ARHook, hook_request, hook_value
 from asusrouter.modules.nvram import ARNvramIndexSource, ARNvramIndexType
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.wifi.enums import (
@@ -138,7 +138,7 @@ def _translate_band(
     fields: dict[ARWiFiField, Any] = {}
 
     for hook, field, converter in _HOOK_UNIT_ARRAYS:
-        value = raw_convert(_array_at(data.get(hook.value), unit), converter)
+        value = raw_convert(_array_at(hook_value(data, hook), unit), converter)
         if value is not None:
             fields[field] = value
 
