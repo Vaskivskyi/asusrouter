@@ -11,7 +11,7 @@ from typing import Any
 from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request
 from asusrouter.tools.converters.raw import raw_to_int
-from asusrouter.tools.units import DataUnitConverter, UnitOfData
+from asusrouter.tools.units import UnitOfData, read_data
 
 # appGet hook request for legacy cpu/ram data (connected router only)
 LEGACY_REQUEST = hook_request(
@@ -19,9 +19,7 @@ LEGACY_REQUEST = hook_request(
 )
 
 # Memory values are reported in KiB; convert them to bytes
-_KIB_TO_BYTES = DataUnitConverter.converter_factory(
-    UnitOfData.KIBIBYTE, UnitOfData.BYTE
-)
+_kib_to_bytes = read_data(UnitOfData.KIBIBYTE)
 
 # Raw memory (free, used) keys in preference order: Web-GUI shows
 # simple_* (excludes buffers/cache), older FW lacks it
@@ -142,9 +140,9 @@ def parse_ram(raw: dict[str, Any]) -> dict[ARMetricType, float]:
         (ARMetricType.USED, used),
     )
     ram: dict[ARMetricType, float] = {
-        metric: int(_KIB_TO_BYTES(value))
+        metric: converted
         for metric, value in sizes
-        if value is not None
+        if (converted := _kib_to_bytes(value)) is not None
     }
     if used is not None and total is not None:
         ram[ARMetricType.USAGE] = _safe_usage(used, total)

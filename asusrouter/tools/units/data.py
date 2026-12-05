@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from enum import StrEnum
+from typing import Any
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
+from asusrouter.tools.converters.raw import raw_to_float
 from asusrouter.tools.enum import FromStrMixin
 from asusrouter.tools.units.base import UnitConverterBase
 
@@ -62,3 +65,17 @@ class DataUnitConverter(UnitConverterBase):
         UnitOfData.GIBIBYTE: 2**33,
         UnitOfData.TEBIBYTE: 2**43,
     }
+
+
+def read_data(units: UnitOfData) -> Callable[[Any], int | None]:
+    """Create a reader from the units to whole bytes, None if unparsable."""
+
+    to_bytes = DataUnitConverter.converter_factory(units, UnitOfData.BYTE)
+
+    def reader(value: Any) -> int | None:
+        """Read the value as whole bytes."""
+
+        fval = raw_to_float(value)
+        return round(to_bytes(fval)) if fval is not None else None
+
+    return reader

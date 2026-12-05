@@ -32,7 +32,6 @@ DEVICE_REQUEST: tuple[ARDataType | ARDataSource, ...] = (
     ARNvramType.MAC_WAN,
     ARNvramType.MODEL,
     ARNvramType.MODEL_ORIGINAL,
-    ARNvramType.SECRET_CODE,
     ARNvramType.SERIAL,
     ARNvramType.WIRELESS_BANDS,
     # Per-radio band type, for the wifi fallback when WIRELESS_BANDS is empty
@@ -44,7 +43,6 @@ DEVICE_REQUEST: tuple[ARDataType | ARDataSource, ...] = (
     ARNvramType.FW_MAJOR,
     ARNvramType.FW_MINOR,
     ARNvramType.FW_BUILD,
-    ARNvramType.FW_SWPJ,
     # Software information
     ARNvramType.RE_MODE,
     ARNvramType.SW_MODE,
@@ -56,7 +54,8 @@ DEVICE_REQUEST: tuple[ARDataType | ARDataSource, ...] = (
 async def fetch_state(
     callback: ARCallbackType,
     source: ARDeviceSource,
-    fetch_data_callback: ARCallbackType,
+    *,
+    fetch_data_callback: ARCallbackType | None = None,
     **kwargs: Any,
 ) -> Any:
     """Fetch the device state.
@@ -64,6 +63,8 @@ async def fetch_state(
     This is a special case where we need to fetch data from other sources.
     """
 
+    if fetch_data_callback is None:
+        return None
     return await fetch_data_callback(DEVICE_REQUEST)
 
 

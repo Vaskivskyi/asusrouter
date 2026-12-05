@@ -305,6 +305,14 @@ class TestTranslateState:
         assert state.web.available_beta is not None
         assert state.web.state_beta is True
 
+    def test_beta_prefix_newer(self) -> None:
+        """A `9`-prefixed beta with a newer build is available."""
+
+        data = {"update": {"webs_state_info_beta": "9004_388_5_0"}}
+        state = translate_state(data, identity=_identity(_OLDER))
+        assert state.web.available_beta is not None
+        assert state.web.state_beta is True
+
     def test_beta_gated_out_when_not_newer(self) -> None:
         """A reported beta older than the installed firmware is dropped."""
 

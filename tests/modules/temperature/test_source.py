@@ -63,7 +63,7 @@ class TestGetState:
         expected = {"curr_cpuTemp": "45"}
         callback = AsyncMock(return_value=expected)
 
-        result = await fetch_state(callback, MagicMock(), identity=_identity())
+        result = await fetch_state(callback, MagicMock())
 
         callback.assert_called_once_with(endpoint=AREndpoint.FETCH_TEMPERATURE)
         assert result == expected
@@ -77,7 +77,7 @@ class TestGetState:
         """Returns {} when the callback yields a non-dict."""
 
         callback = AsyncMock(return_value=response)
-        result = await fetch_state(callback, MagicMock(), identity=_identity())
+        result = await fetch_state(callback, MagicMock())
         assert result == {}
 
     async def test_accepts_extra_kwargs(self) -> None:

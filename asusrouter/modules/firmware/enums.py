@@ -35,10 +35,10 @@ class ARFirmwareWebError(FromIntMixin, IntEnum):
 
     UNKNOWN = UNKNOWN_MEMBER
 
-    NONE = 0
     DOWNLOAD_ERROR = 1
-    SPACE_ERROR = 2
     FW_ERROR = 3
+    NONE = 0
+    SPACE_ERROR = 2
 
 
 class ARFirmwareWebFetch(FromIntMixin, IntEnum):
@@ -55,8 +55,8 @@ class ARFirmwareWebNotify(FromIntMixin, IntEnum):
 
     UNKNOWN = UNKNOWN_MEMBER
 
-    DONT = 0  # No update / don't upgrade
     AVAILABLE = 1  # New firmware available
+    DONT = 0  # No update / don't upgrade
     FORCE = 2  # Force upgrade
 
 
@@ -65,10 +65,10 @@ class ARFirmwareWebUpgrade(FromIntMixin, IntEnum):
 
     UNKNOWN = UNKNOWN_MEMBER
 
-    INACTIVE = -1
+    ACTIVE = 2
     DOWNLOADING = 0
     FINISHED = 1
-    ACTIVE = 2
+    INACTIVE = -1
 
 
 AR_FW_MERLIN_LIKE: frozenset[ARFirmwareType] = frozenset(
@@ -78,6 +78,7 @@ AR_FW_MERLIN_LIKE: frozenset[ARFirmwareType] = frozenset(
 
 __all__ = [
     "AR_FW_MERLIN_LIKE",
+    "ARFirmwareCapability",
     "ARFirmwareType",
     "ARFirmwareWebError",
     "ARFirmwareWebFetch",

@@ -1,10 +1,6 @@
-"""Tests for asusrouter.modules.usb."""
+"""Tests for the USB device model."""
 
 from __future__ import annotations
-
-from typing import Any
-
-import pytest
 
 from asusrouter.modules.usb import ARUSBDevice, ARUSBDeviceType, ARUSBSpeed
 
@@ -35,45 +31,6 @@ _SENTINEL_RAW = {
     "size_kb": "125026304",
     "used_kb": "0",
 }
-
-
-class TestARUSBSpeed:
-    """Tests for ARUSBSpeed."""
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            (0, ARUSBSpeed.DOWN),
-            (480, ARUSBSpeed.USB2),
-            (5000, ARUSBSpeed.USB3),
-            (10000, ARUSBSpeed.USB3_1),
-            (20000, ARUSBSpeed.USB3_2),
-            (999, ARUSBSpeed.UNKNOWN),
-            (-1, ARUSBSpeed.UNKNOWN),
-        ],
-    )
-    def test_from_value(self, value: int, expected: ARUSBSpeed) -> None:
-        """ARUSBSpeed.from_value maps Mbps to the speed grade."""
-
-        assert ARUSBSpeed.from_value(value) == expected
-
-
-class TestARUSBDeviceType:
-    """Tests for ARUSBDeviceType."""
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            ("storage", ARUSBDeviceType.STORAGE),
-            ("modem", ARUSBDeviceType.MODEM),
-            ("other", ARUSBDeviceType.UNKNOWN),
-            (None, ARUSBDeviceType.UNKNOWN),
-        ],
-    )
-    def test_from_value(self, value: Any, expected: ARUSBDeviceType) -> None:
-        """ARUSBDeviceType.from_value maps the raw type string."""
-
-        assert ARUSBDeviceType.from_value(value) == expected
 
 
 class TestARUSBDeviceFromRaw:
@@ -113,6 +70,14 @@ class TestARUSBDeviceFromRaw:
         assert device.product is None
         assert device.speed == ARUSBSpeed.DOWN
         assert device.name == "TS-RDF5 SD Transcend"
+
+    def test_missing_speed_is_unknown(self) -> None:
+        """A missing speed is unknown, not down."""
+
+        raw = {k: v for k, v in _SENTINEL_RAW.items() if k != "speed"}
+        device = ARUSBDevice.from_raw("1.1", raw)
+
+        assert device.speed is ARUSBSpeed.UNKNOWN
 
 
 class TestARUSBDeviceIdentity:

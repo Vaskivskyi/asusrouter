@@ -25,11 +25,11 @@ from asusrouter.modules.system_status import (
     translate_state,
 )
 from asusrouter.tools.identifiers import MacAddress
+from tests.helpers import KIB
 
 _MAC = "12:34:56:78:9A:BC"
 _NODE = "AA:BB:CC:DD:EE:FF"
 _MEM = {"mem_free": "400", "mem_total": "1000", "mem_used": "600"}
-_KIB = 1024
 
 
 def _force_config() -> ARConnectionConfig:
@@ -81,40 +81,6 @@ class TestARSystemStatusSource:
         """The universal instance has no target, so it covers every node."""
 
         assert ARSystemStatusSourceUniversal.target is None
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            (_MAC, MacAddress(_MAC)),
-            (MacAddress(_MAC), MacAddress(_MAC)),
-            (None, None),
-            ("not-a-mac", None),
-        ],
-        ids=["str", "macaddress", "none", "invalid"],
-    )
-    def test_target_coercion(
-        self, value: Any, expected: MacAddress | None
-    ) -> None:
-        """Target coerces any input to MacAddress or None."""
-
-        assert ARSystemStatusSource(value).target == expected
-
-    def test_equal_by_target(self) -> None:
-        """Same target (any case) compares equal and hashes equal."""
-
-        a = ARSystemStatusSource(_MAC)
-        b = ARSystemStatusSource(_MAC.lower())
-
-        assert a == b
-        assert hash(a) == hash(b)
-        assert len({a, b}) == 1
-
-    def test_not_equal_on_different_target(self) -> None:
-        """Different targets are not equal."""
-
-        assert ARSystemStatusSource(_MAC) != ARSystemStatusSource(
-            "AA:BB:CC:DD:EE:FF"
-        )
 
     def test_not_equal_to_other_type(self) -> None:
         """Comparison to a non-source is not equal."""
@@ -306,7 +272,7 @@ class TestLegacyGetState:
         # First sample has no previous counters, so only ram is reported
         node = translate_state(result, identity=_identity())[MacAddress(_MAC)]
         assert T.CPU not in node
-        assert node[T.RAM][M.TOTAL] == 1000 * _KIB
+        assert node[T.RAM][M.TOTAL] == 1000 * KIB
         assert node[T.RAM][M.USAGE] == 60.0
 
     async def test_modern_empty_falls_back_to_legacy(self) -> None:
@@ -321,7 +287,7 @@ class TestLegacyGetState:
         )
 
         node = translate_state(result, identity=_identity())[MacAddress(_MAC)]
-        assert node[T.RAM][M.USED] == 600 * _KIB
+        assert node[T.RAM][M.USED] == 600 * KIB
 
     async def test_usage_computed_on_second_sample(self) -> None:
         """The cached source lets the second sample derive usage."""

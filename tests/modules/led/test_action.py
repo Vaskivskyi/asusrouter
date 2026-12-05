@@ -75,7 +75,7 @@ class TestRunAction:
         assert payload[ARNvramType.LED.value] == expected
 
     async def test_waits_for_settle(self) -> None:
-        """The run polls the state until led_val settles, and skips expiry."""
+        """The run expires the cache, then polls until led_val settles."""
 
         callback = _poster()
         # Blank first (daemon restarting), then a real value
@@ -91,7 +91,7 @@ class TestRunAction:
         assert result.success is True
         assert get_data.await_count == 2
         get_data.assert_awaited_with(ARLedSourceUniversal)
-        expire.assert_not_awaited()
+        expire.assert_any_await(ARLedSourceUniversal)
 
     async def test_settle_waits_for_new_state(self) -> None:
         """The previous state still read back is not yet settled."""

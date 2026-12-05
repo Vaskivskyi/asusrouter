@@ -285,6 +285,21 @@ class TestGetState:
         # The raw read answered, so the same hook is not asked twice
         callback.assert_not_awaited()
 
+    async def test_raw_miss_not_refetched(self) -> None:
+        """Raw content without uptime yields no state and no second read."""
+
+        callback = AsyncMock(return_value={"uptime": _UPTIME})
+        fetch_raw_callback = AsyncMock(return_value="{}")
+
+        result = await fetch_state(
+            callback,
+            ARClockSource(),
+            fetch_raw_callback=fetch_raw_callback,
+        )
+
+        assert result == {}
+        callback.assert_not_awaited()
+
     async def test_fetches_and_stabilizes(self) -> None:
         """Uptime is fetched and stabilized against the identity anchor."""
 

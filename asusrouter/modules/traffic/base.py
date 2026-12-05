@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from asusrouter.modules.source import ARDataSource
+from asusrouter.modules.source import ARTargetedSource
 from asusrouter.modules.traffic.enums import ARTrafficType
 from asusrouter.modules.wifi import ARWiFiBand
-from asusrouter.tools.identifiers import MacAddress
 
 # A traffic link: a fixed type or a specific wifi band (wireless)
 ARTrafficLink = ARTrafficType | ARWiFiBand
@@ -27,7 +26,7 @@ def _coerce_link(value: Any) -> ARTrafficLink | None:
     return traffic_type if traffic_type is not ARTrafficType.UNKNOWN else None
 
 
-class ARTrafficSource(ARDataSource):
+class ARTrafficSource(ARTargetedSource):
     """Traffic data source for one device (`target`) and `link`.
 
     `target` None means the connected router; `link` None means all of
@@ -37,24 +36,9 @@ class ARTrafficSource(ARDataSource):
     def __init__(self, link: Any = None, target: Any = None) -> None:
         """Initialize the traffic source."""
 
-        super().__init__()
-
-        self._target: MacAddress | None = None
         self._link: ARTrafficLink | None = None
-        self.target = target
+        super().__init__(target)
         self.link = link
-
-    @property
-    def target(self) -> MacAddress | None:
-        """Get the target device MAC address."""
-
-        return self._target
-
-    @target.setter
-    def target(self, value: Any) -> None:
-        """Set the target device MAC address."""
-
-        self._target = MacAddress.from_value_safe(value)
 
     @property
     def link(self) -> ARTrafficLink | None:

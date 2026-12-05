@@ -19,7 +19,9 @@ from asusrouter.modules.source import (
     ARDataStateDynamic,
     ARDataStateStatic,
     ARDataTypeGeneric,
+    ARTargetedSource,
 )
+from asusrouter.tools.identifiers import MacAddress
 
 datetime_value = datetime(2025, 8, 1, 12, 1, 5)
 
@@ -151,6 +153,45 @@ class TestARDataSource:
 
         assert ARDataSource().__eq__("x") is NotImplemented
         assert (ARDataSource() == "x") is False
+
+
+class TestARTargetedSource:
+    """Class for testing ARTargetedSource."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ("AA:BB:CC:00:00:01", MacAddress("AA:BB:CC:00:00:01")),
+            (MacAddress("AA:BB:CC:00:00:01"), MacAddress("AA:BB:CC:00:00:01")),
+            (None, None),
+            ("not-a-mac", None),
+        ],
+        ids=["str", "macaddress", "none", "invalid"],
+    )
+    def test_target_coercion(
+        self, value: Any, expected: MacAddress | None
+    ) -> None:
+        """Target coerces any input to MacAddress or None."""
+
+        assert ARTargetedSource(value).target == expected
+
+    def test_target_setter(self) -> None:
+        """The target is settable after init."""
+
+        source = ARTargetedSource()
+        source.target = "AA:BB:CC:00:00:01"
+        assert source.target == MacAddress("AA:BB:CC:00:00:01")
+
+    def test_equal_by_target(self) -> None:
+        """Same target (any case) is equal and hashes alike."""
+
+        a = ARTargetedSource("AA:BB:CC:00:00:01")
+        b = ARTargetedSource("aa:bb:cc:00:00:01")
+
+        assert a == b
+        assert hash(a) == hash(b)
+        assert a != ARTargetedSource("AA:BB:CC:00:00:02")
+        assert a != ARTargetedSource()
 
 
 class TestARDataState:

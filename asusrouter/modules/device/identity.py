@@ -18,6 +18,7 @@ from asusrouter.modules.nvram import (
 )
 from asusrouter.modules.support import ARSupportSourceUniversal
 from asusrouter.modules.support.flag import ARSupportType
+from asusrouter.modules.support.helpers import support_capability
 from asusrouter.modules.wifi import (
     AR_WIFI_MAX_UNITS,
     ARWiFiBand,
@@ -46,18 +47,18 @@ def _wifi_from_bands(
     """Map bands via `WIRELESS_BANDS` nvram and the WiFi units support."""
 
     bands = split_rows(data.get(ARNvramType.WIRELESS_BANDS))
-    capabilities = support.get(ARSupportType.WIFI_CAPABILITIES, {})
-    bands_ids = capabilities.get(ARWiFiCapability.UNITS, ())
+    bands_ids = (
+        support_capability(
+            support, ARSupportType.WIFI_CAPABILITIES, ARWiFiCapability.UNITS
+        )
+        or ()
+    )
 
     result: dict[ARWiFiBand, int] = {}
     for band, band_id in zip(bands, bands_ids):
-        try:
-            band_enum = ARWiFiBand(band)
-        except ValueError:
-            continue
-        if band_enum is ARWiFiBand.UNKNOWN:
-            continue
-        result[band_enum] = band_id
+        band_enum = ARWiFiBand.from_value(band)
+        if band_enum is not ARWiFiBand.UNKNOWN:
+            result[band_enum] = band_id
 
     return result
 
@@ -307,7 +308,17 @@ class ARDeviceIdentity:
 
         identity = cls()
         support = data.get(ARSupportSourceUniversal)
-        identity._support = support if isinstance(support, dict) else {}
+        # Copy: recovery must not alter the cached support state
+        identity._support = (
+            {
+                **support,
+                ARSupportType.WIFI_CAPABILITIES: dict(
+                    support.get(ARSupportType.WIFI_CAPABILITIES) or {}
+                ),
+            }
+            if isinstance(support, dict)
+            else {}
+        )
         identity._firmware = _translate_firmware(data)
         (
             identity._mac,

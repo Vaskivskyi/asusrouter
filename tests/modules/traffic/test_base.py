@@ -9,7 +9,6 @@ import pytest
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.traffic.base import ARTrafficSource, ARTrafficType
 from asusrouter.modules.wifi import ARWiFiBand
-from asusrouter.tools.identifiers import MacAddress
 
 _TARGET = "AA:BB:CC:00:00:01"
 _OTHER = "AA:BB:CC:00:00:02"
@@ -22,23 +21,6 @@ class TestARTrafficSource:
         """The source subclasses ARDataSource."""
 
         assert issubclass(ARTrafficSource, ARDataSource)
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            (_TARGET, MacAddress(_TARGET)),
-            (MacAddress(_TARGET), MacAddress(_TARGET)),
-            (None, None),
-            ("not-a-mac", None),
-        ],
-        ids=["str", "macaddress", "none", "invalid"],
-    )
-    def test_target_coercion(
-        self, value: Any, expected: MacAddress | None
-    ) -> None:
-        """Target coerces any input to MacAddress or None."""
-
-        assert ARTrafficSource(target=value).target == expected
 
     @pytest.mark.parametrize(
         ("value", "expected"),

@@ -18,17 +18,19 @@ from asusrouter.modules.sysinfo.enums import (
 )
 from asusrouter.modules.wifi import AR_WIFI_UNIT_FALLBACK, ARWiFiBand
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from asusrouter.tools.converters.raw import raw_to_float, raw_to_int
+from asusrouter.tools.converters.raw import (
+    raw_to_float,
+    raw_to_int,
+    raw_to_str,
+)
 from asusrouter.tools.types import ARCallbackType
-from asusrouter.tools.units import DataUnitConverter, UnitOfData
+from asusrouter.tools.units import UnitOfData, read_data
 
 _K = TypeVar("_K")
 _V = TypeVar("_V")
 
 # Merlin reports memory and JFFS in decimal MB; NVRAM in bytes
-_megabytes_to_bytes = DataUnitConverter.converter_factory(
-    UnitOfData.MEGABYTE, UnitOfData.BYTE
-)
+_mb_to_bytes = read_data(UnitOfData.MEGABYTE)
 
 # Load average windows in minutes, in `cpu_stats_arr` order
 _LOAD_AVERAGE_WINDOWS: tuple[int, ...] = (1, 5, 15)
@@ -62,15 +64,6 @@ _MEMORY_MB_FIELDS: dict[int, ARMemoryType] = {
 _MEMORY_NVRAM_INDEX = 6
 # Index of the JFFS value in `mem_stats_arr`
 _MEMORY_JFFS_INDEX = 7
-
-
-def _mb_to_bytes(value: Any) -> int | None:
-    """Convert a raw MB value to bytes, or None."""
-
-    megabytes = raw_to_float(value)
-    if megabytes is None:
-        return None
-    return round(_megabytes_to_bytes(megabytes))
 
 
 def _map_positional(
@@ -127,10 +120,13 @@ def _translate_connections(data: dict[str, Any]) -> dict[ARMetricType, int]:
     return _map_positional(raw, enumerate(_CONNECTION_ORDER), raw_to_int)
 
 
-def _translate_jffs(value: str) -> dict[ARMemoryType, int]:
+def _translate_jffs(raw: Any) -> dict[ARMemoryType, int]:
     """Translate the JFFS value in both reporting formats."""
 
     jffs: dict[ARMemoryType, int] = {}
+    value = raw_to_str(raw)
+    if value is None:
+        return jffs
 
     # Before 388.7: `XX.xx / YY.yy MB` (used / total)
     used_str, sep, total_str = value.partition("/")

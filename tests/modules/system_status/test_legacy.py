@@ -8,8 +8,7 @@ import pytest
 
 from asusrouter.modules.common.metrics import ARMetricType as M
 from asusrouter.modules.system_status import legacy
-
-_KIB = 1024
+from tests.helpers import KIB
 
 
 @pytest.mark.parametrize(
@@ -206,9 +205,9 @@ class TestParseRam:
 
         ram = legacy.parse_ram(raw)
 
-        assert ram[M.FREE] == 400 * _KIB
-        assert ram[M.TOTAL] == 1000 * _KIB
-        assert ram[M.USED] == 600 * _KIB
+        assert ram[M.FREE] == 400 * KIB
+        assert ram[M.TOTAL] == 1000 * KIB
+        assert ram[M.USED] == 600 * KIB
         assert ram[M.USAGE] == 60.0
 
     def test_no_usage_without_total(self) -> None:
@@ -216,7 +215,7 @@ class TestParseRam:
 
         ram = legacy.parse_ram({"mem_used": "600"})
 
-        assert ram == {M.USED: 600 * _KIB}
+        assert ram == {M.USED: 600 * KIB}
 
     @pytest.mark.parametrize(
         ("simple", "free", "used"),
@@ -243,9 +242,9 @@ class TestParseRam:
 
         ram = legacy.parse_ram(raw)
 
-        assert ram[M.FREE] == free * _KIB
-        assert ram[M.TOTAL] == 1000 * _KIB
-        assert ram[M.USED] == used * _KIB
+        assert ram[M.FREE] == free * KIB
+        assert ram[M.TOTAL] == 1000 * KIB
+        assert ram[M.USED] == used * KIB
         assert ram[M.USAGE] == used / 10
 
     @pytest.mark.parametrize(

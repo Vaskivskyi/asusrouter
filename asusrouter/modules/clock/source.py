@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 from asusrouter.modules.clock.enums import ARClockField
 from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.endpoint.hooks import ARHook, hook_request
+from asusrouter.modules.endpoint.hooks import ARHook, hook_request, hook_value
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_datetime
@@ -30,7 +30,9 @@ _UPTIME_MAX_SECONDS = TimeUnitConverter.convert(
 
 # Old firmware returns the uptime hook as invalid JSON (the value is not
 # quoted), so the JSON reader drops it - pull it out of the raw content
-_UPTIME_RE = re.compile(r'"uptime"\s*:\s*([^}\n]+)')
+_UPTIME_RE = re.compile(
+    rf'"{re.escape(ARHook.UPTIME.value)}"\s*:\s*([^}}\n]+)'
+)
 
 # The seconds-since-boot count, inside the parenthesised tail
 _SECONDS_RE = re.compile(r"\d+")
@@ -165,16 +167,15 @@ async def fetch_state(
 
     # Prefer the raw content: the uptime value is not valid JSON on old
     # firmware, so the JSON reader would log a spurious decode error
-    uptime: str | None = None
+    uptime: str | None
     if fetch_raw_callback is not None:
         content = await fetch_raw_callback(
             endpoint=AREndpoint.FETCH_DATA, request=request
         )
         uptime = _extract_uptime(content)
-
-    if uptime is None:
+    else:
         raw = await callback(endpoint=AREndpoint.FETCH_DATA, request=request)
-        value = raw.get("uptime") if isinstance(raw, dict) else None
+        value = hook_value(raw, ARHook.UPTIME)
         uptime = value if isinstance(value, str) else None
 
     state = read_uptime(uptime) if uptime is not None else {}

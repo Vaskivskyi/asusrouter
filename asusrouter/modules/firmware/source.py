@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +18,7 @@ from asusrouter.modules.firmware.version import ARFirmware
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int, raw_to_str
+from asusrouter.tools.readers import read_table
 from asusrouter.tools.types import ARCallbackType
 
 if TYPE_CHECKING:
@@ -100,6 +102,35 @@ class ARFirmwareSource(ARDataSource):
 ARFirmwareSourceUniversal: ARFirmwareSource = ARFirmwareSource()
 
 
+# Available firmware keys (stable, beta, required)
+_INFO = "webs_state_info"
+_INFO_BETA = "webs_state_info_beta"
+_INFO_REQUIRED = "webs_state_REQinfo"
+
+# Raw key -> ARFirmwareWeb field
+_WEB: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
+    ("webs_state_error", "error", ARFirmwareWebError.from_value),
+    ("webs_state_flag", "notify", ARFirmwareWebNotify.from_value),
+    ("webs_state_level", "level", raw_to_int),
+    ("webs_state_update", "fetch", ARFirmwareWebFetch.from_value),
+    ("webs_state_upgrade", "upgrade", ARFirmwareWebUpgrade.from_value),
+)
+
+# Raw key -> ARFirmwareSignature field
+_SIGNATURE: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
+    ("sig_state_error", "error", raw_to_int),
+    ("sig_state_flag", "flag", raw_to_int),
+    ("sig_state_update", "update", raw_to_int),
+    ("sig_state_upgrade", "upgrade", raw_to_int),
+    ("sig_ver", "version", raw_to_str),
+)
+
+# Raw key -> ARFirmwareSync field
+_SYNC: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
+    ("cfg_check", "check", raw_to_int),
+    ("cfg_upgrade", "upgrade", raw_to_int),
+)
+
 # Release-note endpoints, tried in order until one returns a note
 _NOTE_ENDPOINTS: tuple[AREndpoint, ...] = (
     AREndpoint.FETCH_FIRMWARE_UPDATE_NOTE,
@@ -144,6 +175,7 @@ async def fetch_state(
     source: ARFirmwareSource,
     *,
     identity: ARDeviceIdentity,
+    fetch_raw_callback: ARCallbackType | None = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
     """Fetch the firmware state and release note when available."""
@@ -153,9 +185,8 @@ async def fetch_state(
         update = {}
 
     note: str | None = None
-    fetch_raw_callback = kwargs.get("fetch_raw_callback")
     current = identity.firmware
-    available = _available(update.get("webs_state_info"))
+    available = _available(update.get(_INFO))
     if fetch_raw_callback is not None and _is_newer(current, available):
         note = await _fetch_note(fetch_raw_callback)
 
@@ -179,40 +210,23 @@ def translate_state(
     # Reuse the available firmware parsed by `fetch_state` when present
     available = data.get("available")
     if available is None:
-        available = _available(update.get("webs_state_info"))
-    available_beta = _available(update.get("webs_state_info_beta"))
+        available = _available(update.get(_INFO))
+    available_beta = _available(update.get(_INFO_BETA))
     state = _is_newer(current, available)
     # A reported beta can be older than the installed firmware
     state_beta = _is_newer(current, available_beta)
 
     web = ARFirmwareWeb(
-        fetch=ARFirmwareWebFetch.from_value(update.get("webs_state_update")),
-        upgrade=ARFirmwareWebUpgrade.from_value(
-            update.get("webs_state_upgrade")
-        ),
-        error=ARFirmwareWebError.from_value(update.get("webs_state_error")),
-        notify=ARFirmwareWebNotify.from_value(update.get("webs_state_flag")),
-        level=raw_to_int(update.get("webs_state_level")),
+        **read_table(update, _WEB),
         available=available if state else None,
         available_beta=available_beta if state_beta else None,
-        required=_available(update.get("webs_state_REQinfo")),
+        required=_available(update.get(_INFO_REQUIRED)),
         state=state,
         state_beta=state_beta,
         release_note=data.get("note"),
     )
-
-    signature = ARFirmwareSignature(
-        version=raw_to_str(update.get("sig_ver")),
-        update=raw_to_int(update.get("sig_state_update")),
-        upgrade=raw_to_int(update.get("sig_state_upgrade")),
-        error=raw_to_int(update.get("sig_state_error")),
-        flag=raw_to_int(update.get("sig_state_flag")),
-    )
-
-    sync = ARFirmwareSync(
-        check=raw_to_int(update.get("cfg_check")),
-        upgrade=raw_to_int(update.get("cfg_upgrade")),
-    )
+    signature = ARFirmwareSignature(**read_table(update, _SIGNATURE))
+    sync = ARFirmwareSync(**read_table(update, _SYNC))
 
     return ARFirmwareState(
         current=current, web=web, signature=signature, sync=sync

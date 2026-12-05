@@ -106,8 +106,6 @@ ARTemperatureSourceUniversal: ARTemperatureSource = ARTemperatureSource()
 async def fetch_state(
     callback: ARCallbackType,
     source: ARTemperatureSource,
-    *,
-    identity: ARDeviceIdentity,
     **kwargs: Any,
 ) -> dict[str, Any]:
     """Fetch the raw temperature JS variables."""

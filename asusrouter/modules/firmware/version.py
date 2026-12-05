@@ -178,8 +178,9 @@ class ARFirmware:
             return NotImplemented
         if self._firmware_type != other._firmware_type:
             return False
-        if self._major != other._major:
-            return (self._major or ())[1:] < (other._major or ())[1:]
+        mine, theirs = (self._major or ())[1:], (other._major or ())[1:]
+        if mine != theirs:
+            return mine < theirs
         if (self._minor, self._build) != (other._minor, other._build):
             return (self._minor or 0, self._build or 0) < (
                 other._minor or 0,
