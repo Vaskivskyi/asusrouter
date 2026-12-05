@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from asusrouter.modules.clients.model import (
+from asusrouter.modules.clients.models import (
     ARClient,
     ARClientConnection,
     ARClientLink,

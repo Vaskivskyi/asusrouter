@@ -15,6 +15,7 @@ from asusrouter.modules.clients import (
     source as clients_source,
     translate_state,
 )
+from asusrouter.modules.common.parental_control import ARParentalControlType
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.source import ARDataSource
@@ -23,6 +24,7 @@ from asusrouter.tools.identifiers import MacAddress
 _ROUTER = "AA:BB:CC:00:00:01"
 _C1 = "AA:BB:CC:00:00:11"
 _C2 = "AA:BB:CC:00:00:22"
+_C3 = "AA:BB:CC:00:00:33"
 _RAW = {"get_clientlist": {_C1: {"mac": _C1, "isOnline": "1", "isWL": "0"}}}
 
 
@@ -120,6 +122,58 @@ class TestTranslateState:
         """A missing previous result adds nothing."""
 
         assert list(translate_state(_RAW, previous=None)) == [MacAddress(_C1)]
+
+    def test_parental_control_rule_types(self) -> None:
+        """Each client gets its configured rule type, None without a rule."""
+
+        raw = {
+            "get_clientlist": {
+                _C1: {"mac": _C1, "isOnline": "1", "isWL": "0"},
+            },
+            "get_clientlist_from_json_database": {
+                _C2: {"mac": _C2, "amesh_isRe": "0"},
+                _C3: {"mac": _C3, "amesh_isRe": "0"},
+            },
+            "MULTIFILTER_MAC": f"{_C1}&#62{_C2}",
+            "MULTIFILTER_ENABLE": "2&#620",
+        }
+
+        result = translate_state(raw, identity=_identity())
+
+        assert result[MacAddress(_C1)].parental_control is (
+            ARParentalControlType.BLOCK
+        )
+        assert result[MacAddress(_C2)].parental_control is (
+            ARParentalControlType.DISABLE
+        )
+        assert result[MacAddress(_C3)].parental_control is None
+
+    @pytest.mark.parametrize(
+        ("rules", "expected"),
+        [
+            ({}, None),
+            (
+                {"MULTIFILTER_MAC": _C2, "MULTIFILTER_ENABLE": "1"},
+                ARParentalControlType.TIME,
+            ),
+        ],
+        ids=["removed", "changed"],
+    )
+    def test_kept_client_rule_refreshed(
+        self, rules: dict[str, str], expected: ARParentalControlType | None
+    ) -> None:
+        """A kept offline client takes its rule from the current reply."""
+
+        previous = {
+            MacAddress(_C2): ARClient(
+                mac=MacAddress(_C2),
+                parental_control=ARParentalControlType.BLOCK,
+            )
+        }
+
+        result = translate_state({**_RAW, **rules}, previous=previous)
+
+        assert result[MacAddress(_C2)].parental_control is expected
 
 
 def test_registers_callable(monkeypatch: pytest.MonkeyPatch) -> None:

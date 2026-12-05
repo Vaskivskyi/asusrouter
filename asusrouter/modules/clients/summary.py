@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import datetime
 
-from asusrouter.modules.clients.model import (
+from asusrouter.modules.clients.models import (
     ARClient,
     ARClientConnection,
     ARClientGroupState,

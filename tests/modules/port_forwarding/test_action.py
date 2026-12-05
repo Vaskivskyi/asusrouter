@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
-from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.port_forwarding.action import (
     ARPortForwardingAction,
     _spec_matches,
@@ -25,6 +23,7 @@ from asusrouter.modules.port_forwarding.source import (
     serialize_rules,
 )
 from asusrouter.tools.identifiers.ip import IpAddress
+from tests.helpers import pushed_payload, service_poster
 
 _F = ARPortForwardingField
 _P = ARPortForwardingProtocol
@@ -85,25 +84,11 @@ RULE_A_SRC: dict[ARPortForwardingField, Any] = {
 }
 
 
-def _poster() -> AsyncMock:
-    """Build a push callback that reports the firewall restart ran."""
-
-    return AsyncMock(return_value={"run_service": "restart_firewall"})
-
-
 def _data(rules: list[dict[ARPortForwardingField, Any]] | None) -> AsyncMock:
     """Build a get-data callback for the given current rules."""
 
     payload = None if rules is None else {_F.RULES: rules}
     return AsyncMock(return_value={ARPortForwardingSourceUniversal: payload})
-
-
-def _payload(callback: AsyncMock) -> dict[str, Any]:
-    """Decode the pushed request body."""
-
-    request = callback.await_args.kwargs["request"]
-    assert callback.await_args.kwargs["endpoint"] is AREndpoint.PUSH_DATA
-    return json.loads(request)
 
 
 class TestState:
@@ -113,13 +98,13 @@ class TestState:
     async def test_toggle(self, state: bool, expected: int) -> None:
         """A STATE command sets vts_enable_x and restarts the firewall."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.STATE, state=state
         )
         result = await run_action(callback, action)
 
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["rc_service"] == "restart_firewall"
         assert payload["vts_enable_x"] == expected
         assert result.success is True
@@ -127,7 +112,7 @@ class TestState:
     async def test_missing_state(self) -> None:
         """A STATE command without a state does nothing."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(command=ARPortForwardingCommand.STATE)
         result = await run_action(callback, action)
 
@@ -141,7 +126,7 @@ class TestRules:
     async def test_unknown_command(self) -> None:
         """An unknown command is rejected without a push."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.UNKNOWN
         )
@@ -153,7 +138,7 @@ class TestRules:
     async def test_add(self) -> None:
         """ADD appends to the fetched rules."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.ADD, rules=[RULE_B]
         )
@@ -161,7 +146,7 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_A])
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules(
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
             [RULE_A, RULE_B]
         )
         assert result.success is True
@@ -169,7 +154,7 @@ class TestRules:
     async def test_add_without_data_callback(self) -> None:
         """ADD needs the current rules; missing callback fails."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.ADD, rules=[RULE_A]
         )
@@ -181,7 +166,7 @@ class TestRules:
     async def test_add_bad_fetch(self) -> None:
         """A non-dict fetch result fails the action."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.ADD, rules=[RULE_A]
         )
@@ -195,7 +180,7 @@ class TestRules:
     async def test_add_none_data(self) -> None:
         """A None source payload is treated as no current rules."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.ADD, rules=[RULE_A]
         )
@@ -203,13 +188,15 @@ class TestRules:
             callback, action, fetch_data_callback=_data(None)
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_A])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_A]
+        )
         assert result.success is True
 
     async def test_add_empty_noop(self) -> None:
         """ADD with no rules and no current state is a no-op."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(command=ARPortForwardingCommand.ADD)
         result = await run_action(
             callback, action, fetch_data_callback=_data([])
@@ -221,7 +208,7 @@ class TestRules:
     async def test_add_incomplete_rejected(self) -> None:
         """ADD refuses an IP-only rule the device would reject."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         data = _data([])
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.ADD,
@@ -236,7 +223,7 @@ class TestRules:
     async def test_add_other_missing_number_rejected(self) -> None:
         """ADD refuses an OTHER rule without a protocol number."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.ADD,
             rules=[{_F.PROTOCOL: _P.OTHER, _F.INTERNAL_IP: "192.168.1.10"}],
@@ -251,7 +238,7 @@ class TestRules:
     async def test_add_missing_ip_rejected(self) -> None:
         """ADD refuses a rule without an internal IP."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.ADD,
             rules=[{_F.PROTOCOL: _P.TCP, _F.EXTERNAL_PORT: "80"}],
@@ -266,7 +253,7 @@ class TestRules:
     async def test_remove_bad_fetch(self) -> None:
         """REMOVE fails when the current rules cannot be fetched."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE,
             rules=[{_F.INTERNAL_IP: "192.168.1.10"}],
@@ -281,7 +268,7 @@ class TestRules:
     async def test_set_incomplete_rejected(self) -> None:
         """SET refuses a list holding an incomplete rule."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.SET,
             rules=[
@@ -297,13 +284,13 @@ class TestRules:
     async def test_set_other_complete(self) -> None:
         """SET accepts a complete OTHER rule."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.SET, rules=[RULE_OTHER]
         )
         result = await run_action(callback, action)
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules(
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
             [RULE_OTHER]
         )
         assert result.success is True
@@ -311,19 +298,21 @@ class TestRules:
     async def test_add_duplicate_of_saved_skipped(self) -> None:
         """ADD of a rule already saved does not create a second copy."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.ADD, rules=[RULE_A_DUP]
         )
         await run_action(callback, action, fetch_data_callback=_data([RULE_A]))
 
         # First occurrence (the saved rule) wins; the duplicate is dropped
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_A])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_A]
+        )
 
     async def test_saved_duplicates_cleaned(self) -> None:
         """A rule op collapses stale duplicates already in the saved list."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.ADD, rules=[RULE_B]
         )
@@ -331,27 +320,27 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_A, RULE_A_DUP])
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules(
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
             [RULE_A, RULE_B]
         )
 
     async def test_distinct_source_not_deduped(self) -> None:
         """Same port with a different source restriction is kept."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.SET, rules=[RULE_A, RULE_A_SRC]
         )
         await run_action(callback, action)
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules(
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
             [RULE_A, RULE_A_SRC]
         )
 
     async def test_dedup_other_by_protocol_number(self) -> None:
         """Two OTHER rules with the same protocol number collapse."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         other_dup = {
             **RULE_OTHER,
             _F.NAME: "G2",
@@ -362,14 +351,14 @@ class TestRules:
         )
         await run_action(callback, action)
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules(
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
             [RULE_OTHER]
         )
 
     async def test_remove_exact_read_rule(self) -> None:
         """A full read rule as a spec removes exactly that rule."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE, rules=[RULE_A]
         )
@@ -377,13 +366,15 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_A, RULE_B])
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_B])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_B]
+        )
         assert result.success is True
 
     async def test_remove_wildcard_by_port(self) -> None:
         """A partial spec removes on the fields it sets alone."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE,
             rules=[{ARPortForwardingField.EXTERNAL_PORT: "80"}],
@@ -392,13 +383,15 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_A, RULE_B])
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_B])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_B]
+        )
         assert result.success is True
 
     async def test_remove_wildcard_by_protocol_multi(self) -> None:
         """A protocol-only spec drops every rule of that protocol."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE,
             rules=[
@@ -411,13 +404,15 @@ class TestRules:
             fetch_data_callback=_data([RULE_A, RULE_C, RULE_B]),
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_B])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_B]
+        )
         assert result.success is True
 
     async def test_remove_wildcard_ip_and_port(self) -> None:
         """A spec with two fields matches only rules meeting both."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE,
             rules=[
@@ -431,13 +426,15 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_A, RULE_C])
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_C])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_C]
+        )
         assert result.success is True
 
     async def test_remove_wildcard_by_source_ip(self) -> None:
         """A source-IP spec matches through interface normalization."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE,
             rules=[{ARPortForwardingField.SOURCE_IP: "10.0.0.0/24"}],
@@ -446,13 +443,15 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_SRC, RULE_B])
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_B])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_B]
+        )
         assert result.success is True
 
     async def test_remove_no_specs_rejected(self) -> None:
         """REMOVE with only empty specs and no IPs does nothing."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE, rules=[{}]
         )
@@ -466,7 +465,7 @@ class TestRules:
     async def test_remove_other_by_protocol_number(self) -> None:
         """An OTHER rule is matched by its protocol number."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE, rules=[RULE_OTHER]
         )
@@ -474,13 +473,15 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_OTHER, RULE_B])
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_B])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_B]
+        )
         assert result.success is True
 
     async def test_remove_by_ip(self) -> None:
         """A spec with just an internal IP drops every rule to that IP."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE,
             rules=[{_F.INTERNAL_IP: "192.168.1.10"}],
@@ -489,13 +490,15 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_A, RULE_B])
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_B])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_B]
+        )
         assert result.success is True
 
     async def test_remove_by_ip_accepts_ipaddress(self) -> None:
         """An IpAddress value in a spec matches a rule's typed IP."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE,
             rules=[{_F.INTERNAL_IP: IpAddress("192.168.1.10")}],
@@ -504,13 +507,15 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_A, RULE_B])
         )
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_B])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_B]
+        )
         assert result.success is True
 
     async def test_remove_multiple_specs(self) -> None:
         """REMOVE drops rules matching any of several specs."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.REMOVE,
             rules=[RULE_A, {_F.INTERNAL_IP: "192.168.1.11"}],
@@ -519,49 +524,51 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_A, RULE_B])
         )
 
-        assert _payload(callback)["vts_rulelist"] == ""
+        assert pushed_payload(callback)["vts_rulelist"] == ""
         assert result.success is True
 
     async def test_set_replaces(self) -> None:
         """SET replaces the whole primary list."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.SET, rules=[RULE_A]
         )
         result = await run_action(callback, action)
 
-        assert _payload(callback)["vts_rulelist"] == serialize_rules([RULE_A])
+        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
+            [RULE_A]
+        )
         assert result.success is True
 
     async def test_set_empty_clears_primary(self) -> None:
         """SET with no rules clears the primary list."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(command=ARPortForwardingCommand.SET)
         result = await run_action(callback, action)
 
-        assert _payload(callback)["vts_rulelist"] == ""
+        assert pushed_payload(callback)["vts_rulelist"] == ""
         assert result.success is True
 
     async def test_set_secondary_writes_both(self) -> None:
         """A secondary-WAN rule writes both list keys."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.SET, rules=[RULE_SECONDARY]
         )
         await run_action(callback, action)
 
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["vts_rulelist"] == ""
         assert payload["vts1_rulelist"] == serialize_rules([RULE_SECONDARY])
 
-    async def test_raw_callback_is_poster(self) -> None:
+    async def test_raw_callback_isservice_poster(self) -> None:
         """When given, the raw callback posts instead of the reader."""
 
-        callback = _poster()
-        raw = _poster()
+        callback = service_poster("restart_firewall")
+        raw = service_poster("restart_firewall")
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.STATE, state=True
         )
@@ -577,7 +584,7 @@ class TestExpire:
     async def test_expire_called_on_success(self) -> None:
         """A successful action expires the source and its nvram items."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         expire = AsyncMock()
         action = ARPortForwardingAction(
             command=ARPortForwardingCommand.STATE, state=True

@@ -7,10 +7,10 @@ from asusrouter.modules.parental_control.schedule.action import (
     DEFAULT_MAX_RULES,
     SCHEDULE_MODE_MIN_VERSION,
     ARParentalControlAction,
-    ARParentalControlRule,
     run_action,
 )
 from asusrouter.modules.parental_control.schedule.source import (
+    ARParentalControlRule,
     ARParentalControlSource,
     ARParentalControlSourceUniversal,
     fetch_state,

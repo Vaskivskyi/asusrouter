@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from itertools import zip_longest
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from asusrouter.modules.nvram import ARNvramType, async_fetch_values
 from asusrouter.modules.parental_control.enums import (
@@ -22,11 +21,8 @@ from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_str
 from asusrouter.tools.identifiers import MacAddress
-from asusrouter.tools.readers.nvram_list import split_fields
+from asusrouter.tools.readers.nvram_list import split_parallel
 from asusrouter.tools.types import ARCallbackType
-
-if TYPE_CHECKING:
-    from asusrouter.modules.device.identity import ARDeviceIdentity
 
 # Rules-engine master toggle
 KEY_STATE = ARNvramType.PARENTAL_CONTROL_STATE
@@ -35,6 +31,9 @@ KEY_MAC = ARNvramType.PARENTAL_CONTROL_MAC
 KEY_NAME = ARNvramType.PARENTAL_CONTROL_NAME
 KEY_TYPE = ARNvramType.PARENTAL_CONTROL_TYPE
 KEY_TIMEMAP = ARNvramType.PARENTAL_CONTROL_TIMEMAP
+
+# A rule, as read and as written, for a clean round-trip
+ARParentalControlRule = dict[ARParentalControlField, Any]
 
 # Full NVRAM request for the parental control state, built once
 PC_REQUEST: tuple[ARNvramType, ...] = (
@@ -61,7 +60,6 @@ async def fetch_state(
     source: ARParentalControlSource,
     *,
     fetch_data_callback: ARCallbackType | None = None,
-    identity: ARDeviceIdentity | None = None,
     **kwargs: Any,
 ) -> dict[Any, Any]:
     """Fetch the parental control configuration through the NVRAM module."""
@@ -70,7 +68,7 @@ async def fetch_state(
 
 
 def rule_schedule_mode(
-    rule: dict[ARParentalControlField, Any],
+    rule: ARParentalControlRule,
 ) -> ARParentalControlScheduleMode:
     """Resolve a rule's schedule mode: explicit MODE field else timemap."""
 
@@ -80,7 +78,7 @@ def rule_schedule_mode(
     return timemap_mode(str(rule.get(ARParentalControlField.TIMEMAP) or ""))
 
 
-def rule_entry_count(rule: dict[ARParentalControlField, Any]) -> int:
+def rule_entry_count(rule: ARParentalControlRule) -> int:
     """Count the schedule windows a rule serializes to.
 
     Mirrors `_rule_timemap`: a parsed `SCHEDULE` wins, else the raw
@@ -96,7 +94,7 @@ def rule_entry_count(rule: dict[ARParentalControlField, Any]) -> int:
 
 def _parse_rule(
     mac: str, name: str, type_: str, timemap: str
-) -> dict[ARParentalControlField, Any]:
+) -> ARParentalControlRule:
     """Build a single rule dict from its aligned list fields."""
 
     parsed_mac = MacAddress.from_value_safe(mac)
@@ -114,16 +112,15 @@ def _parse_rule(
 
 def _parse_rules(
     data: dict[Any, Any],
-) -> list[dict[ARParentalControlField, Any]]:
+) -> list[ARParentalControlRule]:
     """Parse the parallel per-rule lists into rule dicts."""
 
-    # The four lists are positional; pad short ones so rows stay aligned
-    rows = zip_longest(
-        split_fields(data.get(KEY_MAC)),
-        split_fields(data.get(KEY_NAME)),
-        split_fields(data.get(KEY_TYPE)),
-        split_fields(data.get(KEY_TIMEMAP)),
-        fillvalue="",
+    # Every row kept, duplicate MACs too, so a write round-trips
+    rows = split_parallel(
+        data.get(KEY_MAC),
+        data.get(KEY_NAME),
+        data.get(KEY_TYPE),
+        data.get(KEY_TIMEMAP),
     )
 
     return [
@@ -133,7 +130,7 @@ def _parse_rules(
     ]
 
 
-def _rule_timemap(rule: dict[ARParentalControlField, Any]) -> str:
+def _rule_timemap(rule: ARParentalControlRule) -> str:
     """Serialize a rule's timemap from its schedule entries, else the raw one.
 
     A parsed `SCHEDULE` is authoritative when present; otherwise the raw
@@ -150,7 +147,7 @@ def _rule_timemap(rule: dict[ARParentalControlField, Any]) -> str:
     return apply_mode(raw, mode)
 
 
-def _rule_field(rule: dict[ARParentalControlField, Any]) -> tuple[str, ...]:
+def _rule_field(rule: ARParentalControlRule) -> tuple[str, ...]:
     """Serialize a rule dict into its (mac, name, type, timemap) fields."""
 
     mac = rule.get(ARParentalControlField.MAC)
@@ -169,7 +166,7 @@ def _rule_field(rule: dict[ARParentalControlField, Any]) -> tuple[str, ...]:
 
 
 def serialize_rules(
-    rules: list[dict[ARParentalControlField, Any]],
+    rules: list[ARParentalControlRule],
 ) -> dict[str, str]:
     """Serialize rule dicts into the parallel `>`-joined nvram lists."""
 
@@ -183,10 +180,7 @@ def serialize_rules(
 
 
 def translate_state(
-    data: Any,
-    *,
-    identity: ARDeviceIdentity | None = None,
-    **kwargs: Any,
+    data: Any, **kwargs: Any
 ) -> dict[ARParentalControlField, Any]:
     """Translate raw parental control nvram into a structured dict."""
 
@@ -208,9 +202,9 @@ ARCallReg.register_source(
 
 
 __all__ = [
+    "ARParentalControlRule",
     "ARParentalControlSource",
     "ARParentalControlSourceUniversal",
-    "DEFAULT_TIMEMAP",
     "fetch_state",
     "rule_entry_count",
     "rule_schedule_mode",

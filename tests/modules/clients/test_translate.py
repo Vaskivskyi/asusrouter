@@ -10,7 +10,7 @@ import pytest
 
 from asusrouter.modules.aimesh import ARAiMeshNode, ARAiMeshTopology
 from asusrouter.modules.clients import translate
-from asusrouter.modules.clients.model import ARClientConnection
+from asusrouter.modules.clients.models import ARClientConnection
 from asusrouter.modules.clients.translate import build_clients
 from asusrouter.modules.common.connection import ARConnectionType
 from asusrouter.modules.common.device import ARDeviceType
@@ -18,8 +18,9 @@ from asusrouter.modules.common.internet import ARInternetMode
 from asusrouter.modules.common.ip import ARIPMethod
 from asusrouter.modules.common.parental_control import ARParentalControlType
 from asusrouter.modules.device.identity import ARDeviceIdentity
+from asusrouter.modules.network.enums import ARNetworkType
 from asusrouter.modules.wifi import ARWiFiAuth, ARWiFiBand, ARWiFiFrequency
-from asusrouter.tools.identifiers import IpAddress, MacAddress
+from asusrouter.tools.identifiers import IpAddress, MacAddress, Ssid
 
 _ROUTER = "AA:BB:CC:00:00:01"
 _C1 = "AA:BB:CC:00:00:11"
@@ -37,35 +38,33 @@ def _identity() -> ARDeviceIdentity:
     return identity
 
 
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        ("01:30:15   ", timedelta(hours=1, minutes=30, seconds=15)),
-        ("   30:15:27", timedelta(hours=30, minutes=15, seconds=27)),
-        ("invalid", timedelta()),
-    ],
-)
-def test_uptime_timedelta(value: str, expected: timedelta) -> None:
-    """A `HH:MM:SS` string parses into a timedelta, else zero."""
-
-    assert translate._uptime_timedelta(value) == expected
-
-
-@patch("asusrouter.modules.clients.translate.datetime")
-def test_since_delta(mock_datetime: Any) -> None:
-    """A duration is subtracted from now; empty input yields None."""
-
-    mock_datetime.now.return_value = datetime(2023, 8, 15, tzinfo=UTC)
-
-    result = translate._since_delta("48:00:15")  # 48 hours, 15 seconds
-    assert result == datetime(2023, 8, 12, 23, 59, 45, tzinfo=UTC)
-
-    assert translate._since_delta(None) is None
-    assert translate._since_delta("") is None
-
-
 class TestHelpers:
     """Tests for the small translation helpers."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ("01:30:15   ", timedelta(hours=1, minutes=30, seconds=15)),
+            ("   30:15:27", timedelta(hours=30, minutes=15, seconds=27)),
+            ("invalid", timedelta()),
+        ],
+    )
+    def test_uptime_timedelta(self, value: str, expected: timedelta) -> None:
+        """A `HH:MM:SS` string parses into a timedelta, else zero."""
+
+        assert translate._uptime_timedelta(value) == expected
+
+    @patch("asusrouter.modules.clients.translate.datetime")
+    def test_since_delta(self, mock_datetime: Any) -> None:
+        """A duration is subtracted from now; empty input yields None."""
+
+        mock_datetime.now.return_value = datetime(2023, 8, 15, tzinfo=UTC)
+
+        result = translate._since_delta("48:00:15")  # 48 hours, 15 seconds
+        assert result == datetime(2023, 8, 12, 23, 59, 45, tzinfo=UTC)
+
+        assert translate._since_delta(None) is None
+        assert translate._since_delta("") is None
 
     @pytest.mark.parametrize(
         ("macs", "types", "expected"),
@@ -102,9 +101,14 @@ class TestHelpers:
 
         raw = {"MULTIFILTER_MAC": macs, "MULTIFILTER_ENABLE": types}
 
-        assert translate._rule_types(raw) == {
+        assert translate.rule_types(raw) == {
             MacAddress(mac): type_ for mac, type_ in expected.items()
         }
+
+    def test_rule_types_non_dict(self) -> None:
+        """A non-dict reply has no rules."""
+
+        assert translate.rule_types(None) == {}
 
     def test_clean_strips_trailing_space_keys(self) -> None:
         """Firmware trailing-space keys are normalized."""
@@ -131,12 +135,6 @@ class TestHelpers:
             2023, 11, 14, 22, 13, 20, tzinfo=UTC
         )
         assert translate._since_ts("0") is None
-
-    def test_since_delta(self) -> None:
-        """A duration string yields a datetime; empty -> None."""
-
-        assert isinstance(translate._since_delta("01:00:00"), datetime)
-        assert translate._since_delta("") is None
 
     def test_name_precedence(self) -> None:
         """NickName wins over name; empty across entries -> None."""
@@ -238,31 +236,6 @@ class TestBuildClients:
         assert client.os_type == 3
         assert client.device_type is ARDeviceType.UNKNOWN
 
-    def test_parental_control_rule_types(self) -> None:
-        """Each client gets its configured rule type, None without a rule."""
-
-        raw = {
-            "get_clientlist": {
-                _C1: {"mac": _C1, "isOnline": "1", "isWL": "0"},
-            },
-            "get_clientlist_from_json_database": {
-                _C2: {"mac": _C2, "amesh_isRe": "0"},
-                _C3: {"mac": _C3, "amesh_isRe": "0"},
-            },
-            "MULTIFILTER_MAC": f"{_C1}&#62{_C2}",
-            "MULTIFILTER_ENABLE": "2&#620",
-        }
-
-        result = build_clients(raw, _identity())
-
-        assert result[MacAddress(_C1)].parental_control is (
-            ARParentalControlType.BLOCK
-        )
-        assert result[MacAddress(_C2)].parental_control is (
-            ARParentalControlType.DISABLE
-        )
-        assert result[MacAddress(_C3)].parental_control is None
-
     def test_db_only_mesh_node_excluded(self) -> None:
         """A database-only mesh node is excluded too."""
 
@@ -361,7 +334,8 @@ class TestBuildClients:
         assert conn.ip_method is ARIPMethod.DHCP
         assert conn.internet_access is True
         assert conn.node == MacAddress(_NODE)
-        assert conn.ssid == "Net"
+        assert conn.ssid == Ssid("Net")
+        assert conn.sdn is ARNetworkType.MAINFH
         assert conn.security is ARWiFiAuth.WPA2_PSK
         assert conn.guest is False
         assert conn.mlo is False

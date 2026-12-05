@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import re
 from typing import Any
 
-from asusrouter.modules.clients.model import (
+from asusrouter.modules.clients.models import (
     ARClient,
     ARClientConnection,
     ARClientLink,
@@ -18,11 +18,12 @@ from asusrouter.modules.common.ip import ARIPMethod
 from asusrouter.modules.common.parental_control import ARParentalControlType
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint.hooks import ARHook, hook_value
+from asusrouter.modules.network.enums import ARNetworkType
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.wifi import ARWiFiAuth, ARWiFiBand, ARWiFiFrequency
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
-from asusrouter.tools.identifiers import IpAddress, MacAddress
-from asusrouter.tools.readers.nvram_list import get_field, split_fields
+from asusrouter.tools.identifiers import IpAddress, MacAddress, Ssid
+from asusrouter.tools.readers.nvram_list import split_parallel
 from asusrouter.tools.units import UnitOfDataRate, read_data_rate
 
 # Link rates come as binary Mibit/s; read them as bits/s
@@ -42,11 +43,52 @@ _WL_FREQUENCY: dict[int, ARWiFiFrequency] = {
 # bare tag (`5G`) means the first band (`5G1`)
 _BAND_TAG_RE = re.compile(r"^(\d)G(\d*)$", re.IGNORECASE)
 
-# Main fronthaul SDN type - a client there is not a guest
-_SDN_MAIN = "MAINFH"
-
 # `isWL` value reported by some dualband firmwares for 5G
 _ISWL_DUALBAND = 3
+
+# Fields read from either client source
+_KEY_AMESH_BIND_MAC = "amesh_bind_mac"
+_KEY_AMESH_IS_RE = "amesh_isRe"
+_KEY_IS_AIBOARD = "isAiBoard"
+_KEY_MLO = "mlo"
+_KEY_NAME = "name"
+_KEY_NICKNAME = "nickName"
+_KEY_TYPE = "type"
+_KEY_VENDOR = "vendor"
+
+# Fields read from a live entry
+_KEY_AMESH_PAP_MAC = "amesh_papMac"
+_KEY_CUR_RX = "curRx"
+_KEY_CUR_TX = "curTx"
+_KEY_INTERNET_MODE = "internetMode"
+_KEY_INTERNET_STATE = "internetState"
+_KEY_IP = "ip"
+_KEY_IP_METHOD = "ipMethod"
+_KEY_IS_GN = "isGN"
+_KEY_IS_ONLINE = "isOnline"
+_KEY_IS_WL = "isWL"
+_KEY_MLO_LINKS = "mlo_links"
+_KEY_SDN_TYPE = "sdn_type"
+_KEY_SSID = "ssid"
+_KEY_WL_AUTH = "wlAuth"
+
+# Fields read from a database entry
+_KEY_CONN_TS = "conn_ts"
+_KEY_MLO_ALL_MAC = "mlo_all_mac"
+_KEY_OS_TYPE = "os_type"
+_KEY_VENDOR_CLASS = "vendorclass"
+_KEY_WIRELESS = "wireless"
+
+# Fields of one live MLO link, nested under `mlo_links`
+_KEY_CONN_TIME = "conn_time"
+_KEY_MAC = "mac"
+_KEY_RSSI = "rssi"
+_KEY_RX = "rx"
+_KEY_TX = "tx"
+
+# Per-band MLO MAC fields of a database entry: `mlo_<band tag>_mac`
+_MLO_MAC_PREFIX = "mlo_"
+_MLO_MAC_SUFFIX = "_mac"
 
 
 def _clean(entry: dict[str, Any]) -> dict[str, Any]:
@@ -111,19 +153,19 @@ def _tag_to_band(tag: str) -> ARWiFiBand | None:
 def _is_mesh_node(entry: dict[str, Any]) -> bool:
     """Whether the entry is an AiMesh node rather than a client."""
 
-    return raw_to_bool(entry.get("amesh_isRe")) is True
+    return raw_to_bool(entry.get(_KEY_AMESH_IS_RE)) is True
 
 
 def _is_aiboard(entry: dict[str, Any]) -> bool:
     """Whether the entry is the device's own AI board."""
 
-    return raw_to_bool(entry.get("isAiBoard")) is True
+    return raw_to_bool(entry.get(_KEY_IS_AIBOARD)) is True
 
 
 def _name(*entries: dict[str, Any]) -> str | None:
     """Pick a display name: nickName, then name, across entries."""
 
-    for key in ("nickName", "name"):
+    for key in (_KEY_NICKNAME, _KEY_NAME):
         for entry in entries:
             value = raw_to_str(entry.get(key))
             if value:
@@ -145,11 +187,11 @@ def _mlo_live_links(mlo_links: dict[str, Any]) -> list[ARClientLink]:
                     _band_frequency(band) if band else ARWiFiFrequency.UNKNOWN
                 ),
                 band=band,
-                mac=MacAddress.from_value_safe(info.get("mac")),
-                rssi=raw_to_int(info.get("rssi")),
-                rx_speed=_rate(info.get("rx")),
-                tx_speed=_rate(info.get("tx")),
-                connected_since=_since_delta(info.get("conn_time")),
+                mac=MacAddress.from_value_safe(info.get(_KEY_MAC)),
+                rssi=raw_to_int(info.get(_KEY_RSSI)),
+                rx_speed=_rate(info.get(_KEY_RX)),
+                tx_speed=_rate(info.get(_KEY_TX)),
+                connected_since=_since_delta(info.get(_KEY_CONN_TIME)),
             )
         )
     return links
@@ -160,11 +202,14 @@ def _mlo_db_links(db: dict[str, Any]) -> list[ARClientLink]:
 
     links = []
     for field, value in db.items():
-        if field == "mlo_all_mac" or not (
-            field.startswith("mlo_") and field.endswith("_mac")
+        if field == _KEY_MLO_ALL_MAC or not (
+            field.startswith(_MLO_MAC_PREFIX)
+            and field.endswith(_MLO_MAC_SUFFIX)
         ):
             continue
-        band = _tag_to_band(field[len("mlo_") : -len("_mac")])
+        band = _tag_to_band(
+            field[len(_MLO_MAC_PREFIX) : -len(_MLO_MAC_SUFFIX)]
+        )
         mac = MacAddress.from_value_safe(value)
         if band is not None and mac is not None:
             links.append(
@@ -180,7 +225,7 @@ def _single_link(
 ) -> list[ARClientLink]:
     """Build the single wireless link, of which only frequency is known."""
 
-    unit = raw_to_int(live.get("isWL") or db.get("wireless"))
+    unit = raw_to_int(live.get(_KEY_IS_WL) or db.get(_KEY_WIRELESS))
     if unit == _ISWL_DUALBAND:
         unit = 2
     frequency = _WL_FREQUENCY.get(unit) if unit is not None else None
@@ -189,9 +234,9 @@ def _single_link(
     return [
         ARClientLink(
             frequency=frequency,
-            rssi=raw_to_int(live.get("rssi")),
-            rx_speed=_rate(live.get("curRx")),
-            tx_speed=_rate(live.get("curTx")),
+            rssi=raw_to_int(live.get(_KEY_RSSI)),
+            rx_speed=_rate(live.get(_KEY_CUR_RX)),
+            tx_speed=_rate(live.get(_KEY_CUR_TX)),
         )
     ]
 
@@ -201,8 +246,12 @@ def _build_links(
 ) -> tuple[bool, list[ARClientLink]]:
     """Build wireless links, modelling MLO as one link per radio."""
 
-    mlo = raw_to_bool(live.get("mlo")) or raw_to_bool(db.get("mlo")) or False
-    mlo_links = live.get("mlo_links")
+    mlo = (
+        raw_to_bool(live.get(_KEY_MLO))
+        or raw_to_bool(db.get(_KEY_MLO))
+        or False
+    )
+    mlo_links = live.get(_KEY_MLO_LINKS)
 
     if mlo and isinstance(mlo_links, dict) and mlo_links:
         return True, _mlo_live_links(mlo_links)
@@ -216,30 +265,36 @@ def _build_connection(
 ) -> ARClientConnection:
     """Build the current connection from the live (and db) entry."""
 
-    wired = raw_to_int(live.get("isWL") or db.get("wireless")) == 0
+    wired = raw_to_int(live.get(_KEY_IS_WL) or db.get(_KEY_WIRELESS)) == 0
     mlo, links = (False, []) if wired else _build_links(live, db)
 
-    sdn_type = raw_to_str(live.get("sdn_type"))
-    guest = bool(raw_to_str(live.get("isGN"))) and sdn_type != _SDN_MAIN
+    sdn_raw = raw_to_str(live.get(_KEY_SDN_TYPE))
+    sdn = ARNetworkType.from_value(sdn_raw) if sdn_raw else None
+    # A client on the main fronthaul is not a guest
+    guest = (
+        bool(raw_to_str(live.get(_KEY_IS_GN)))
+        and sdn is not ARNetworkType.MAINFH
+    )
 
     # wlAuth / ipMethod arrive upper/mixed case; the enums are lowercase
-    auth = raw_to_str(live.get("wlAuth"))
-    ip_method = raw_to_str(live.get("ipMethod"))
+    auth = raw_to_str(live.get(_KEY_WL_AUTH))
+    ip_method = raw_to_str(live.get(_KEY_IP_METHOD))
 
     return ARClientConnection(
         type=(ARConnectionType.WIRED if wired else ARConnectionType.WIRELESS),
-        ip=IpAddress.from_value_safe(live.get("ip")),
+        ip=IpAddress.from_value_safe(live.get(_KEY_IP)),
         ip_method=ARIPMethod.from_value(
             ip_method.lower() if ip_method else None
         ),
-        internet_access=raw_to_bool(live.get("internetState")),
-        node=MacAddress.from_value_safe(live.get("amesh_papMac")) or router,
-        ssid=raw_to_str(live.get("ssid")),
+        internet_access=raw_to_bool(live.get(_KEY_INTERNET_STATE)),
+        node=MacAddress.from_value_safe(live.get(_KEY_AMESH_PAP_MAC))
+        or router,
+        ssid=Ssid.from_value_safe(live.get(_KEY_SSID)),
         security=ARWiFiAuth.from_value(auth.lower()) if auth else None,
         guest=guest,
-        sdn=sdn_type,
+        sdn=sdn,
         mlo=mlo,
-        connected_since=_since_ts(db.get("conn_ts")),
+        connected_since=_since_ts(db.get(_KEY_CONN_TS)),
         links=links,
     )
 
@@ -252,22 +307,23 @@ def _build_client(
 ) -> ARClient:
     """Build a single client from its live and database entries."""
 
-    online = raw_to_bool(live.get("isOnline")) is True
+    online = raw_to_bool(live.get(_KEY_IS_ONLINE)) is True
 
     client = ARClient(
         mac=mac,
         online=online,
         name=_name(live, db),
-        vendor=raw_to_str(live.get("vendor")) or raw_to_str(db.get("vendor")),
-        vendor_class=raw_to_str(db.get("vendorclass")),
+        vendor=raw_to_str(live.get(_KEY_VENDOR))
+        or raw_to_str(db.get(_KEY_VENDOR)),
+        vendor_class=raw_to_str(db.get(_KEY_VENDOR_CLASS)),
         device_type=ARDeviceType.from_value(
-            live.get("type") or db.get("type")
+            live.get(_KEY_TYPE) or db.get(_KEY_TYPE)
         ),
-        os_type=raw_to_int(db.get("os_type")),
+        os_type=raw_to_int(db.get(_KEY_OS_TYPE)),
         bound_node=MacAddress.from_value_safe(
-            live.get("amesh_bind_mac") or db.get("amesh_bind_mac")
+            live.get(_KEY_AMESH_BIND_MAC) or db.get(_KEY_AMESH_BIND_MAC)
         ),
-        internet_mode=ARInternetMode.from_value(live.get("internetMode")),
+        internet_mode=ARInternetMode.from_value(live.get(_KEY_INTERNET_MODE)),
     )
     if online:
         client.connection = _build_connection(live, db, router)
@@ -314,23 +370,22 @@ def _excluded(
     return excluded
 
 
-def _rule_types(
-    raw: dict[str, Any],
-) -> dict[MacAddress, ARParentalControlType]:
+def rule_types(raw: Any) -> dict[MacAddress, ARParentalControlType]:
     """Map each parental control rule's MAC to its rule type."""
 
-    macs = split_fields(hook_value(raw, ARNvramType.PARENTAL_CONTROL_MAC))
-    types = split_fields(hook_value(raw, ARNvramType.PARENTAL_CONTROL_TYPE))
+    if not isinstance(raw, dict):
+        return {}
 
     result: dict[MacAddress, ARParentalControlType] = {}
-    # The lists are positional; a missing type reads as UNKNOWN
-    for index, mac_raw in enumerate(macs):
+    # A missing type reads as UNKNOWN
+    for mac_raw, type_raw in split_parallel(
+        hook_value(raw, ARNvramType.PARENTAL_CONTROL_MAC),
+        hook_value(raw, ARNvramType.PARENTAL_CONTROL_TYPE),
+    ):
         mac = MacAddress.from_value_safe(mac_raw)
         # One rule per MAC; the first one wins, as on write
         if mac is not None and mac not in result:
-            result[mac] = ARParentalControlType.from_value(
-                get_field(types, index)
-            )
+            result[mac] = ARParentalControlType.from_value(type_raw)
     return result
 
 
@@ -359,8 +414,4 @@ def build_clients(
     for mac, entry in db.items():
         if mac not in excluded and mac not in clients:
             clients[mac] = _build_client(mac, {}, entry, router)
-
-    rules = _rule_types(raw)
-    for mac, client in clients.items():
-        client.parental_control = rules.get(mac)
     return clients

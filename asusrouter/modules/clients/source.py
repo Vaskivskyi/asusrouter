@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from asusrouter.modules.clients.model import ARClient
-from asusrouter.modules.clients.translate import build_clients
+from asusrouter.modules.clients.models import ARClient
+from asusrouter.modules.clients.translate import build_clients, rule_types
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request
@@ -62,6 +62,11 @@ def translate_state(
         for mac, client in previous.items():
             if mac not in result:
                 result[mac] = replace(client, online=False, connection=None)
+
+    # After the merge, so a kept client loses a rule removed meanwhile
+    rules = rule_types(data)
+    for mac, client in result.items():
+        client.parental_control = rules.get(mac)
     return result
 
 

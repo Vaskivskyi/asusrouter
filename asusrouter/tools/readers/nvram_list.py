@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import zip_longest
 from typing import Any
 
 
@@ -33,6 +34,14 @@ def split_fields(raw: Any) -> list[str]:
 
     text = decode(raw)
     return text.split(">") if text else []
+
+
+def split_parallel(*raws: Any) -> list[tuple[str, ...]]:
+    """Align parallel `>`-joined lists into rows, padding short ones."""
+
+    return list(
+        zip_longest(*(split_fields(raw) for raw in raws), fillvalue="")
+    )
 
 
 def split_table(raw: Any) -> list[list[str]]:

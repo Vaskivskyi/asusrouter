@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
+from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.clients.source import ARClientsSourceUniversal
-from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.parental_control.enums import (
     ARParentalControlCapability,
     ARParentalControlCommand,
@@ -38,7 +37,9 @@ from asusrouter.modules.parental_control.schedule.timemap import (
     ARScheduleEntry,
 )
 from asusrouter.modules.support.flag import ARSupportType
+from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers import MacAddress
+from tests.helpers import pushed_payload, service_poster
 
 _F = ARParentalControlField
 _T = ARParentalControlType
@@ -62,12 +63,6 @@ RULE_B = _rule("BB:BB:BB:BB:BB:BB", "B", _T.TIME)
 RULE_A_DUP = _rule("AA:AA:AA:AA:AA:AA", "A-again", _T.DISABLE)
 
 
-def _poster() -> AsyncMock:
-    """Build a push callback that reports the firewall restart ran."""
-
-    return AsyncMock(return_value={"run_service": "restart_firewall"})
-
-
 def _data(rules: list[dict[Any, Any]] | None) -> AsyncMock:
     """Build a get-data callback for the given current rules."""
 
@@ -75,12 +70,16 @@ def _data(rules: list[dict[Any, Any]] | None) -> AsyncMock:
     return AsyncMock(return_value={ARParentalControlSourceUniversal: payload})
 
 
-def _payload(callback: AsyncMock) -> dict[str, Any]:
-    """Decode the pushed request body."""
+def _capability_identity(
+    capability: ARParentalControlCapability, value: Any
+) -> Any:
+    """Build a stand-in identity exposing one parental control capability."""
 
-    request = callback.await_args.kwargs["request"]
-    assert callback.await_args.kwargs["endpoint"] is AREndpoint.PUSH_DATA
-    return json.loads(request)
+    return SimpleNamespace(
+        support={
+            ARSupportType.PARENTAL_CONTROL_CAPABILITIES: {capability: value}
+        }
+    )
 
 
 class TestState:
@@ -90,11 +89,11 @@ class TestState:
     async def test_toggle(self, state: bool, expected: int) -> None:
         """A STATE command sets MULTIFILTER_ALL and restarts the firewall."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.STATE, state=state)
         result = await run_action(callback, action)
 
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["rc_service"] == "restart_firewall"
         assert payload["MULTIFILTER_ALL"] == expected
         assert result.success is True
@@ -102,7 +101,7 @@ class TestState:
     async def test_missing_state(self) -> None:
         """A STATE command without a state does nothing."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.STATE)
         result = await run_action(callback, action)
 
@@ -116,7 +115,7 @@ class TestRules:
     async def test_unknown_command(self) -> None:
         """An unknown command is rejected without a push."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.UNKNOWN)
         result = await run_action(callback, action)
 
@@ -126,13 +125,13 @@ class TestRules:
     async def test_add(self) -> None:
         """ADD prepends the new rule to the fetched rules."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.ADD, rules=[RULE_B])
         result = await run_action(
             callback, action, fetch_data_callback=_data([RULE_A])
         )
 
-        assert _payload(callback)["MULTIFILTER_MAC"] == (
+        assert pushed_payload(callback)["MULTIFILTER_MAC"] == (
             "BB:BB:BB:BB:BB:BB>AA:AA:AA:AA:AA:AA"
         )
         assert result.success is True
@@ -140,18 +139,18 @@ class TestRules:
     async def test_add_replaces_existing_mac(self) -> None:
         """An added rule wins over an existing rule for the same MAC."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.ADD, rules=[RULE_A_DUP])
         await run_action(callback, action, fetch_data_callback=_data([RULE_A]))
 
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["MULTIFILTER_MAC"] == "AA:AA:AA:AA:AA:AA"
         assert payload["MULTIFILTER_DEVICENAME"] == "A-again"
 
     async def test_add_without_data_callback(self) -> None:
         """ADD needs the current rules; missing callback fails."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.ADD, rules=[RULE_A])
         result = await run_action(callback, action)
 
@@ -161,7 +160,7 @@ class TestRules:
     async def test_add_bad_fetch(self) -> None:
         """A non-dict fetch result fails the action."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.ADD, rules=[RULE_A])
         result = await run_action(
             callback, action, fetch_data_callback=AsyncMock(return_value="x")
@@ -173,13 +172,13 @@ class TestRules:
     async def test_add_none_data(self) -> None:
         """A None source payload is treated as no current rules."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.ADD, rules=[RULE_A])
         result = await run_action(
             callback, action, fetch_data_callback=_data(None)
         )
 
-        assert _payload(callback) == serialize_rules([RULE_A]) | {
+        assert pushed_payload(callback) == serialize_rules([RULE_A]) | {
             "action_mode": "apply",
             "rc_service": "restart_firewall",
         }
@@ -188,7 +187,7 @@ class TestRules:
     async def test_add_empty_noop(self) -> None:
         """ADD with no rules is a no-op."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.ADD)
         result = await run_action(
             callback, action, fetch_data_callback=_data([])
@@ -200,7 +199,7 @@ class TestRules:
     async def test_add_incomplete_rejected(self) -> None:
         """ADD refuses a rule without a valid MAC or type."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         data = _data([])
         action = ARParentalControlAction(
             command=_C.ADD, rules=[{_F.NAME: "nope"}]
@@ -214,7 +213,7 @@ class TestRules:
     async def test_add_unknown_type_rejected(self) -> None:
         """ADD refuses a rule whose type does not resolve."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(
             command=_C.ADD,
             rules=[{_F.MAC: MacAddress.from_value("AA:AA:AA:AA:AA:AA")}],
@@ -229,13 +228,13 @@ class TestRules:
     async def test_set(self) -> None:
         """SET writes exactly the given rules."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(
             command=_C.SET, rules=[RULE_A, RULE_B]
         )
         result = await run_action(callback, action)
 
-        assert _payload(callback)["MULTIFILTER_MAC"] == (
+        assert pushed_payload(callback)["MULTIFILTER_MAC"] == (
             "AA:AA:AA:AA:AA:AA>BB:BB:BB:BB:BB:BB"
         )
         assert result.success is True
@@ -243,17 +242,17 @@ class TestRules:
     async def test_set_empty_clears(self) -> None:
         """SET with no rules clears the lists."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.SET)
         result = await run_action(callback, action)
 
-        assert _payload(callback)["MULTIFILTER_MAC"] == ""
+        assert pushed_payload(callback)["MULTIFILTER_MAC"] == ""
         assert result.success is True
 
     async def test_set_incomplete_rejected(self) -> None:
         """SET refuses a list containing an incomplete rule."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(
             command=_C.SET, rules=[RULE_A, {_F.NAME: "bad"}]
         )
@@ -265,7 +264,7 @@ class TestRules:
     async def test_remove(self) -> None:
         """REMOVE drops rules matching a MAC-only spec."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(
             command=_C.REMOVE,
             rules=[{_F.MAC: MacAddress.from_value("AA:AA:AA:AA:AA:AA")}],
@@ -274,13 +273,15 @@ class TestRules:
             callback, action, fetch_data_callback=_data([RULE_A, RULE_B])
         )
 
-        assert _payload(callback)["MULTIFILTER_MAC"] == "BB:BB:BB:BB:BB:BB"
+        assert (
+            pushed_payload(callback)["MULTIFILTER_MAC"] == "BB:BB:BB:BB:BB:BB"
+        )
         assert result.success is True
 
     async def test_remove_no_specs(self) -> None:
         """REMOVE with only empty specs fails without fetching."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         data = _data([RULE_A])
         action = ARParentalControlAction(command=_C.REMOVE, rules=[{}])
         result = await run_action(callback, action, fetch_data_callback=data)
@@ -292,7 +293,7 @@ class TestRules:
     async def test_remove_without_data_callback(self) -> None:
         """REMOVE needs the current rules; missing callback fails."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(
             command=_C.REMOVE,
             rules=[{_F.MAC: MacAddress.from_value("AA:AA:AA:AA:AA:AA")}],
@@ -321,7 +322,7 @@ async def _run_mode(
 ) -> tuple[AsyncMock, Any]:
     """Run a MODE action against the given current rules."""
 
-    callback = _poster()
+    callback = service_poster("restart_firewall")
     action = ARParentalControlAction(command=_C.MODE, rules=specs)
     result = await run_action(
         callback, action, fetch_data_callback=_data(current)
@@ -339,7 +340,7 @@ class TestMode:
             [_spec("AA:AA:AA:AA:AA:AA", _T.DISABLE)], [RULE_A, RULE_B]
         )
 
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["MULTIFILTER_MAC"] == (
             "AA:AA:AA:AA:AA:AA>BB:BB:BB:BB:BB:BB"
         )
@@ -357,7 +358,7 @@ class TestMode:
             [_spec(_MAC_C, _T.BLOCK, "Tablet")], [RULE_A]
         )
 
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["MULTIFILTER_MAC"] == f"AA:AA:AA:AA:AA:AA>{_MAC_C}"
         assert payload["MULTIFILTER_DEVICENAME"] == "A>Tablet"
         assert payload["MULTIFILTER_ENABLE"] == "2>2"
@@ -370,14 +371,16 @@ class TestMode:
 
         callback, _ = await _run_mode([_spec(_MAC_C.lower(), _T.TIME)], [])
 
-        assert _payload(callback)["MULTIFILTER_DEVICENAME"] == _MAC_C
+        assert pushed_payload(callback)["MULTIFILTER_DEVICENAME"] == _MAC_C
 
     async def test_disable_without_rule_creates_none(self) -> None:
         """DISABLE for a MAC without a rule adds nothing."""
 
         callback, _ = await _run_mode([_spec(_MAC_C, _T.DISABLE)], [RULE_A])
 
-        assert _payload(callback)["MULTIFILTER_MAC"] == "AA:AA:AA:AA:AA:AA"
+        assert (
+            pushed_payload(callback)["MULTIFILTER_MAC"] == "AA:AA:AA:AA:AA:AA"
+        )
 
     async def test_multiple_macs_one_push(self) -> None:
         """Several MACs change in one list rewrite and one restart."""
@@ -392,7 +395,7 @@ class TestMode:
         )
 
         callback.assert_awaited_once()
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["MULTIFILTER_MAC"] == (
             f"AA:AA:AA:AA:AA:AA>BB:BB:BB:BB:BB:BB>{_MAC_C}>{_MAC_D}"
         )
@@ -409,7 +412,7 @@ class TestMode:
             [RULE_A],
         )
 
-        assert _payload(callback)["MULTIFILTER_ENABLE"] == "1"
+        assert pushed_payload(callback)["MULTIFILTER_ENABLE"] == "1"
 
     @pytest.mark.parametrize(
         "specs",
@@ -432,7 +435,7 @@ class TestMode:
     async def test_unreadable_rules_rejected(self) -> None:
         """MODE needs the current rules; a missing callback fails."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(
             command=_C.MODE, rules=[_spec(_MAC_C, _T.BLOCK)]
         )
@@ -458,7 +461,7 @@ class TestExpire:
     async def test_expire_on_success(self) -> None:
         """A successful action expires the source and its nvram items."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         expire = AsyncMock()
         action = ARParentalControlAction(command=_C.STATE, state=True)
         await run_action(callback, action, expire_callback=expire)
@@ -478,18 +481,6 @@ class TestExpire:
         await run_action(callback, action, expire_callback=expire)
 
         expire.assert_not_awaited()
-
-
-def _identity(max_rules: Any) -> Any:
-    """Build a stand-in identity exposing a parental-control rule limit."""
-
-    return SimpleNamespace(
-        support={
-            ARSupportType.PARENTAL_CONTROL_CAPABILITIES: {
-                ARParentalControlCapability.MAX_RULES: max_rules
-            }
-        }
-    )
 
 
 def _rules(count: int) -> list[dict[Any, Any]]:
@@ -512,19 +503,37 @@ class TestMaxRules:
     def test_default_when_unreported(self) -> None:
         """A zero/absent support flag falls back to the default."""
 
-        assert _max_rules(_identity(0)) == DEFAULT_MAX_RULES
+        assert (
+            _max_rules(
+                _capability_identity(ARParentalControlCapability.MAX_RULES, 0)
+            )
+            == DEFAULT_MAX_RULES
+        )
 
     def test_reported_limit(self) -> None:
         """A reported flag overrides the default."""
 
-        assert _max_rules(_identity("32")) == 32
+        assert (
+            _max_rules(
+                _capability_identity(
+                    ARParentalControlCapability.MAX_RULES, "32"
+                )
+            )
+            == 32
+        )
 
     async def test_set_over_limit_rejected(self) -> None:
         """SET beyond the limit is rejected without a push."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.SET, rules=_rules(3))
-        result = await run_action(callback, action, identity=_identity(2))
+        result = await run_action(
+            callback,
+            action,
+            identity=_capability_identity(
+                ARParentalControlCapability.MAX_RULES, 2
+            ),
+        )
 
         assert result.success is False
         callback.assert_not_awaited()
@@ -532,22 +541,30 @@ class TestMaxRules:
     async def test_set_at_limit_allowed(self) -> None:
         """SET exactly at the limit is applied."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.SET, rules=_rules(2))
-        result = await run_action(callback, action, identity=_identity(2))
+        result = await run_action(
+            callback,
+            action,
+            identity=_capability_identity(
+                ARParentalControlCapability.MAX_RULES, 2
+            ),
+        )
 
         assert result.success is True
 
     async def test_add_over_limit_rejected(self) -> None:
         """ADD that grows the list past the limit is rejected."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.ADD, rules=[RULE_B])
         result = await run_action(
             callback,
             action,
             fetch_data_callback=_data(_rules(2)),
-            identity=_identity(2),
+            identity=_capability_identity(
+                ARParentalControlCapability.MAX_RULES, 2
+            ),
         )
 
         assert result.success is False
@@ -556,7 +573,7 @@ class TestMaxRules:
     async def test_remove_ignores_limit(self) -> None:
         """REMOVE never trips the limit even from an over-limit saved list."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(
             command=_C.REMOVE, rules=[{_F.NAME: "r0"}]
         )
@@ -564,22 +581,12 @@ class TestMaxRules:
             callback,
             action,
             fetch_data_callback=_data(_rules(3)),
-            identity=_identity(2),
+            identity=_capability_identity(
+                ARParentalControlCapability.MAX_RULES, 2
+            ),
         )
 
         assert result.success is True
-
-
-def _entries_identity(max_entries: Any) -> Any:
-    """Build a stand-in identity exposing a total schedule-window limit."""
-
-    return SimpleNamespace(
-        support={
-            ARSupportType.PARENTAL_CONTROL_CAPABILITIES: {
-                ARParentalControlCapability.MAX_ENTRIES: max_entries
-            }
-        }
-    )
 
 
 def _windowed_rule(mac: str, windows: int) -> dict[Any, Any]:
@@ -604,17 +611,28 @@ class TestMaxEntries:
     def test_reported_limit(self) -> None:
         """A reported flag overrides the default."""
 
-        assert _max_entries(_entries_identity("64")) == 64
+        assert (
+            _max_entries(
+                _capability_identity(
+                    ARParentalControlCapability.MAX_ENTRIES, "64"
+                )
+            )
+            == 64
+        )
 
     async def test_over_limit_rejected(self) -> None:
         """SET whose windows exceed the total limit is rejected."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(
             command=_C.SET, rules=[_windowed_rule("AA:AA:AA:AA:AA:AA", 3)]
         )
         result = await run_action(
-            callback, action, identity=_entries_identity(2)
+            callback,
+            action,
+            identity=_capability_identity(
+                ARParentalControlCapability.MAX_ENTRIES, 2
+            ),
         )
 
         assert result.success is False
@@ -623,7 +641,7 @@ class TestMaxEntries:
     async def test_summed_across_rules(self) -> None:
         """Windows are summed over every rule, not counted per rule."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(
             command=_C.SET,
             rules=[
@@ -632,7 +650,11 @@ class TestMaxEntries:
             ],
         )
         result = await run_action(
-            callback, action, identity=_entries_identity(3)
+            callback,
+            action,
+            identity=_capability_identity(
+                ARParentalControlCapability.MAX_ENTRIES, 3
+            ),
         )
 
         assert result.success is False
@@ -641,27 +663,19 @@ class TestMaxEntries:
     async def test_at_limit_allowed(self) -> None:
         """SET exactly at the total window limit is applied."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(
             command=_C.SET, rules=[_windowed_rule("AA:AA:AA:AA:AA:AA", 2)]
         )
         result = await run_action(
-            callback, action, identity=_entries_identity(2)
+            callback,
+            action,
+            identity=_capability_identity(
+                ARParentalControlCapability.MAX_ENTRIES, 2
+            ),
         )
 
         assert result.success is True
-
-
-def _sched_identity(version: Any) -> Any:
-    """Build a stand-in identity exposing a `PC_SCHED_V3` version."""
-
-    return SimpleNamespace(
-        support={
-            ARSupportType.PARENTAL_CONTROL_CAPABILITIES: {
-                ARParentalControlCapability.SCHED_VERSION: version
-            }
-        }
-    )
 
 
 _ONLINE_RULE = {
@@ -676,50 +690,51 @@ _ONLINE_RULE = {
 class TestScheduleModeSupport:
     """Gating online-mode rules on `PC_SCHED_V3` support."""
 
-    async def test_online_rejected_without_support(self) -> None:
-        """An online rule is refused when the device reports no support."""
+    @pytest.mark.parametrize(
+        ("version", "rule", "success"),
+        [
+            (None, _ONLINE_RULE, False),
+            (1, _ONLINE_RULE, False),
+            (3, _ONLINE_RULE, True),
+            (None, RULE_A, True),
+        ],
+        ids=["online-no-support", "online-old", "online-v3", "offline"],
+    )
+    async def test_gate(
+        self, version: int | None, rule: dict[Any, Any], success: bool
+    ) -> None:
+        """Online rules need version 3+; offline rules always apply."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
+        action = ARParentalControlAction(command=_C.SET, rules=[rule])
+        identity = (
+            None
+            if version is None
+            else _capability_identity(
+                ARParentalControlCapability.SCHED_VERSION, version
+            )
+        )
+        result = await run_action(callback, action, identity=identity)
+
+        assert result.success is success
+        assert callback.await_count == int(success)
+
+    async def test_online_timemap_pushed(self) -> None:
+        """A supported online rule pushes its timemap unchanged."""
+
+        callback = service_poster("restart_firewall")
         action = ARParentalControlAction(command=_C.SET, rules=[_ONLINE_RULE])
-        result = await run_action(callback, action)
-
-        assert result.success is False
-        callback.assert_not_awaited()
-
-    async def test_online_rejected_below_min_version(self) -> None:
-        """An online rule is refused when the version is below the minimum."""
-
-        callback = _poster()
-        action = ARParentalControlAction(command=_C.SET, rules=[_ONLINE_RULE])
-        result = await run_action(
-            callback, action, identity=_sched_identity(1)
+        await run_action(
+            callback,
+            action,
+            identity=_capability_identity(
+                ARParentalControlCapability.SCHED_VERSION, 3
+            ),
         )
 
-        assert result.success is False
-        callback.assert_not_awaited()
-
-    async def test_online_allowed_with_support(self) -> None:
-        """An online rule is applied when the device reports support."""
-
-        callback = _poster()
-        action = ARParentalControlAction(command=_C.SET, rules=[_ONLINE_RULE])
-        result = await run_action(
-            callback, action, identity=_sched_identity(3)
-        )
-
-        assert _payload(callback)["MULTIFILTER_MACFILTER_DAYTIME_V2"] == (
-            "M13E17002100"
-        )
-        assert result.success is True
-
-    async def test_offline_allowed_without_support(self) -> None:
-        """An offline rule needs no support and is always applied."""
-
-        callback = _poster()
-        action = ARParentalControlAction(command=_C.SET, rules=[RULE_A])
-        result = await run_action(callback, action)
-
-        assert result.success is True
+        assert pushed_payload(callback)[
+            "MULTIFILTER_MACFILTER_DAYTIME_V2"
+        ] == ("M13E17002100")
 
 
 class TestSpecMatches:
@@ -742,3 +757,10 @@ class TestSpecMatches:
 
         assert _spec_matches({_F.NAME: "A"}, RULE_A) is True
         assert _spec_matches({_F.NAME: "A"}, {_F.MAC: RULE_A[_F.MAC]}) is False
+
+
+def test_action_is_registered() -> None:
+    """The action resolves its run_action via the registry."""
+
+    action = ARParentalControlAction(command=_C.STATE, state=True)
+    assert ARCallReg.get_callable(action, AR_CALL_RUN_ACTION) is run_action

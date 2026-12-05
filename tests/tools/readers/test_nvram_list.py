@@ -10,6 +10,7 @@ from asusrouter.tools.readers.nvram_list import (
     decode,
     get_field,
     split_fields,
+    split_parallel,
     split_rows,
     split_table,
 )
@@ -73,6 +74,28 @@ class TestSplitRows:
         """No usable data yields no rows."""
 
         assert split_rows(raw) == []
+
+
+class TestSplitParallel:
+    """Tests for split_parallel."""
+
+    def test_aligns_rows(self) -> None:
+        """Parallel lists align by position."""
+
+        assert split_parallel("a&#62b", "1>2") == [("a", "1"), ("b", "2")]
+
+    def test_pads_short_lists(self) -> None:
+        """A short or missing list pads with empty fields."""
+
+        assert split_parallel("a>b", "1", None) == [
+            ("a", "1", ""),
+            ("b", "", ""),
+        ]
+
+    def test_empty(self) -> None:
+        """No values, no rows."""
+
+        assert split_parallel(None, "") == []
 
 
 class TestSplitTable:

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.parental_control.enums import (
     ARParentalControlField,
@@ -14,7 +15,6 @@ from asusrouter.modules.parental_control.enums import (
     ARParentalControlType,
 )
 from asusrouter.modules.parental_control.schedule.source import (
-    DEFAULT_TIMEMAP,
     ARParentalControlSourceUniversal,
     fetch_state,
     rule_entry_count,
@@ -23,10 +23,12 @@ from asusrouter.modules.parental_control.schedule.source import (
     translate_state,
 )
 from asusrouter.modules.parental_control.schedule.timemap import (
+    DEFAULT_TIMEMAP,
     WEEKDAYS,
     WEEKEND,
     ARScheduleEntry,
 )
+from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers import MacAddress
 
 _F = ARParentalControlField
@@ -40,7 +42,7 @@ _TYPE = "2&#621"
 _TIMEMAP = "W03E21000700&#60W04122000800&#62W01E21000700"
 
 
-class TestGetState:
+class TestFetchState:
     """Tests for fetch_state."""
 
     async def test_fetches_via_nvram(self) -> None:
@@ -341,3 +343,14 @@ class TestScheduleField:
         """A rule with no schedule counts the seeded default windows."""
 
         assert rule_entry_count({_F.MAC: "AA:BB:CC:DD:EE:FF"}) == 2
+
+
+def test_source_is_registered() -> None:
+    """The source registers fetch_state and translate_state."""
+
+    source = ARParentalControlSourceUniversal
+    assert ARCallReg.get_callable(source, AR_CALL_FETCH_STATE) is fetch_state
+    assert (
+        ARCallReg.get_callable(source, AR_CALL_TRANSLATE_STATE)
+        is translate_state
+    )

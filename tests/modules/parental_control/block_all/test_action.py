@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
-from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
-from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.parental_control.block_all.action import (
     ARBlockAllAction,
@@ -17,20 +15,8 @@ from asusrouter.modules.parental_control.block_all.action import (
 from asusrouter.modules.parental_control.block_all.source import (
     ARBlockAllSourceUniversal,
 )
-
-
-def _poster() -> AsyncMock:
-    """Build a push callback that reports the firewall restart ran."""
-
-    return AsyncMock(return_value={"run_service": "restart_firewall"})
-
-
-def _payload(callback: AsyncMock) -> dict[str, Any]:
-    """Decode the pushed request body."""
-
-    request = callback.await_args.kwargs["request"]
-    assert callback.await_args.kwargs["endpoint"] is AREndpoint.PUSH_DATA
-    return json.loads(request)
+from asusrouter.registry import ARCallableRegistry as ARCallReg
+from tests.helpers import pushed_payload, service_poster
 
 
 class TestAction:
@@ -40,10 +26,10 @@ class TestAction:
     async def test_toggle(self, state: bool, expected: int) -> None:
         """A toggle writes MULTIFILTER_BLOCK_ALL and restarts the firewall."""
 
-        callback = _poster()
+        callback = service_poster("restart_firewall")
         result = await run_action(callback, ARBlockAllAction(state=state))
 
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["rc_service"] == "restart_firewall"
         assert payload["MULTIFILTER_BLOCK_ALL"] == expected
         assert result.success is True
@@ -53,7 +39,9 @@ class TestAction:
 
         expire = AsyncMock()
         await run_action(
-            _poster(), ARBlockAllAction(state=True), expire_callback=expire
+            service_poster("restart_firewall"),
+            ARBlockAllAction(state=True),
+            expire_callback=expire,
         )
 
         expired = {call.args[0] for call in expire.await_args_list}
@@ -71,3 +59,14 @@ class TestAction:
         )
 
         expire.assert_not_awaited()
+
+
+def test_action_is_registered() -> None:
+    """The action resolves its run_action via the registry."""
+
+    assert (
+        ARCallReg.get_callable(
+            ARBlockAllAction(state=True), AR_CALL_RUN_ACTION
+        )
+        is run_action
+    )

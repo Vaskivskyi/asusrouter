@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from asusrouter.modules.clients.model import ARClientsCount
-from asusrouter.modules.clients.translate import build_clients
+from asusrouter.modules.clients.models import ARClientsCount
+from asusrouter.modules.clients.source import ARClientsSourceUniversal
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import (
     NODE_MAC,
@@ -13,7 +13,6 @@ from asusrouter.modules.endpoint import (
     get_endpoint_request_type,
 )
 from asusrouter.modules.endpoint.diagnostics import diag_window
-from asusrouter.modules.endpoint.hooks import ARHook, hook_request
 from asusrouter.modules.source import ARTargetedSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int
@@ -24,6 +23,9 @@ from asusrouter.tools.writers import dict_to_request
 _DIAG_REQUEST_TYPE = get_endpoint_request_type(
     AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT
 )
+
+# Diagnostics reply key: per-point client counts, oldest first
+_KEY_COUNT = "count"
 
 
 class ARClientsCountSource(ARTargetedSource):
@@ -52,7 +54,7 @@ async def _fetch_modern_one(
         endpoint=AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT,
         request=_build_request(mac),
     )
-    counts = data.get("count") if isinstance(data, dict) else None
+    counts = data.get(_KEY_COUNT) if isinstance(data, dict) else None
     if not isinstance(counts, list) or not counts:
         return None
 
@@ -94,17 +96,15 @@ async def _fetch_modern(
 
 
 async def _fetch_legacy(
-    callback: ARCallbackType,
-    identity: ARDeviceIdentity,
-    macs: list[MacAddress],
+    fetch_data_callback: ARCallbackType | None, macs: list[MacAddress]
 ) -> dict[MacAddress, int]:
-    """Count the online clients per node from the client list."""
+    """Count the online clients per node from the clients source."""
 
-    raw = await callback(
-        endpoint=AREndpoint.FETCH_DATA,
-        request=hook_request(ARHook.CLIENTLIST, ARHook.CLIENTLIST_DATABASE),
-    )
-    clients = build_clients(raw, identity)
+    if fetch_data_callback is None:
+        return {}
+    clients = await fetch_data_callback(ARClientsSourceUniversal)
+    if not isinstance(clients, dict):
+        return {}
 
     per_node: dict[MacAddress, int] = {}
     for client in clients.values():
@@ -123,6 +123,7 @@ async def fetch_state(
     source: ARClientsCountSource,
     *,
     identity: ARDeviceIdentity,
+    fetch_data_callback: ARCallbackType | None = None,
     **kwargs: Any,
 ) -> ARClientsCount:
     """Fetch per-node connected clients counts, preferring diagnostics."""
@@ -135,7 +136,7 @@ async def fetch_state(
     if modern:
         return ARClientsCount(nodes=modern)
 
-    return ARClientsCount(nodes=await _fetch_legacy(callback, identity, macs))
+    return ARClientsCount(nodes=await _fetch_legacy(fetch_data_callback, macs))
 
 
 ARCallReg.register_source(ARClientsCountSource, fetch_state=fetch_state)

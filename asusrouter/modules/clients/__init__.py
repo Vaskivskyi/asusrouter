@@ -6,7 +6,7 @@ from asusrouter.modules.clients.count import (
     ARClientsCountSource,
     ARClientsCountSourceUniversal,
 )
-from asusrouter.modules.clients.model import (
+from asusrouter.modules.clients.models import (
     ARClient,
     ARClientConnection,
     ARClientGroupState,

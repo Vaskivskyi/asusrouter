@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -18,28 +17,15 @@ from asusrouter.modules.ddns.enums import (
 from asusrouter.modules.ddns.source import DDNS_REQUEST, ARDdnsSourceUniversal
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.tools.identifiers import Hostname, Password
+from tests.helpers import pushed_payload, service_poster
 
 _REG_RESULT_KEY = "asusddns_reg_result"
-
-
-def _poster(service: str = "restart_ddns") -> AsyncMock:
-    """Build a push callback that reports the given service ran."""
-
-    return AsyncMock(return_value={"run_service": service})
 
 
 def _data(current: dict[ARDdnsField, Any] | None) -> AsyncMock:
     """Build a get-data callback for the given current DDNS data."""
 
     return AsyncMock(return_value={ARDdnsSourceUniversal: current})
-
-
-def _payload(callback: AsyncMock) -> dict[str, Any]:
-    """Decode the pushed request body."""
-
-    request = callback.await_args.kwargs["request"]
-    assert callback.await_args.kwargs["endpoint"] is AREndpoint.PUSH_DATA
-    return json.loads(request)
 
 
 def _deregister_callback(
@@ -78,12 +64,12 @@ class TestState:
     async def test_toggle(self, state: bool, expected: int) -> None:
         """A STATE command sets ddns_enable_x and restarts DDNS."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(command=ARDdnsCommand.STATE, state=state)
         result = await run_action(callback, action)
 
         assert result.success is True
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["action_mode"] == "apply"
         assert payload["rc_service"] == "restart_ddns"
         assert payload["ddns_enable_x"] == expected
@@ -91,7 +77,7 @@ class TestState:
     async def test_no_state(self) -> None:
         """A STATE command without a state is rejected."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(command=ARDdnsCommand.STATE)
         result = await run_action(callback, action)
 
@@ -105,7 +91,7 @@ class TestSet:
     async def test_full_config(self) -> None:
         """A SET command writes every given field."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
             state=True,
@@ -125,7 +111,7 @@ class TestSet:
         result = await run_action(callback, action)
 
         assert result.success is True
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["rc_service"] == "restart_ddns"
         assert payload["ddns_enable_x"] == 1
         assert payload["ddns_server_x"] == "WWW.DYNDNS.ORG"
@@ -142,7 +128,7 @@ class TestSet:
     async def test_empty(self) -> None:
         """A SET command with nothing to write is rejected."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(command=ARDdnsCommand.SET)
         result = await run_action(callback, action)
 
@@ -152,7 +138,7 @@ class TestSet:
     async def test_none_clears(self) -> None:
         """A None value writes an empty setting."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
             config={ARDdnsField.USERNAME: None},
@@ -160,7 +146,7 @@ class TestSet:
         result = await run_action(callback, action)
 
         assert result.success is True
-        assert _payload(callback)["ddns_username_x"] == ""
+        assert pushed_payload(callback)["ddns_username_x"] == ""
 
     @pytest.mark.parametrize(
         "config",
@@ -173,7 +159,7 @@ class TestSet:
     async def test_bad_value(self, config: dict[ARDdnsField, Any]) -> None:
         """A bad value rejects the whole write."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(command=ARDdnsCommand.SET, config=config)
         result = await run_action(callback, action)
 
@@ -183,7 +169,7 @@ class TestSet:
     async def test_hostname_change_unbinds(self) -> None:
         """A hostname change resets the replace status."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         get_data = _data({ARDdnsField.HOSTNAME: Hostname("old.example.com")})
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
@@ -191,12 +177,12 @@ class TestSet:
         )
         await run_action(callback, action, fetch_data_callback=get_data)
 
-        assert _payload(callback)["ddns_replace_status"] == 0
+        assert pushed_payload(callback)["ddns_replace_status"] == 0
 
     async def test_hostname_unchanged(self) -> None:
         """An unchanged hostname keeps the replace status."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         get_data = _data({ARDdnsField.HOSTNAME: Hostname("same.example.com")})
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
@@ -204,7 +190,7 @@ class TestSet:
         )
         await run_action(callback, action, fetch_data_callback=get_data)
 
-        assert "ddns_replace_status" not in _payload(callback)
+        assert "ddns_replace_status" not in pushed_payload(callback)
 
     @pytest.mark.parametrize(
         "get_data",
@@ -214,14 +200,14 @@ class TestSet:
     async def test_hostname_current_unknown(self, get_data: Any) -> None:
         """Without the current config the replace status is left alone."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
             config={ARDdnsField.HOSTNAME: "new.example.com"},
         )
         await run_action(callback, action, fetch_data_callback=get_data)
 
-        assert "ddns_replace_status" not in _payload(callback)
+        assert "ddns_replace_status" not in pushed_payload(callback)
 
 
 class TestUpdate:
@@ -230,12 +216,12 @@ class TestUpdate:
     async def test_update(self) -> None:
         """An UPDATE command runs ddnsclient outside the apply flow."""
 
-        callback = _poster("ddnsclient")
+        callback = service_poster("ddnsclient")
         action = ARDdnsAction(command=ARDdnsCommand.UPDATE)
         result = await run_action(callback, action)
 
         assert result.success is True
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["action_mode"] == "Update"
         assert payload["rc_service"] == "ddnsclient"
 
@@ -348,7 +334,7 @@ class TestCommon:
     async def test_unknown_command(self) -> None:
         """An unknown command fails without a push."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(command=ARDdnsCommand.UNKNOWN)
         result = await run_action(callback, action)
 
@@ -358,7 +344,7 @@ class TestCommon:
     async def test_expire_on_success(self) -> None:
         """A successful action expires the DDNS data and its nvram items."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         expire = AsyncMock()
         action = ARDdnsAction(command=ARDdnsCommand.STATE, state=True)
         await run_action(callback, action, expire_callback=expire)
@@ -383,20 +369,20 @@ class TestCommon:
         """The raw callback posts the request when given."""
 
         callback = AsyncMock()
-        raw = _poster()
+        raw = service_poster("restart_ddns")
         action = ARDdnsAction(command=ARDdnsCommand.STATE, state=True)
         result = await run_action(callback, action, fetch_raw_callback=raw)
 
         assert result.success is True
         callback.assert_not_awaited()
-        _payload(raw)
+        pushed_payload(raw)
 
     async def test_update_ignores_config(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """State and config on UPDATE are ignored with a debug note."""
 
-        callback = _poster("ddnsclient")
+        callback = service_poster("ddnsclient")
         action = ARDdnsAction(
             command=ARDdnsCommand.UPDATE,
             state=True,
@@ -413,7 +399,7 @@ class TestCommon:
     ) -> None:
         """A SET config field with no nvram key is logged as dropped."""
 
-        callback = _poster()
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
             config={
