@@ -48,8 +48,9 @@ def process(data: dict[str, Any]) -> dict[AsusData, Any]:
     }
 
     # Client list
-    clients = {}
+    clients: dict[str, dict[str, Any]] = {}
     client_list = data.get("get_allclientlist", [{}])[0]
+    depth = _node_depth(client_list)
     for node in client_list:
         for connection in client_list[node]:
             convert = process_connection(connection)
@@ -67,11 +68,65 @@ def process(data: dict[str, Any]) -> dict[AsusData, Any]:
                         "rssi", None
                     ),
                 }
+                # A client can be listed under more than one unit.
+                # Keep the entry that says where it really is
+                existing = clients.get(mac)
+                if existing is not None and _rank(description, depth) < _rank(
+                    existing, depth
+                ):
+                    continue
                 clients[mac] = description
 
     state[AsusData.CLIENTS] = clients
 
     return state
+
+
+def _node_depth(client_list: dict[str, Any]) -> dict[str, int]:
+    """Get how far down the wired AiMesh tree each unit is.
+
+    A unit on a cable is listed among the wired clients (`wired_mac`)
+    of the unit it hangs off, which gives each wired unit its parent.
+    The router and units with no wired parent are at 0.
+    """
+
+    units = {str(node).upper() for node in client_list}
+    parent: dict[str, str] = {}
+    for node, connections in client_list.items():
+        if not isinstance(connections, dict):
+            continue
+        wired = connections.get("wired_mac")
+        if not isinstance(wired, dict):
+            continue
+        for mac in wired:
+            unit = str(mac).upper()
+            if unit in units and unit != str(node).upper():
+                parent[unit] = str(node).upper()
+
+    depth: dict[str, int] = {}
+    for unit in units:
+        level, current, seen = 0, unit, {unit}
+        while current in parent and parent[current] not in seen:
+            current = parent[current]
+            seen.add(current)
+            level += 1
+        depth[unit] = level
+    return depth
+
+
+def _rank(
+    description: dict[str, Any], depth: dict[str, int]
+) -> tuple[bool, int]:
+    """Rank an entry for a client listed under more than one unit.
+
+    The router also lists the clients of the units it feeds over a cable
+    as its own wired clients. So a Wi-Fi entry beats a wired one, and of
+    two wired entries the one on the unit further down the tree wins.
+    """
+
+    if description.get("connection_type"):
+        return (True, 0)
+    return (False, depth.get(str(description.get("node")).upper(), 0))
 
 
 def process_aimesh_node(data: dict[str, Any]) -> AiMeshDevice:
