@@ -6,6 +6,12 @@ from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.common.command import ARService
+from asusrouter.modules.network.source import ARNetworkSourceUniversal
+from asusrouter.modules.nvram import (
+    ARNvramIndexSource,
+    ARNvramIndexType,
+    async_expire_values,
+)
 from asusrouter.modules.service.action import (
     ARServiceResult,
     async_run_service,
@@ -45,14 +51,15 @@ async def run_action(
     identity: ARDeviceIdentity | None = None,
     **kwargs: Any,
 ) -> ARServiceResult:
-    """Toggle the radio of the action's band via `restart_wireless`."""
+    """Toggle the radio of the action's band via the wireless restart."""
 
     wifi = identity.wifi if identity is not None else None
     if not wifi or action.band not in wifi:
         return ARServiceResult(success=False)
 
     unit = wifi[action.band]
-    arguments = {f"wl{unit}_radio": int(action.state)}
+    radio = ARNvramIndexSource(ARNvramIndexType.WL_RADIO, unit)
+    arguments = {radio.key: int(action.state)}
     result = await async_run_service(
         callback,
         ARService.WIRELESS_RESTART,
@@ -60,9 +67,12 @@ async def run_action(
         fetch_raw_callback=fetch_raw_callback,
     )
 
-    # Drop the now-stale cached radios
+    # Drop the now-stale radios; the legacy main network reads the radio
+    # state too
     if result.success and expire_callback is not None:
         await expire_callback(ARWiFiSourceUniversal)
+        await expire_callback(ARNetworkSourceUniversal)
+        await async_expire_values(expire_callback, radio)
 
     return result
 

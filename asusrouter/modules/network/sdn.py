@@ -1,15 +1,11 @@
-"""SDN backend for the network module.
-
-Reads the Software-Defined Network profiles (main + guest/IoT) on modern
-firmware and builds the per-type network profiles.
-"""
+"""SDN backend for the network module."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
-from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.endpoint.hooks import hook_request, hook_value
+from asusrouter.modules.common.command import ARService
 from asusrouter.modules.network.common import (
     bandwidth_limit,
     mac_filter_mode,
@@ -26,11 +22,15 @@ from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
     ARNvramType,
+    async_fetch_values,
+    async_get_value,
 )
-from asusrouter.modules.wifi import ARWiFiAuthMode, ARWiFiBand
+from asusrouter.modules.service.action import ARServiceInput
+from asusrouter.modules.wifi.enums import ARWiFiAuthMode, ARWiFiBand
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
 from asusrouter.tools.identifiers import Password, Ssid
-from asusrouter.tools.readers.nvram_list import split_table
+from asusrouter.tools.readers import read_table
+from asusrouter.tools.readers.nvram_list import get_field, split_table
 from asusrouter.tools.types import ARCallbackType
 
 # `sdn_rl` column indices (see `set_sdn_profile` in the firmware)
@@ -39,8 +39,8 @@ _COL_NAME = 1
 _COL_ENABLE = 2
 _COL_APG_IDX = 5
 
-# SDN profile names that store their AP group under the `apm` prefix
-_MAIN_NAMES = ("MAINFH", "MAINBH")
+# SDN profile types that store their AP group under the `apm` prefix
+_MAIN_TYPES = frozenset({ARNetworkType.MAINBH, ARNetworkType.MAINFH})
 
 # Minimum `>`-columns in a security / dut_list row to be usable
 _SECURITY_COLS = 4
@@ -69,6 +69,14 @@ _AP_KEYS = (
     ARNvramIndexType.AP_BW_LIMIT,
 )
 
+# Optional network fields, set only when reported
+_OPTIONAL: tuple[
+    tuple[ARNvramIndexType, ARNetworkField, Callable[[Any], Any]], ...
+] = (
+    (ARNvramIndexType.AP_MLO, ARNetworkField.MLO, raw_to_int),
+    (ARNvramIndexType.AP_SSID, ARNetworkField.SSID, Ssid.from_value_safe),
+)
+
 
 def _ap_index(prefix: str | None, idx: int | None) -> str:
     """Build the AP-group template index (`g1` for `apg1`)."""
@@ -87,27 +95,28 @@ _BAND_BITS: dict[ARWiFiBand, int] = {
 }
 
 
-def _rows(raw: Any) -> list[list[str]]:
-    """Decode a char-encoded rule-list into rows of `>`-separated columns."""
+def _parse_sdn_rl(
+    raw: Any,
+) -> list[tuple[ARNetworkType, ARNetworkHandle, bool]]:
+    """Parse `sdn_rl` into `(type, handle, enabled)` per profile."""
 
-    return split_table(raw)
-
-
-def _parse_sdn_rl(raw: Any) -> list[tuple[str, str, int, int, bool]]:
-    """Parse `sdn_rl` into `(name, prefix, apg_idx, sdn_idx, enabled)`."""
-
-    profiles: list[tuple[str, str, int, int, bool]] = []
-    for cols in _rows(raw):
+    profiles: list[tuple[ARNetworkType, ARNetworkHandle, bool]] = []
+    for cols in split_table(raw):
         if len(cols) <= _COL_APG_IDX or cols[_COL_IDX] == "0":
             continue
-        name = cols[_COL_NAME]
         apg_idx = raw_to_int(cols[_COL_APG_IDX])
         sdn_idx = raw_to_int(cols[_COL_IDX])
         if apg_idx is None or sdn_idx is None:
             continue
-        prefix = "apm" if name in _MAIN_NAMES else "apg"
+        net_type = ARNetworkType.from_value(cols[_COL_NAME])
+        handle = ARNetworkHandle(
+            backend=ARNetworkBackend.SDN,
+            sdn_idx=sdn_idx,
+            ap_prefix="apm" if net_type in _MAIN_TYPES else "apg",
+            ap_idx=apg_idx,
+        )
         enabled = raw_to_bool(cols[_COL_ENABLE]) or False
-        profiles.append((name, prefix, apg_idx, sdn_idx, enabled))
+        profiles.append((net_type, handle, enabled))
     return profiles
 
 
@@ -122,7 +131,7 @@ def _parse_security(
 
     entries = [
         (raw_to_int(cols[0]) or 0, cols[1], cols[2], cols[3])
-        for cols in _rows(raw)
+        for cols in split_table(raw)
         if len(cols) >= _SECURITY_COLS
     ]
 
@@ -150,7 +159,7 @@ def _dut_bands(raw: Any, bands: list[ARWiFiBand]) -> list[ARWiFiBand]:
     """Decode `dut_list` into the device bands the profile is bound to."""
 
     union = 0
-    for cols in _rows(raw):
+    for cols in split_table(raw):
         if len(cols) >= _DUT_COLS:
             union |= raw_to_int(cols[1]) or 0
 
@@ -160,15 +169,16 @@ def _dut_bands(raw: Any, bands: list[ARWiFiBand]) -> list[ARWiFiBand]:
 def _bandwidth(raw: Any) -> dict[ARNetworkField, Any]:
     """Decode `bw_limit` (`<enabled>up>down`, Kib/s) into rate fields."""
 
-    rows = _rows(raw)
+    rows = split_table(raw)
     if not rows:
         return {}
 
     row = rows[0]
-    enabled = row[_BW_ENABLED_COL] if len(row) > _BW_ENABLED_COL else None
-    upload = row[_BW_UPLOAD_COL] if len(row) > _BW_UPLOAD_COL else None
-    download = row[_BW_DOWNLOAD_COL] if len(row) > _BW_DOWNLOAD_COL else None
-    return bandwidth_limit(enabled, download, upload)
+    return bandwidth_limit(
+        get_field(row, _BW_ENABLED_COL),
+        get_field(row, _BW_DOWNLOAD_COL),
+        get_field(row, _BW_UPLOAD_COL),
+    )
 
 
 def _schedule(
@@ -188,45 +198,35 @@ def _schedule(
     return fields
 
 
-def _ap_request(profiles: list[tuple[str, str, int, int, bool]]) -> str:
-    """Build the appGet request for the referenced AP groups."""
+def _ap_items(handle: ARNetworkHandle) -> list[ARNvramIndexSource]:
+    """List every nvram item of the profile's AP group."""
 
-    items = [
-        ARNvramIndexSource(kind, _ap_index(prefix, apg_idx))
-        for _, prefix, apg_idx, _, _ in profiles
-        for kind in _AP_KEYS
-    ]
-    return hook_request(*items)
+    index = _ap_index(handle.ap_prefix, handle.ap_idx)
+    return [ARNvramIndexSource(kind, index) for kind in _AP_KEYS]
 
 
-async def fetch_sdn_rl(callback: ARCallbackType) -> Any:
-    """Fetch the raw `sdn_rl` rule list, or None if unavailable."""
-
-    request = hook_request(ARNvramType.SDN_RL)
-    data = await callback(endpoint=AREndpoint.FETCH_DATA, request=request)
-    return hook_value(data, ARNvramType.SDN_RL)
-
-
-async def fetch(callback: ARCallbackType) -> Any:
+async def async_fetch(
+    fetch_data_callback: ARCallbackType | None,
+) -> dict[Any, Any]:
     """Fetch `sdn_rl`, then the AP groups it references."""
 
-    sdn_rl = await fetch_sdn_rl(callback)
+    sdn_rl = await async_get_value(fetch_data_callback, ARNvramType.SDN_RL)
     if sdn_rl is None:
-        return None
+        return {}
 
-    profiles = _parse_sdn_rl(sdn_rl)
-    if not profiles:
-        return {ARNvramType.SDN_RL.value: sdn_rl}
-
-    second = await callback(
-        endpoint=AREndpoint.FETCH_DATA, request=_ap_request(profiles)
+    items = [
+        item
+        for _, handle, _ in _parse_sdn_rl(sdn_rl)
+        for item in _ap_items(handle)
+    ]
+    ap_data = (
+        await async_fetch_values(fetch_data_callback, items) if items else {}
     )
-    ap_data = second if isinstance(second, dict) else {}
-    return {ARNvramType.SDN_RL.value: sdn_rl, **ap_data}
+    return {ARNvramType.SDN_RL: sdn_rl, **ap_data}
 
 
 def _build_network(
-    data: dict[str, Any],
+    data: dict[Any, Any],
     handle: ARNetworkHandle,
     bands: list[ARWiFiBand],
     sdn_enabled: bool,
@@ -236,7 +236,7 @@ def _build_network(
     index = _ap_index(handle.ap_prefix, handle.ap_idx)
 
     def _get(kind: ARNvramIndexType) -> Any:
-        return data.get(kind.key(index))
+        return data.get(ARNvramIndexSource(kind, index))
 
     # A network is on only when both the SDN profile and its AP group are on
     enabled = sdn_enabled and (
@@ -255,15 +255,10 @@ def _build_network(
         ARNetworkField.AP_ISOLATE: (
             raw_to_bool(_get(ARNvramIndexType.AP_AP_ISOLATE)) or False
         ),
+        **read_table(
+            data, _OPTIONAL, key=lambda kind: ARNvramIndexSource(kind, index)
+        ),
     }
-
-    ssid = Ssid.from_value_safe(_get(ARNvramIndexType.AP_SSID))
-    if ssid is not None:
-        fields[ARNetworkField.SSID] = ssid
-
-    mlo = raw_to_int(_get(ARNvramIndexType.AP_MLO))
-    if mlo is not None:
-        fields[ARNetworkField.MLO] = mlo
 
     fields.update(
         _schedule(
@@ -298,22 +293,15 @@ def _build_network(
 
 
 def translate(
-    data: dict[str, Any], bands: list[ARWiFiBand]
+    data: dict[Any, Any], bands: list[ARWiFiBand]
 ) -> dict[ARNetworkType, list[dict[ARNetworkField, Any]]]:
     """Translate raw SDN data into networks grouped by type."""
 
     result: dict[ARNetworkType, list[dict[ARNetworkField, Any]]] = {}
-    for name, prefix, apg_idx, sdn_idx, sdn_enabled in _parse_sdn_rl(
-        data.get(ARNvramType.SDN_RL.value)
+    for net_type, handle, sdn_enabled in _parse_sdn_rl(
+        data.get(ARNvramType.SDN_RL)
     ):
-        handle = ARNetworkHandle(
-            backend=ARNetworkBackend.SDN,
-            sdn_idx=sdn_idx,
-            ap_prefix=prefix,
-            ap_idx=apg_idx,
-        )
         network = _build_network(data, handle, bands, sdn_enabled)
-        net_type = ARNetworkType.from_value(name)
         result.setdefault(net_type, []).append(network)
 
     return result
@@ -321,24 +309,36 @@ def translate(
 
 def build_toggle_payload(
     raw_sdn_rl: Any, handle: ARNetworkHandle, state: bool
-) -> tuple[str, dict[str, Any]]:
-    """Build the `(rc_service, arguments)` to enable/disable an SDN profile."""
+) -> tuple[list[ARServiceInput], dict[str, Any]] | None:
+    """Build the `(services, arguments)` to enable/disable an SDN profile.
 
-    rows = _rows(raw_sdn_rl)
+    None when the profile is no longer in `sdn_rl` (deleted since the read).
+    """
+
+    rows = split_table(raw_sdn_rl)
     for cols in rows:
         if len(cols) > _COL_ENABLE and raw_to_int(cols[_COL_IDX]) == (
             handle.sdn_idx
         ):
             cols[_COL_ENABLE] = "1" if state else "0"
             break
+    else:
+        return None
 
-    new_sdn_rl = "".join("<" + ">".join(cols) for cols in rows)
-    rc_service = f"restart_wireless;restart_sdn {handle.sdn_idx};"
-    ap_enable = ARNvramIndexType.AP_ENABLE.key(
-        _ap_index(handle.ap_prefix, handle.ap_idx)
-    )
+    services: list[ARServiceInput] = [
+        ARService.WIRELESS_RESTART,
+        f"{ARService.SDN_RESTART} {handle.sdn_idx}",
+    ]
     arguments: dict[str, Any] = {
-        ARNvramType.SDN_RL.value: new_sdn_rl,
-        ap_enable: int(state),
+        ARNvramType.SDN_RL.value: "".join("<" + ">".join(c) for c in rows),
+        ARNvramIndexType.AP_ENABLE.key(
+            _ap_index(handle.ap_prefix, handle.ap_idx)
+        ): int(state),
     }
-    return rc_service, arguments
+    return services, arguments
+
+
+def toggled_items(handle: ARNetworkHandle) -> list[Any]:
+    """List the nvram items a toggle of the profile can change."""
+
+    return [ARNvramType.SDN_RL, *_ap_items(handle)]

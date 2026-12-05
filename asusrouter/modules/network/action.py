@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Any
 
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.network import legacy, sdn
-from asusrouter.modules.network.enums import (
-    ARNetworkBackend,
-    ARNetworkField,
-    ARNetworkType,
-)
+from asusrouter.modules.network.enums import ARNetworkBackend
 from asusrouter.modules.network.handle import ARNetworkHandle
 from asusrouter.modules.network.source import ARNetworkSourceUniversal
 from asusrouter.modules.nvram import (
@@ -20,27 +15,13 @@ from asusrouter.modules.nvram import (
     async_get_value,
 )
 from asusrouter.modules.service.action import (
+    ARServiceInput,
     ARServiceResult,
     async_run_service,
 )
+from asusrouter.modules.wifi.source import ARWiFiSourceUniversal
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from asusrouter.tools.identifiers import Ssid
 from asusrouter.tools.types import ARCallbackType
-
-
-def find_handle_by_ssid(
-    networks: Mapping[ARNetworkType, list[dict[ARNetworkField, Any]]],
-    ssid: Ssid | str,
-) -> ARNetworkHandle | None:
-    """Return the handle of the network matching `ssid` from read data."""
-
-    for profiles in networks.values():
-        for profile in profiles:
-            if profile.get(ARNetworkField.SSID) == ssid:
-                handle = profile.get(ARNetworkField.HANDLE)
-                if isinstance(handle, ARNetworkHandle):
-                    return handle
-    return None
 
 
 class ARNetworkAction(ARAction):
@@ -64,8 +45,8 @@ async def _build_payload(
     fetch_data_callback: ARCallbackType | None,
     handle: ARNetworkHandle,
     state: bool,
-) -> tuple[str, dict[str, Any]] | None:
-    """Build the `(rc_service, arguments)` for the backend, or None."""
+) -> tuple[list[ARServiceInput], dict[str, Any]] | None:
+    """Build the `(services, arguments)` for the backend, or None."""
 
     if handle.backend is ARNetworkBackend.SDN:
         raw_sdn_rl = await async_get_value(
@@ -95,18 +76,25 @@ async def run_action(
     if payload is None:
         return ARServiceResult(success=False)
 
-    rc_service, arguments = payload
+    services, arguments = payload
     result = await async_run_service(
         callback,
-        rc_service,
+        services,
         arguments=arguments,
         fetch_raw_callback=fetch_raw_callback,
     )
 
-    # Drop the now-stale cached networks and the SDN list read above
+    # Drop the now-stale networks and the nvram behind them; a main network
+    # toggles the radio, so the wifi source goes stale too
     if result.success and expire_callback is not None:
+        backend = (
+            sdn if action.handle.backend is ARNetworkBackend.SDN else legacy
+        )
         await expire_callback(ARNetworkSourceUniversal)
-        await async_expire_values(expire_callback, ARNvramType.SDN_RL)
+        await expire_callback(ARWiFiSourceUniversal)
+        await async_expire_values(
+            expire_callback, backend.toggled_items(action.handle)
+        )
 
     return result
 
@@ -116,6 +104,5 @@ ARCallReg.register_action(ARNetworkAction, run_action=run_action)
 
 __all__ = [
     "ARNetworkAction",
-    "find_handle_by_ssid",
     "run_action",
 ]

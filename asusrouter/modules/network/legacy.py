@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
-from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.endpoint.hooks import hook_request
+from asusrouter.modules.common.command import ARService
 from asusrouter.modules.network.common import (
     bandwidth_limit,
     mac_filter_mode,
@@ -17,68 +17,97 @@ from asusrouter.modules.network.enums import (
     ARNetworkType,
 )
 from asusrouter.modules.network.handle import ARNetworkHandle
-from asusrouter.modules.nvram import ARNvramIndexSource, ARNvramIndexType
-from asusrouter.modules.wifi import ARWiFiAuthMode, ARWiFiBand
+from asusrouter.modules.nvram import (
+    ARNvramIndexSource,
+    ARNvramIndexType,
+    async_fetch_values,
+)
+from asusrouter.modules.service.action import ARServiceInput
+from asusrouter.modules.wifi.enums import ARWiFiAuthMode, ARWiFiBand
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
 from asusrouter.tools.identifiers import Password, Ssid
+from asusrouter.tools.readers import read_table
 from asusrouter.tools.types import ARCallbackType
 
-# Per-band main network keys (`wl{unit}_*`)
-_MAIN_KEYS = (
+# Keys of both the main (`wl{unit}_*`) and guest (`wl{unit}.{slot}_*`) networks
+_SHARED_KEYS = (
+    ARNvramIndexType.WL_AP_ISOLATE,
+    ARNvramIndexType.WL_AUTH_MODE,
+    ARNvramIndexType.WL_CLOSED,
+    ARNvramIndexType.WL_CRYPTO,
+    ARNvramIndexType.WL_MACMODE,
     ARNvramIndexType.WL_SSID,
     ARNvramIndexType.WL_WPA_PSK,
-    ARNvramIndexType.WL_AUTH_MODE,
-    ARNvramIndexType.WL_CRYPTO,
-    ARNvramIndexType.WL_CLOSED,
-    ARNvramIndexType.WL_MACMODE,
+)
+_MAIN_KEYS = (
+    *_SHARED_KEYS,
     ARNvramIndexType.WL_MACLIST_X,
     ARNvramIndexType.WL_RADIO,
-    ARNvramIndexType.WL_AP_ISOLATE,
 )
-
-# Per-band guest network keys (`wl{unit}.{slot}_*`)
 _GUEST_KEYS = (
-    ARNvramIndexType.WL_SSID,
-    ARNvramIndexType.WL_WPA_PSK,
-    ARNvramIndexType.WL_AUTH_MODE,
-    ARNvramIndexType.WL_CRYPTO,
-    ARNvramIndexType.WL_CLOSED,
-    ARNvramIndexType.WL_MACMODE,
-    ARNvramIndexType.WL_MACLIST,
+    *_SHARED_KEYS,
     ARNvramIndexType.WL_BSS_ENABLED,
-    ARNvramIndexType.WL_AP_ISOLATE,
-    ARNvramIndexType.WL_LANACCESS,
+    ARNvramIndexType.WL_BW_DL,
+    ARNvramIndexType.WL_BW_ENABLED,
+    ARNvramIndexType.WL_BW_UL,
     ARNvramIndexType.WL_EXPIRE,
     ARNvramIndexType.WL_EXPIRE_TMP,
-    ARNvramIndexType.WL_BW_ENABLED,
-    ARNvramIndexType.WL_BW_DL,
-    ARNvramIndexType.WL_BW_UL,
+    ARNvramIndexType.WL_LANACCESS,
+    ARNvramIndexType.WL_MACLIST,
 )
 _GUEST_SLOTS = (1, 2, 3)
 
+# Optional network fields, set only when reported (guest-only on legacy)
+_OPTIONAL: tuple[
+    tuple[ARNvramIndexType, ARNetworkField, Callable[[Any], Any]], ...
+] = (
+    (ARNvramIndexType.WL_EXPIRE, ARNetworkField.EXPIRE, raw_to_int),
+    (
+        ARNvramIndexType.WL_EXPIRE_TMP,
+        ARNetworkField.EXPIRE_REMAINING,
+        raw_to_int,
+    ),
+    (ARNvramIndexType.WL_LANACCESS, ARNetworkField.LAN_ACCESS, raw_to_bool),
+    (
+        ARNvramIndexType.WL_WPA_PSK,
+        ARNetworkField.PASSWORD,
+        Password.from_value_safe,
+    ),
+)
 
-async def fetch(callback: ARCallbackType, wifi: dict[ARWiFiBand, int]) -> Any:
+
+def _index(unit: int, slot: int | None) -> int | str:
+    """Build the nvram index of a main (`unit`) or guest (`unit.slot`) band."""
+
+    return unit if slot is None else f"{unit}.{slot}"
+
+
+def _band_items(unit: int, slot: int | None) -> list[ARNvramIndexSource]:
+    """List every nvram item of one main or guest band."""
+
+    keys = _MAIN_KEYS if slot is None else _GUEST_KEYS
+    return [ARNvramIndexSource(kind, _index(unit, slot)) for kind in keys]
+
+
+async def async_fetch(
+    fetch_data_callback: ARCallbackType | None, wifi: dict[ARWiFiBand, int]
+) -> dict[Any, Any]:
     """Fetch the per-band main and guest nvram for all bands."""
 
     if not wifi:
-        return None
+        return {}
 
     items: list[ARNvramIndexSource] = []
     for unit in wifi.values():
-        items.extend(ARNvramIndexSource(kind, unit) for kind in _MAIN_KEYS)
+        items.extend(_band_items(unit, None))
         for slot in _GUEST_SLOTS:
-            items.extend(
-                ARNvramIndexSource(kind, f"{unit}.{slot}")
-                for kind in _GUEST_KEYS
-            )
+            items.extend(_band_items(unit, slot))
 
-    return await callback(
-        endpoint=AREndpoint.FETCH_DATA, request=hook_request(*items)
-    )
+    return await async_fetch_values(fetch_data_callback, items)
 
 
 def _new_network(
-    data: dict[str, Any],
+    data: dict[Any, Any],
     index: int | str,
     ssid: Ssid,
     maclist: ARNvramIndexType,
@@ -86,7 +115,7 @@ def _new_network(
     """Build the network-level fields for a new SSID group."""
 
     def _get(kind: ARNvramIndexType) -> Any:
-        return data.get(kind.key(index))
+        return data.get(ARNvramIndexSource(kind, index))
 
     fields: dict[ARNetworkField, Any] = {
         ARNetworkField.SSID: ssid,
@@ -101,22 +130,10 @@ def _new_network(
         ),
         ARNetworkField.BANDS: [],
         ARNetworkField.SECURITY: {},
+        **read_table(
+            data, _OPTIONAL, key=lambda kind: ARNvramIndexSource(kind, index)
+        ),
     }
-
-    password = Password.from_value_safe(_get(ARNvramIndexType.WL_WPA_PSK))
-    if password is not None:
-        fields[ARNetworkField.PASSWORD] = password
-
-    # Guest-only nvram (absent on the main network -> skipped)
-    lan_access = raw_to_bool(_get(ARNvramIndexType.WL_LANACCESS))
-    if lan_access is not None:
-        fields[ARNetworkField.LAN_ACCESS] = lan_access
-    expire = raw_to_int(_get(ARNvramIndexType.WL_EXPIRE))
-    if expire is not None:
-        fields[ARNetworkField.EXPIRE] = expire
-    remaining = raw_to_int(_get(ARNvramIndexType.WL_EXPIRE_TMP))
-    if remaining is not None:
-        fields[ARNetworkField.EXPIRE_REMAINING] = remaining
 
     fields.update(
         bandwidth_limit(
@@ -137,7 +154,7 @@ def _new_network(
 
 
 def _group(
-    data: dict[str, Any],
+    data: dict[Any, Any],
     band_specs: list[tuple[ARWiFiBand, int, int | None]],
     enable_key: ARNvramIndexType,
     maclist: ARNvramIndexType,
@@ -149,8 +166,12 @@ def _group(
     units: dict[str, list[tuple[int, int | None]]] = {}
 
     for band, unit, slot in band_specs:
-        index = unit if slot is None else f"{unit}.{slot}"
-        raw_ssid = data.get(ARNvramIndexType.WL_SSID.key(index))
+        index = _index(unit, slot)
+
+        def _get(kind: ARNvramIndexType, index: int | str = index) -> Any:
+            return data.get(ARNvramIndexSource(kind, index))
+
+        raw_ssid = _get(ARNvramIndexType.WL_SSID)
         ssid = Ssid.from_value_safe(raw_ssid)
         if ssid is None:
             continue
@@ -169,18 +190,16 @@ def _group(
 
         # Enable is per-band (main uses the radio state); the network is on
         # when any of its bands is on, so a single disabled band never hides it
-        if raw_to_bool(data.get(enable_key.key(index))):
+        if raw_to_bool(_get(enable_key)):
             network[ARNetworkField.ENABLED] = True
 
         network[ARNetworkField.BANDS].append(band)
         band_security: dict[ARNetworkField, Any] = {
             ARNetworkField.AUTH: ARWiFiAuthMode.from_value(
-                data.get(ARNvramIndexType.WL_AUTH_MODE.key(index))
+                _get(ARNvramIndexType.WL_AUTH_MODE)
             ),
         }
-        if cipher := raw_to_str(
-            data.get(ARNvramIndexType.WL_CRYPTO.key(index))
-        ):
+        if cipher := raw_to_str(_get(ARNvramIndexType.WL_CRYPTO)):
             band_security[ARNetworkField.CIPHER] = cipher
         network[ARNetworkField.SECURITY][band] = band_security
 
@@ -193,7 +212,7 @@ def _group(
 
 
 def translate(
-    data: dict[str, Any], wifi: dict[ARWiFiBand, int]
+    data: dict[Any, Any], wifi: dict[ARWiFiBand, int]
 ) -> dict[ARNetworkType, list[dict[ARNetworkField, Any]]]:
     """Translate raw per-band nvram into networks grouped by type."""
 
@@ -226,24 +245,29 @@ def translate(
 
 def build_toggle_payload(
     handle: ARNetworkHandle, state: bool
-) -> tuple[str, dict[str, Any]]:
-    """Build the `(rc_service, arguments)` to enable/disable a network."""
+) -> tuple[list[ARServiceInput], dict[str, Any]]:
+    """Build the `(services, arguments)` to enable/disable a network."""
 
     arguments: dict[str, Any] = {}
-    has_guest = False
+    services: list[ARServiceInput] = [ARService.WIRELESS_RESTART]
     for unit, slot in handle.units:
         if slot is None:
             arguments[ARNvramIndexType.WL_RADIO.key(unit)] = int(state)
             continue
-        has_guest = True
-        index = f"{unit}.{slot}"
+        index = _index(unit, slot)
         arguments[ARNvramIndexType.WL_BSS_ENABLED.key(index)] = int(state)
         if state:
             arguments[ARNvramIndexType.WL_EXPIRE.key(index)] = 0
 
-    rc_service = (
-        "restart_wireless;restart_firewall"
-        if has_guest
-        else "restart_wireless"
-    )
-    return rc_service, arguments
+    # Guest networks also need the firewall rules refreshed
+    if any(slot is not None for _, slot in handle.units):
+        services.append(ARService.FIREWALL_RESTART)
+    return services, arguments
+
+
+def toggled_items(handle: ARNetworkHandle) -> list[ARNvramIndexSource]:
+    """List the nvram items a toggle of the network can change."""
+
+    return [
+        item for unit, slot in handle.units for item in _band_items(unit, slot)
+    ]

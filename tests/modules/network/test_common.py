@@ -8,7 +8,6 @@ import pytest
 
 from asusrouter.modules.network.common import (
     bandwidth_limit,
-    decode,
     mac_filter_mode,
     read_mac_list,
 )
@@ -17,20 +16,6 @@ from asusrouter.modules.wifi import ARWiFiMacFilterMode
 from asusrouter.tools.identifiers import MacAddress
 
 _MAC = "AA:BB:CC:DD:EE:FF"
-
-
-class TestDecode:
-    """Tests for decode."""
-
-    def test_entities(self) -> None:
-        """The char entities decode to angle brackets."""
-
-        assert decode("&#60a&#62b") == "<a>b"
-
-    def test_non_string(self) -> None:
-        """A non-string decodes to empty."""
-
-        assert decode(None) == ""
 
 
 class TestReadMacList:

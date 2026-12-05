@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-from asusrouter.modules.network.action import (
-    ARNetworkAction,
-    find_handle_by_ssid,
-    run_action,
-)
+from asusrouter.modules.network.action import ARNetworkAction, run_action
 from asusrouter.modules.network.enums import (
     ARNetworkBackend,
     ARNetworkField,
@@ -32,7 +28,6 @@ __all__ = [
     "ARNetworkSourceUniversal",
     "ARNetworkType",
     "ARSDNCapability",
-    "find_handle_by_ssid",
     "fetch_state",
     "run_action",
     "translate_state",

@@ -9,29 +9,16 @@ import pytest
 
 from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.network.action import (
-    ARNetworkAction,
-    find_handle_by_ssid,
-    run_action,
-)
-from asusrouter.modules.network.enums import (
-    ARNetworkBackend,
-    ARNetworkField,
-    ARNetworkType,
-)
+from asusrouter.modules.network import legacy, sdn
+from asusrouter.modules.network.action import ARNetworkAction, run_action
+from asusrouter.modules.network.enums import ARNetworkBackend
 from asusrouter.modules.network.handle import ARNetworkHandle
 from asusrouter.modules.network.source import ARNetworkSourceUniversal
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.service.action import ARServiceResult
+from asusrouter.modules.wifi.source import ARWiFiSourceUniversal
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from asusrouter.tools.identifiers import Ssid
-
-
-def _enc(text: str) -> str:
-    """Char-encode `<`/`>` as the router does."""
-
-    return text.replace("<", "&#60").replace(">", "&#62")
-
+from tests.helpers import encode_nvram_list as _enc
 
 _SDN_RL = _enc("<1>MAINFH>1>0>0>2<3>Customized>1>0>0>4")
 
@@ -41,49 +28,6 @@ _SDN_HANDLE = ARNetworkHandle(
 _LEGACY_HANDLE = ARNetworkHandle(
     backend=ARNetworkBackend.LEGACY, units=((0, 1),)
 )
-
-
-class TestFindHandleBySsid:
-    """Tests for find_handle_by_ssid."""
-
-    _NETWORKS: dict[ARNetworkType, list[dict[ARNetworkField, Any]]] = {
-        ARNetworkType.MAINFH: [
-            {
-                ARNetworkField.SSID: Ssid("Home"),
-                ARNetworkField.HANDLE: _SDN_HANDLE,
-            }
-        ],
-        ARNetworkType.GUEST: [
-            {
-                ARNetworkField.SSID: Ssid("Guest"),
-                ARNetworkField.HANDLE: _LEGACY_HANDLE,
-            },
-            {ARNetworkField.SSID: Ssid("NoHandle")},
-        ],
-    }
-
-    def test_found_by_ssid_object(self) -> None:
-        """A matching Ssid object returns the profile's handle."""
-
-        assert (
-            find_handle_by_ssid(self._NETWORKS, Ssid("Guest"))
-            is _LEGACY_HANDLE
-        )
-
-    def test_found_by_str(self) -> None:
-        """A matching plain string returns the profile's handle."""
-
-        assert find_handle_by_ssid(self._NETWORKS, "Home") is _SDN_HANDLE
-
-    def test_not_found(self) -> None:
-        """An unknown SSID returns None."""
-
-        assert find_handle_by_ssid(self._NETWORKS, "Missing") is None
-
-    def test_match_without_handle(self) -> None:
-        """A matching profile that carries no handle returns None."""
-
-        assert find_handle_by_ssid(self._NETWORKS, "NoHandle") is None
 
 
 class TestARNetworkAction:
@@ -143,15 +87,19 @@ class TestRunAction:
         push = fetch_raw_callback.await_args.kwargs
         assert push["endpoint"] is AREndpoint.PUSH_DATA
         assert (
-            '"rc_service":"restart_wireless;restart_sdn 3;"'
+            '"rc_service":"restart_wireless;restart_sdn 3"'
             in (push["request"])
         )
         assert '"apg4_enable":1' in push["request"]
 
-    async def test_sdn_missing_list_fails(self) -> None:
-        """A missing sdn_rl fails without a push."""
+    @pytest.mark.parametrize(
+        "fetch_data_callback",
+        [AsyncMock(return_value={}), None, AsyncMock(return_value=None)],
+        ids=["missing_list", "no_data_callback", "non_dict_read"],
+    )
+    async def test_sdn_read_fails(self, fetch_data_callback: Any) -> None:
+        """An unreadable sdn_rl fails without a push."""
 
-        fetch_data_callback = AsyncMock(return_value={})
         fetch_raw_callback = AsyncMock()
         result = await run_action(
             AsyncMock(),
@@ -163,28 +111,19 @@ class TestRunAction:
         assert result == ARServiceResult(success=False)
         fetch_raw_callback.assert_not_awaited()
 
-    async def test_sdn_no_data_callback_fails(self) -> None:
-        """SDN without a data callback fails without a push."""
+    async def test_sdn_deleted_profile_fails(self) -> None:
+        """A profile gone from sdn_rl fails without a push."""
 
-        fetch_raw_callback = AsyncMock()
-        result = await run_action(
-            AsyncMock(),
-            ARNetworkAction(_SDN_HANDLE, True),
-            fetch_raw_callback=fetch_raw_callback,
+        handle = ARNetworkHandle(
+            backend=ARNetworkBackend.SDN, sdn_idx=99, ap_prefix="apg", ap_idx=4
         )
-
-        assert result == ARServiceResult(success=False)
-        fetch_raw_callback.assert_not_awaited()
-
-    async def test_sdn_non_dict_read_fails(self) -> None:
-        """A non-dict nvram reply fails without a push."""
-
-        fetch_data_callback = AsyncMock(return_value=None)
         fetch_raw_callback = AsyncMock()
         result = await run_action(
             AsyncMock(),
-            ARNetworkAction(_SDN_HANDLE, True),
-            fetch_data_callback=fetch_data_callback,
+            ARNetworkAction(handle, True),
+            fetch_data_callback=AsyncMock(
+                return_value={ARNvramType.SDN_RL: _SDN_RL}
+            ),
             fetch_raw_callback=fetch_raw_callback,
         )
 
@@ -214,15 +153,22 @@ class TestRunActionExpire:
     @pytest.mark.parametrize(
         ("reply", "expected"),
         [
-            ("NOT MODIFIED", [ARNetworkSourceUniversal, ARNvramType.SDN_RL]),
+            (
+                "NOT MODIFIED",
+                [
+                    ARNetworkSourceUniversal,
+                    ARWiFiSourceUniversal,
+                    *sdn.toggled_items(_SDN_HANDLE),
+                ],
+            ),
             (None, []),
         ],
         ids=["success", "failure"],
     )
-    async def test_expire(
+    async def test_expire_sdn(
         self, reply: str | None, expected: list[Any]
     ) -> None:
-        """Only a successful action expires the networks and the SDN list."""
+        """Only a successful action expires the sources and their nvram."""
 
         expire = AsyncMock()
         await run_action(
@@ -236,3 +182,23 @@ class TestRunActionExpire:
         )
 
         assert [call.args[0] for call in expire.await_args_list] == expected
+
+    async def test_expire_legacy(self) -> None:
+        """A legacy toggle expires the sources and the bands' nvram."""
+
+        expire = AsyncMock()
+        await run_action(
+            AsyncMock(
+                return_value={
+                    "run_service": "restart_wireless;restart_firewall"
+                }
+            ),
+            ARNetworkAction(_LEGACY_HANDLE, True),
+            expire_callback=expire,
+        )
+
+        assert [call.args[0] for call in expire.await_args_list] == [
+            ARNetworkSourceUniversal,
+            ARWiFiSourceUniversal,
+            *legacy.toggled_items(_LEGACY_HANDLE),
+        ]

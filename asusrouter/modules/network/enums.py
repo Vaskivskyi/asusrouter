@@ -37,6 +37,7 @@ class ARNetworkField(FromStrMixin, StrEnum):
     MAC_FILTER_LIST = "mac_filter_list"
     MAC_FILTER_MODE = "mac_filter_mode"
     MLO = "mlo"
+    PASSWORD = "password"
     SCHEDULE = "schedule"
     SCHEDULE_MODE = "schedule_mode"
     SECURITY = "security"
@@ -46,7 +47,6 @@ class ARNetworkField(FromStrMixin, StrEnum):
     # Security (per-band, nested under SECURITY)
     AUTH = "auth"
     CIPHER = "cipher"
-    PASSWORD = "password"
 
 
 class ARNetworkSchedule(FromIntMixin, IntEnum):

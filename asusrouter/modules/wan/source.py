@@ -257,74 +257,83 @@ _WAN_FLAT: tuple[ARNvramType, ...] = (
     ARNvramType.WATCHDOG_TARGET,
 )
 
-# Indexed (per-unit) NVRAM members for the WAN state
+# Per-unit `(attribute, kind)` tables, one per dataclass
+_ADDRESS: tuple[tuple[str, ARNvramIndexType, ARNvramIndexType], ...] = (
+    # (attribute, main kind, extra kind)
+    ("dns", ARNvramIndexType.WAN_DNS, ARNvramIndexType.WAN_DNS_X),
+    ("expires", ARNvramIndexType.WAN_EXPIRES, ARNvramIndexType.WAN_EXPIRES_X),
+    ("gateway", ARNvramIndexType.WAN_GATEWAY, ARNvramIndexType.WAN_GATEWAY_X),
+    ("ip", ARNvramIndexType.WAN_IPADDR, ARNvramIndexType.WAN_IPADDR_X),
+    ("lease", ARNvramIndexType.WAN_LEASE, ARNvramIndexType.WAN_LEASE_X),
+    ("mask", ARNvramIndexType.WAN_NETMASK, ARNvramIndexType.WAN_NETMASK_X),
+)
+_PPP: tuple[tuple[str, ARNvramIndexType], ...] = (
+    ("conn", ARNvramIndexType.WAN_PPP_CONN),
+    ("echo", ARNvramIndexType.WAN_PPP_ECHO),
+    ("echo_failure", ARNvramIndexType.WAN_PPP_ECHO_FAILURE),
+    ("echo_interval", ARNvramIndexType.WAN_PPP_ECHO_INTERVAL),
+    ("heartbeat", ARNvramIndexType.WAN_HEARTBEAT),
+    ("pppoe_ac", ARNvramIndexType.WAN_PPPOE_AC),
+    ("pppoe_hostuniq", ARNvramIndexType.WAN_PPPOE_HOSTUNIQ),
+    ("pppoe_idletime", ARNvramIndexType.WAN_PPPOE_IDLETIME),
+    ("pppoe_mru", ARNvramIndexType.WAN_PPPOE_MRU),
+    ("pppoe_mtu", ARNvramIndexType.WAN_PPPOE_MTU),
+    ("pppoe_options", ARNvramIndexType.WAN_PPPOE_OPTIONS),
+    ("pppoe_service", ARNvramIndexType.WAN_PPPOE_SERVICE),
+)
+_SOFTWIRE: tuple[tuple[str, ARNvramIndexType], ...] = (
+    ("dslite_mode", ARNvramIndexType.WAN_S46_DSLITE_MODE),
+    ("dslite_service", ARNvramIndexType.WAN_S46_DSLITE_SVC),
+    ("ea_len", ARNvramIndexType.WAN_S46_EALEN),
+    ("offset", ARNvramIndexType.WAN_S46_OFFSET),
+    ("peer", ARNvramIndexType.WAN_S46_PEER),
+    ("prefix4", ARNvramIndexType.WAN_S46_PREFIX4),
+    ("prefix4_len", ARNvramIndexType.WAN_S46_PREFIX4LEN),
+    ("prefix6", ARNvramIndexType.WAN_S46_PREFIX6),
+    ("prefix6_len", ARNvramIndexType.WAN_S46_PREFIX6LEN),
+    ("psid", ARNvramIndexType.WAN_S46_PSID),
+    ("psid_len", ARNvramIndexType.WAN_S46_PSIDLEN),
+)
+_UNIT: tuple[tuple[str, ARNvramIndexType], ...] = (
+    ("aux_state", ARNvramIndexType.WAN_STATE_AUX),
+    ("client_id", ARNvramIndexType.WAN_CLIENTID),
+    ("hostname", ARNvramIndexType.WAN_HOSTNAME),
+    ("isp_country", ARNvramIndexType.WAN_ISP_COUNTRY),
+    ("isp_list", ARNvramIndexType.WAN_ISP_LIST),
+    ("isp_num", ARNvramIndexType.WAN_ISP_NUM),
+    ("mac_clone", ARNvramIndexType.WAN_MAC_CLONE),
+    ("mtu", ARNvramIndexType.WAN_MTU),
+    ("protocol", ARNvramIndexType.WAN_PROTO),
+    ("real_ip", ARNvramIndexType.WAN_REALIP),
+    ("routing_isp", ARNvramIndexType.WAN_ROUTING_ISP),
+    ("state", ARNvramIndexType.WAN_STATE),
+    ("stop_reason", ARNvramIndexType.WAN_STATE_SUB),
+    ("vendor_id", ARNvramIndexType.WAN_VENDORID),
+)
+_UNIT_FLAGS: tuple[tuple[str, ARNvramIndexType], ...] = (
+    ("dhcp_enable", ARNvramIndexType.WAN_DHCP_ENABLE),
+    ("dns_auto", ARNvramIndexType.WAN_DNS_ENABLE),
+    ("enable", ARNvramIndexType.WAN_ENABLE),
+    ("nat", ARNvramIndexType.WAN_NAT),
+    ("primary", ARNvramIndexType.WAN_PRIMARY),
+    ("real_ip_state", ARNvramIndexType.WAN_REALIP_STATE),
+    ("routing_isp_enable", ARNvramIndexType.WAN_ROUTING_ISP_ENABLE),
+)
+_UNIT_DNS = (ARNvramIndexType.WAN_DNS1, ARNvramIndexType.WAN_DNS2)
+_VLAN: tuple[tuple[str, ARNvramIndexType], ...] = (
+    ("tagged", ARNvramIndexType.WAN_DOT1Q),
+    ("vid", ARNvramIndexType.WAN_VID),
+)
+
+# Indexed (per-unit) NVRAM members for the WAN state, from the tables
 _WAN_INDEXED: tuple[ARNvramIndexType, ...] = (
-    # Status
-    ARNvramIndexType.WAN_DOT1Q,
-    ARNvramIndexType.WAN_ENABLE,
-    ARNvramIndexType.WAN_PRIMARY,
-    ARNvramIndexType.WAN_PROTO,
-    ARNvramIndexType.WAN_REALIP,
-    ARNvramIndexType.WAN_REALIP_STATE,
-    ARNvramIndexType.WAN_STATE,
-    ARNvramIndexType.WAN_STATE_AUX,
-    ARNvramIndexType.WAN_STATE_SUB,
-    ARNvramIndexType.WAN_VID,
-    # Addresses
-    ARNvramIndexType.WAN_DNS,
-    ARNvramIndexType.WAN_DNS_X,
-    ARNvramIndexType.WAN_EXPIRES,
-    ARNvramIndexType.WAN_EXPIRES_X,
-    ARNvramIndexType.WAN_GATEWAY,
-    ARNvramIndexType.WAN_GATEWAY_X,
-    ARNvramIndexType.WAN_IPADDR,
-    ARNvramIndexType.WAN_IPADDR_X,
-    ARNvramIndexType.WAN_LEASE,
-    ARNvramIndexType.WAN_LEASE_X,
-    ARNvramIndexType.WAN_NETMASK,
-    ARNvramIndexType.WAN_NETMASK_X,
-    # Connection config
-    ARNvramIndexType.WAN_CLIENTID,
-    ARNvramIndexType.WAN_DHCP_ENABLE,
-    ARNvramIndexType.WAN_DNS1,
-    ARNvramIndexType.WAN_DNS2,
-    ARNvramIndexType.WAN_DNS_ENABLE,
-    ARNvramIndexType.WAN_HOSTNAME,
-    ARNvramIndexType.WAN_MAC_CLONE,
-    ARNvramIndexType.WAN_MTU,
-    ARNvramIndexType.WAN_NAT,
-    ARNvramIndexType.WAN_VENDORID,
-    # ISP routing
-    ARNvramIndexType.WAN_ISP_COUNTRY,
-    ARNvramIndexType.WAN_ISP_LIST,
-    ARNvramIndexType.WAN_ISP_NUM,
-    ARNvramIndexType.WAN_ROUTING_ISP,
-    ARNvramIndexType.WAN_ROUTING_ISP_ENABLE,
-    # PPP
-    ARNvramIndexType.WAN_HEARTBEAT,
-    ARNvramIndexType.WAN_PPPOE_AC,
-    ARNvramIndexType.WAN_PPPOE_HOSTUNIQ,
-    ARNvramIndexType.WAN_PPPOE_IDLETIME,
-    ARNvramIndexType.WAN_PPPOE_MRU,
-    ARNvramIndexType.WAN_PPPOE_MTU,
-    ARNvramIndexType.WAN_PPPOE_OPTIONS,
-    ARNvramIndexType.WAN_PPPOE_SERVICE,
-    ARNvramIndexType.WAN_PPP_CONN,
-    ARNvramIndexType.WAN_PPP_ECHO,
-    ARNvramIndexType.WAN_PPP_ECHO_FAILURE,
-    ARNvramIndexType.WAN_PPP_ECHO_INTERVAL,
-    # Softwire
-    ARNvramIndexType.WAN_S46_DSLITE_MODE,
-    ARNvramIndexType.WAN_S46_DSLITE_SVC,
-    ARNvramIndexType.WAN_S46_EALEN,
-    ARNvramIndexType.WAN_S46_OFFSET,
-    ARNvramIndexType.WAN_S46_PEER,
-    ARNvramIndexType.WAN_S46_PREFIX4,
-    ARNvramIndexType.WAN_S46_PREFIX4LEN,
-    ARNvramIndexType.WAN_S46_PREFIX6,
-    ARNvramIndexType.WAN_S46_PREFIX6LEN,
-    ARNvramIndexType.WAN_S46_PSID,
-    ARNvramIndexType.WAN_S46_PSIDLEN,
+    *(kind for _, main, extra in _ADDRESS for kind in (main, extra)),
+    *(
+        kind
+        for table in (_PPP, _SOFTWIRE, _UNIT, _UNIT_FLAGS, _VLAN)
+        for _, kind in table
+    ),
+    *_UNIT_DNS,
 )
 
 
@@ -349,24 +358,6 @@ ARWanSourceUniversal: ARWanSource = ARWanSource()
 
 _Indexed = dict[tuple[ARNvramIndexType, int | str], Any]
 
-# Per-unit address members, ordered as the `ARWanAddress` fields use them
-_ADDR_MAIN: tuple[ARNvramIndexType, ...] = (
-    ARNvramIndexType.WAN_DNS,
-    ARNvramIndexType.WAN_EXPIRES,
-    ARNvramIndexType.WAN_GATEWAY,
-    ARNvramIndexType.WAN_IPADDR,
-    ARNvramIndexType.WAN_LEASE,
-    ARNvramIndexType.WAN_NETMASK,
-)
-_ADDR_EXTRA: tuple[ARNvramIndexType, ...] = (
-    ARNvramIndexType.WAN_DNS_X,
-    ARNvramIndexType.WAN_EXPIRES_X,
-    ARNvramIndexType.WAN_GATEWAY_X,
-    ARNvramIndexType.WAN_IPADDR_X,
-    ARNvramIndexType.WAN_LEASE_X,
-    ARNvramIndexType.WAN_NETMASK_X,
-)
-
 
 def _idx(
     indexed: _Indexed,
@@ -378,6 +369,20 @@ def _idx(
 
     value = indexed.get((kind, index))
     return default if value is None else value
+
+
+def _read(
+    indexed: _Indexed,
+    index: int,
+    table: tuple[tuple[str, ARNvramIndexType], ...],
+) -> dict[str, Any]:
+    """Read a `(attribute, kind)` table; absent values keep the defaults."""
+
+    return {
+        attr: value
+        for attr, kind in table
+        if (value := indexed.get((kind, index))) is not None
+    }
 
 
 def _parse_lb_ratio(raw: Any) -> tuple[int, int] | None:
@@ -401,54 +406,18 @@ def _build_address(
 ) -> ARWanAddress:
     """Build a WAN address block for a unit (main or extra set)."""
 
-    dns, expires, gateway, ipaddr, lease, netmask = (
-        _ADDR_EXTRA if extra else _ADDR_MAIN
+    table = tuple(
+        (attr, extra_kind if extra else main_kind)
+        for attr, main_kind, extra_kind in _ADDRESS
     )
-
-    return ARWanAddress(
-        ip=_idx(indexed, ipaddr, index),
-        gateway=_idx(indexed, gateway, index),
-        mask=_idx(indexed, netmask, index),
-        dns=_idx(indexed, dns, index, []),
-        lease=_idx(indexed, lease, index),
-        expires=_idx(indexed, expires, index),
-    )
+    return ARWanAddress(**_read(indexed, index, table))
 
 
 def _build_vlan(indexed: _Indexed, index: int) -> ARWanVlan:
     """Build the VLAN config for a unit."""
 
-    return ARWanVlan(
-        tagged=bool(_idx(indexed, ARNvramIndexType.WAN_DOT1Q, index)),
-        vid=_idx(indexed, ARNvramIndexType.WAN_VID, index),
-    )
-
-
-def _build_ppp(indexed: _Indexed, index: int) -> ARWanPPP:
-    """Build the PPP / PPPoE config for a unit."""
-
-    return ARWanPPP(
-        echo=_idx(indexed, ARNvramIndexType.WAN_PPP_ECHO, index),
-        echo_interval=_idx(
-            indexed, ARNvramIndexType.WAN_PPP_ECHO_INTERVAL, index
-        ),
-        echo_failure=_idx(
-            indexed, ARNvramIndexType.WAN_PPP_ECHO_FAILURE, index
-        ),
-        conn=_idx(indexed, ARNvramIndexType.WAN_PPP_CONN, index),
-        heartbeat=_idx(indexed, ARNvramIndexType.WAN_HEARTBEAT, index),
-        pppoe_ac=_idx(indexed, ARNvramIndexType.WAN_PPPOE_AC, index),
-        pppoe_hostuniq=_idx(
-            indexed, ARNvramIndexType.WAN_PPPOE_HOSTUNIQ, index
-        ),
-        pppoe_idletime=_idx(
-            indexed, ARNvramIndexType.WAN_PPPOE_IDLETIME, index
-        ),
-        pppoe_mru=_idx(indexed, ARNvramIndexType.WAN_PPPOE_MRU, index),
-        pppoe_mtu=_idx(indexed, ARNvramIndexType.WAN_PPPOE_MTU, index),
-        pppoe_options=_idx(indexed, ARNvramIndexType.WAN_PPPOE_OPTIONS, index),
-        pppoe_service=_idx(indexed, ARNvramIndexType.WAN_PPPOE_SERVICE, index),
-    )
+    values = _read(indexed, index, _VLAN)
+    return ARWanVlan(tagged=bool(values.get("tagged")), vid=values.get("vid"))
 
 
 def _build_softwire(
@@ -457,21 +426,9 @@ def _build_softwire(
     """Build the Softwire46 config for a unit (global AFTR/B4 included)."""
 
     return ARWanSoftwire(
-        dslite_mode=_idx(indexed, ARNvramIndexType.WAN_S46_DSLITE_MODE, index),
-        dslite_service=_idx(
-            indexed, ARNvramIndexType.WAN_S46_DSLITE_SVC, index
-        ),
+        **_read(indexed, index, _SOFTWIRE),
         aftr=values.get(ARNvramType.WAN_S46_AFTR),
         b4addr=values.get(ARNvramType.WAN_S46_B4ADDR),
-        peer=_idx(indexed, ARNvramIndexType.WAN_S46_PEER, index),
-        prefix4=_idx(indexed, ARNvramIndexType.WAN_S46_PREFIX4, index),
-        prefix4_len=_idx(indexed, ARNvramIndexType.WAN_S46_PREFIX4LEN, index),
-        prefix6=_idx(indexed, ARNvramIndexType.WAN_S46_PREFIX6, index),
-        prefix6_len=_idx(indexed, ARNvramIndexType.WAN_S46_PREFIX6LEN, index),
-        ea_len=_idx(indexed, ARNvramIndexType.WAN_S46_EALEN, index),
-        offset=_idx(indexed, ARNvramIndexType.WAN_S46_OFFSET, index),
-        psid=_idx(indexed, ARNvramIndexType.WAN_S46_PSID, index),
-        psid_len=_idx(indexed, ARNvramIndexType.WAN_S46_PSIDLEN, index),
     )
 
 
@@ -484,71 +441,24 @@ def _build_unit(
         ARNvramType.LINK_WAN0 if index == 0 else ARNvramType.LINK_WAN1
     )
 
-    dns_servers = [
-        dns
-        for dns in (
-            _idx(indexed, ARNvramIndexType.WAN_DNS1, index),
-            _idx(indexed, ARNvramIndexType.WAN_DNS2, index),
-        )
-        if dns is not None
-    ]
+    fields: dict[str, Any] = _read(indexed, index, _UNIT)
+    for attr, kind in _UNIT_FLAGS:
+        fields[attr] = bool(_idx(indexed, kind, index))
 
     return ARWanUnit(
         index=index,
-        enable=bool(_idx(indexed, ARNvramIndexType.WAN_ENABLE, index)),
-        primary=bool(_idx(indexed, ARNvramIndexType.WAN_PRIMARY, index)),
-        protocol=_idx(
-            indexed,
-            ARNvramIndexType.WAN_PROTO,
-            index,
-            ARConnectionMethod.UNKNOWN,
-        ),
-        state=_idx(
-            indexed,
-            ARNvramIndexType.WAN_STATE,
-            index,
-            ARWanState.UNKNOWN,
-        ),
-        stop_reason=_idx(
-            indexed,
-            ARNvramIndexType.WAN_STATE_SUB,
-            index,
-            ARWanStopReason.UNKNOWN,
-        ),
-        aux_state=_idx(
-            indexed,
-            ARNvramIndexType.WAN_STATE_AUX,
-            index,
-            ARWanAuxState.UNKNOWN,
-        ),
+        **fields,
         link=bool(values.get(link_member)),
-        real_ip=_idx(indexed, ARNvramIndexType.WAN_REALIP, index),
-        real_ip_state=bool(
-            _idx(indexed, ARNvramIndexType.WAN_REALIP_STATE, index)
-        ),
         main=_build_address(indexed, index, extra=False),
         extra=_build_address(indexed, index, extra=True),
-        mtu=_idx(indexed, ARNvramIndexType.WAN_MTU, index),
-        nat=bool(_idx(indexed, ARNvramIndexType.WAN_NAT, index)),
-        dhcp_enable=bool(
-            _idx(indexed, ARNvramIndexType.WAN_DHCP_ENABLE, index)
-        ),
-        dns_auto=bool(_idx(indexed, ARNvramIndexType.WAN_DNS_ENABLE, index)),
-        dns_servers=dns_servers,
-        hostname=_idx(indexed, ARNvramIndexType.WAN_HOSTNAME, index),
-        client_id=_idx(indexed, ARNvramIndexType.WAN_CLIENTID, index),
-        vendor_id=_idx(indexed, ARNvramIndexType.WAN_VENDORID, index),
-        mac_clone=_idx(indexed, ARNvramIndexType.WAN_MAC_CLONE, index),
+        dns_servers=[
+            dns
+            for kind in _UNIT_DNS
+            if (dns := _idx(indexed, kind, index)) is not None
+        ],
         vlan=_build_vlan(indexed, index),
-        ppp=_build_ppp(indexed, index),
+        ppp=ARWanPPP(**_read(indexed, index, _PPP)),
         softwire=_build_softwire(values, indexed, index),
-        routing_isp=_idx(indexed, ARNvramIndexType.WAN_ROUTING_ISP, index),
-        routing_isp_enable=bool(
-            _idx(indexed, ARNvramIndexType.WAN_ROUTING_ISP_ENABLE, index)
-        ),
-        isp_country=_idx(indexed, ARNvramIndexType.WAN_ISP_COUNTRY, index),
-        isp_list=_idx(indexed, ARNvramIndexType.WAN_ISP_LIST, index),
-        isp_num=_idx(indexed, ARNvramIndexType.WAN_ISP_NUM, index),
     )
 
 
@@ -622,7 +532,7 @@ async def fetch_state(
 def translate_state(data: Any, **kwargs: Any) -> ARWan:
     """Translate the fetched WAN state into an `ARWan`."""
 
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or not data:
         return ARWan()
 
     # Re-key indexed values by (kind, index) once, so per-field lookups

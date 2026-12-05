@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from asusrouter.modules.network.enums import ARNetworkField
-from asusrouter.modules.wifi import ARWiFiMacFilterMode
+from asusrouter.modules.wifi.enums import ARWiFiMacFilterMode
 from asusrouter.tools.converters.raw import raw_to_bool
 from asusrouter.tools.identifiers.mac import MacAddress
 from asusrouter.tools.readers.nvram_list import decode
