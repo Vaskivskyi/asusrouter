@@ -7,7 +7,11 @@ from asusrouter.tools.units.base import (
     is_non_negative,
     read_as_base,
 )
-from asusrouter.tools.units.data import DataUnitConverter, UnitOfData
+from asusrouter.tools.units.data import (
+    DataUnitConverter,
+    UnitOfData,
+    read_data,
+)
 from asusrouter.tools.units.data_rate import (
     DataRateUnitConverter,
     UnitOfDataRate,
@@ -25,5 +29,6 @@ __all__ = [
     "UnitOfTime",
     "is_non_negative",
     "read_as_base",
+    "read_data",
     "read_data_rate",
 ]

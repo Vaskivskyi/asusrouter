@@ -58,23 +58,6 @@ class TestSource:
 
         assert issubclass(ARClientsCountSource, ARDataSource)
 
-    def test_equal_by_target(self) -> None:
-        """Instances are equal by their target MAC."""
-
-        assert ARClientsCountSource() == ARClientsCountSource()
-        assert hash(ARClientsCountSource()) == hash(ARClientsCountSource())
-        assert ARClientsCountSource(_NODE) == ARClientsCountSource(_NODE)
-        assert ARClientsCountSource(_NODE) != ARClientsCountSource()
-
-    def test_target_setter(self) -> None:
-        """The target is parsed to a MAC, settable after init."""
-
-        source = ARClientsCountSource()
-        assert source.target is None
-
-        source.target = _NODE
-        assert source.target == MacAddress(_NODE)
-
     def test_repr(self) -> None:
         """Repr identifies the source and its target."""
 

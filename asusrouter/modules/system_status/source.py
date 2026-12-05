@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-import time
 from typing import Any, NamedTuple
 
 from asusrouter.config.connection import ARConnectionConfigKey as ARCCKey
 from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
-from asusrouter.modules.source import ARDataSource
+from asusrouter.modules.endpoint.diagnostics import (
+    diag_window,
+    read_diag_contents,
+)
+from asusrouter.modules.endpoint.hooks import ARHook, hook_value
+from asusrouter.modules.source import ARTargetedSource
 from asusrouter.modules.system_status import legacy
 from asusrouter.modules.system_status.enums import ARSystemType
 from asusrouter.modules.system_status.legacy import CpuCounters
@@ -19,11 +23,7 @@ from asusrouter.tools.identifiers import MacAddress
 from asusrouter.tools.types import ARCallbackType
 from asusrouter.tools.writers import dict_to_request
 
-# Diagnostics window: newest of several points (a single point is
-# unreliable for sparse nodes); 60/30 matches the device dashboard
 _DIAG_DB = "sys_detect"
-_DIAG_DURATION = 60
-_DIAG_POINT = 30
 _DIAG_REQUEST_TYPE = get_endpoint_request_type(
     AREndpoint.FETCH_DIAGNOSTICS_DATA
 )
@@ -56,7 +56,7 @@ _DIAG_NODE = "node_mac"
 _DIAG_CONTENT = ";".join((_DIAG_NODE, *(name for name, *_ in _METRICS)))
 
 
-class ARSystemStatusSource(ARDataSource):
+class ARSystemStatusSource(ARTargetedSource):
     """AsusRouter system status data source.
 
     Optionally targets a device by MAC; without a target every node is
@@ -68,24 +68,10 @@ class ARSystemStatusSource(ARDataSource):
     def __init__(self, target: Any = None) -> None:
         """Initialize the source with an optional target MAC."""
 
-        super().__init__()
+        super().__init__(target)
 
-        self._target: MacAddress | None = None
-        self.target = target
         # Previous legacy cpu counters for usage deltas
         self._prev_cpu: CpuCounters | None = None
-
-    @property
-    def target(self) -> MacAddress | None:
-        """Get the target MAC address."""
-
-        return self._target
-
-    @target.setter
-    def target(self, value: Any) -> None:
-        """Set the target MAC address."""
-
-        self._target = MacAddress.from_value_safe(value)
 
     def stash_cpu(self, counters: CpuCounters) -> CpuCounters | None:
         """Store the current cpu counters, returning the previous ones."""
@@ -93,11 +79,6 @@ class ARSystemStatusSource(ARDataSource):
         prev = self._prev_cpu
         self._prev_cpu = counters
         return prev
-
-    def _key(self) -> tuple[Any, ...]:
-        """Key by the target MAC."""
-
-        return (self._target,)
 
 
 # Universal instance - preferred (targets all nodes)
@@ -119,9 +100,7 @@ def _build_request(target: MacAddress | None) -> str:
     """Build the diagnostics request for the target, else every node."""
 
     request: dict[str, Any] = {
-        "ts": int(time.time()),
-        "duration": _DIAG_DURATION,
-        "point": _DIAG_POINT,
+        **diag_window(),
         "db": _DIAG_DB,
         "content": _DIAG_CONTENT,
     }
@@ -139,8 +118,8 @@ async def _get_modern(
         endpoint=AREndpoint.FETCH_DIAGNOSTICS_DATA,
         request=_build_request(target),
     )
-    contents = data.get("contents") if isinstance(data, dict) else None
-    if not isinstance(contents, list):
+    contents = read_diag_contents(data)
+    if contents is None:
         return {}
 
     nodes: dict[str, Any] = {}
@@ -164,8 +143,8 @@ async def _get_legacy(
     if not isinstance(data, dict):
         return {}
 
-    now = legacy.parse_cpu(data.get("cpu_usage") or {})
-    ram = legacy.parse_ram(data.get("memory_usage") or {})
+    now = legacy.parse_cpu(hook_value(data, ARHook.CPU_USAGE) or {})
+    ram = legacy.parse_ram(hook_value(data, ARHook.MEMORY_USAGE) or {})
     if not now and not ram:
         return {}
 

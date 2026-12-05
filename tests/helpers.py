@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from asusrouter.connection import Connection
 from asusrouter.modules.source import ARDataSource, ARDataStateDynamic
+from asusrouter.tools.units import DataUnitConverter, UnitOfData
 
 AsyncPatch = Callable[..., AsyncMock]
 SyncPatch = Callable[..., Mock]
@@ -91,6 +92,9 @@ def assert_state_not_updated(state: ARDataStateDynamic) -> None:
 
     cast(Mock, state.update).assert_not_called()
 
+
+# Bytes in one KiB
+KIB = DataUnitConverter.convert(1, UnitOfData.KIBIBYTE, UnitOfData.BYTE)
 
 TCONST_HOST = "localhost"
 TCONST_USER = "user"

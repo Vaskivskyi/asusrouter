@@ -154,6 +154,12 @@ class TestTranslateState:
             S.LOAD_AVERAGE: {1: 1.98, 5: 2.04, 15: 2.01},
         }
 
+    def test_jffs_not_text(self) -> None:
+        """A non-text JFFS value is skipped, not a crash."""
+
+        data = {"mem_stats_arr": ["1"] * 7 + [None]}
+        assert M.JFFS_FREE not in translate_state(data)[S.MEMORY]
+
     def test_full_from_388_7(self) -> None:
         """From 388.7: single-value JFFS free, plus used and available."""
 

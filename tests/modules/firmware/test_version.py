@@ -18,6 +18,7 @@ _STOCK_BIG_MINOR = ARFirmware((3, 0, 0, 4), 390, 8, "gA")
 _STOCK_BIG_BUILD = ARFirmware((3, 0, 0, 4), 388, 10, "gA")
 _STOCK_ALT_REV = ARFirmware((3, 0, 0, 4), 388, 8, "gB")
 _STOCK_NO_REV = ARFirmware((3, 0, 0, 4), 388, 8)
+_STOCK_BETA_NEWER = ARFirmware((9, 0, 0, 4), 388, 10, "gA")
 _MERLIN_BASE = ARFirmware((3, 0, 0, 4), 388, 8, 2, True)
 _MERLIN_BIG_REV = ARFirmware((3, 0, 0, 4), 388, 8, 7, True)
 _MERLIN_NO_ROG = ARFirmware((3, 0, 0, 4), 388, 8, 2, False)
@@ -474,6 +475,9 @@ class TestARFirmwareLt:
             # Different major (compared by [1:])
             (_STOCK_BASE, _STOCK_BIG_MAJOR, True),
             (_STOCK_BIG_MAJOR, _STOCK_BASE, False),
+            # Beta prefix ignored, newer build wins
+            (_STOCK_BASE, _STOCK_BETA_NEWER, True),
+            (_STOCK_BETA_NEWER, _STOCK_BASE, False),
             # Different minor
             (_STOCK_BIG_MINOR, _STOCK_BASE, False),
             (_STOCK_BASE, _STOCK_BIG_MINOR, True),

@@ -10,6 +10,7 @@ from typing import Any
 from asusrouter.modules.action import async_start_run
 from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
+from asusrouter.modules.endpoint.diagnostics import read_diag_contents
 from asusrouter.modules.nvram import ARNvramType, async_get_value
 from asusrouter.modules.ping.action import ARPingAction
 from asusrouter.modules.ping.enums import ARPingStatus
@@ -159,7 +160,7 @@ async def fetch_state(
         endpoint=AREndpoint.FETCH_DIAGNOSTICS_DATA,
         request=_build_request(),
     )
-    contents = data.get("contents") if isinstance(data, dict) else None
+    contents = read_diag_contents(data)
     if not contents:
         return {}
 

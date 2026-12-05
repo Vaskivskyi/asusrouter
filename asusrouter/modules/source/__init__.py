@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.tools.enum import FromStrMixin
+from asusrouter.tools.identifiers import MacAddress
 from asusrouter.tools.types import ARCallableType, ARKeyedMixin
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,6 +30,38 @@ class ARDataSource(ARKeyedMixin):
 
     def __init__(self) -> None:
         """Initialize the data source."""
+
+
+class ARTargetedSource(ARDataSource):
+    """Data source for an optional device, keyed by its MAC.
+
+    Without a target the source covers every node.
+    """
+
+    def __init__(self, target: Any = None) -> None:
+        """Initialize the source with an optional target MAC."""
+
+        super().__init__()
+
+        self._target: MacAddress | None = None
+        self.target = target
+
+    @property
+    def target(self) -> MacAddress | None:
+        """Get the target MAC address."""
+
+        return self._target
+
+    @target.setter
+    def target(self, value: Any) -> None:
+        """Set the target MAC address."""
+
+        self._target = MacAddress.from_value_safe(value)
+
+    def _key(self) -> tuple[Any, ...]:
+        """Key by the target MAC."""
+
+        return (self._target,)
 
 
 # Empty abstract base - UNKNOWN lives in subclasses (an enum with

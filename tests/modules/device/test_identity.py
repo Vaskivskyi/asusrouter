@@ -407,7 +407,14 @@ class TestARDeviceIdentityBuild:
         identity = ARDeviceIdentity.build(data)
 
         assert isinstance(identity, ARDeviceIdentity)
-        assert identity.support is support_data
+        # Recovery fills the identity copy, the cached support is untouched
+        assert identity.support is not support_data
+        assert identity.support[ARSupportType.WIFI_CAPABILITIES][
+            ARWiFiCapability.UNITS
+        ] == (0, 1)
+        assert support_data == {
+            ARSupportType.WIFI_CAPABILITIES: {ARWiFiCapability.UNITS: (0, 1)}
+        }
         assert identity.firmware.major == (3, 0, 0, 4)
         assert identity.firmware.minor == 388
         assert identity.firmware.build == 40456

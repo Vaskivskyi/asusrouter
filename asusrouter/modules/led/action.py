@@ -85,14 +85,14 @@ async def run_action(
     if not result.success:
         return result
 
-    # Wait until state is settled
-    if fetch_data_callback is not None:
-        if not await _async_wait_settled(fetch_data_callback, action.state):
-            _LOGGER.debug("LED state did not settle after the switch")
-    elif expire_callback is not None:
-        # Without a data callback, drop the stale cache for the next read
+    # Drop the stale cache, then wait until state is settled
+    if expire_callback is not None:
         await expire_callback(ARLedSourceUniversal)
         await async_expire_values(expire_callback, LED_REQUEST)
+    if fetch_data_callback is not None and not await _async_wait_settled(
+        fetch_data_callback, action.state
+    ):
+        _LOGGER.debug("LED state did not settle after the switch")
 
     return result
 

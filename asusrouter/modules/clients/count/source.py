@@ -2,56 +2,28 @@
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 from asusrouter.modules.clients.model import ARClientsCount
 from asusrouter.modules.clients.translate import build_clients
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
+from asusrouter.modules.endpoint.diagnostics import diag_window
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request
-from asusrouter.modules.source import ARDataSource
+from asusrouter.modules.source import ARTargetedSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.identifiers import MacAddress
 from asusrouter.tools.types import ARCallbackType
 from asusrouter.tools.writers import dict_to_request
 
-# Diagnostics window: newest of several points; 60/30 matches the device
-_DIAG_DURATION = 60
-_DIAG_POINT = 30
 _DIAG_REQUEST_TYPE = get_endpoint_request_type(
     AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT
 )
 
 
-class ARClientsCountSource(ARDataSource):
+class ARClientsCountSource(ARTargetedSource):
     """Connected clients count data source."""
-
-    def __init__(self, target: Any = None) -> None:
-        """Initialize the source with an optional target MAC."""
-
-        super().__init__()
-
-        self._target: MacAddress | None = None
-        self.target = target
-
-    @property
-    def target(self) -> MacAddress | None:
-        """Get the target MAC address."""
-
-        return self._target
-
-    @target.setter
-    def target(self, value: Any) -> None:
-        """Set the target MAC address."""
-
-        self._target = MacAddress.from_value_safe(value)
-
-    def _key(self) -> tuple[Any, ...]:
-        """Key by the target MAC."""
-
-        return (self._target,)
 
 
 # Universal instance - preferred (targets all nodes)
@@ -62,12 +34,7 @@ def _build_request(mac: MacAddress) -> str:
     """Build the active-client diagnostics request for one node MAC."""
 
     return dict_to_request(
-        {
-            "ts": int(time.time()),
-            "duration": _DIAG_DURATION,
-            "point": _DIAG_POINT,
-            "node_mac": mac.as_asus(),
-        },
+        {**diag_window(), "node_mac": mac.as_asus()},
         request_type=_DIAG_REQUEST_TYPE,
     )
 
