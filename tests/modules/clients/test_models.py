@@ -1,8 +1,8 @@
-"""Tests for the clients model."""
+"""Tests for the clients models."""
 
 from __future__ import annotations
 
-from asusrouter.modules.clients.model import (
+from asusrouter.modules.clients.models import (
     ARClient,
     ARClientConnection,
     ARClientGroupState,

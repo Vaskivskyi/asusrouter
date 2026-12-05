@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import json
 from typing import Any, Protocol, cast
 from unittest.mock import AsyncMock, Mock, patch
 
 from asusrouter.connection import Connection
+from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.source import ARDataSource, ARDataStateDynamic
 from asusrouter.tools.units import DataUnitConverter, UnitOfData
 
@@ -101,6 +103,21 @@ def encode_nvram_list(text: str) -> str:
     """Char-encode `<`/`>` of a nvram list as the router does."""
 
     return text.replace("<", "&#60").replace(">", "&#62")
+
+
+def service_poster(service: str) -> AsyncMock:
+    """Build a push callback that reports the given service ran."""
+
+    return AsyncMock(return_value={"run_service": service})
+
+
+def pushed_payload(callback: AsyncMock) -> dict[str, Any]:
+    """Decode the PUSH_DATA request body a callback received."""
+
+    assert callback.await_args is not None
+    kwargs = callback.await_args.kwargs
+    assert kwargs["endpoint"] is AREndpoint.PUSH_DATA
+    return cast(dict[str, Any], json.loads(kwargs["request"]))
 
 
 TCONST_HOST = "localhost"

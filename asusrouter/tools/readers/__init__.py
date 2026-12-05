@@ -8,6 +8,7 @@ from asusrouter.tools.readers.nvram_list import (
     decode,
     get_field,
     split_fields,
+    split_parallel,
     split_rows,
     split_table,
 )
@@ -29,6 +30,7 @@ __all__ = [
     "read_netdev",
     "read_table",
     "split_fields",
+    "split_parallel",
     "split_rows",
     "split_table",
 ]

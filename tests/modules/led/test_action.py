@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.firmware import ARFirmwareType
 from asusrouter.modules.led import action as action_module
 from asusrouter.modules.led.action import (
@@ -20,6 +18,7 @@ from asusrouter.modules.led.action import (
 from asusrouter.modules.led.enums import ARLedField
 from asusrouter.modules.led.source import ARLedSourceUniversal
 from asusrouter.modules.nvram import ARNvramType
+from tests.helpers import pushed_payload, service_poster
 
 
 def _identity(firmware_type: ARFirmwareType) -> MagicMock:
@@ -37,25 +36,11 @@ def _fast_poll(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(action_module, "_POLL_INTERVAL", 0)
 
 
-def _poster(service: str = "start_ctrl_led") -> AsyncMock:
-    """Build a push callback that reports the given service ran."""
-
-    return AsyncMock(return_value={"run_service": service})
-
-
 def _data(*states: Any) -> AsyncMock:
     """Build a forcing get-data callback serving the given LED states."""
 
     responses = [{ARLedSourceUniversal: {ARLedField.STATE: s}} for s in states]
     return AsyncMock(side_effect=responses)
-
-
-def _payload(callback: AsyncMock) -> dict[str, Any]:
-    """Decode the pushed request body."""
-
-    request = callback.await_args.kwargs["request"]
-    assert callback.await_args.kwargs["endpoint"] is AREndpoint.PUSH_DATA
-    return json.loads(request)
 
 
 class TestRunAction:
@@ -65,11 +50,11 @@ class TestRunAction:
     async def test_sets_state(self, state: bool, expected: int) -> None:
         """The action controls the LED via start_ctrl_led."""
 
-        callback = _poster()
+        callback = service_poster("start_ctrl_led")
         result = await run_action(callback, ARLedAction(state=state))
 
         assert result.success is True
-        payload = _payload(callback)
+        payload = pushed_payload(callback)
         assert payload["action_mode"] == "apply"
         assert payload["rc_service"] == "start_ctrl_led"
         assert payload[ARNvramType.LED.value] == expected
@@ -77,7 +62,7 @@ class TestRunAction:
     async def test_waits_for_settle(self) -> None:
         """The run expires the cache, then polls until led_val settles."""
 
-        callback = _poster()
+        callback = service_poster("start_ctrl_led")
         # Blank first (daemon restarting), then a real value
         get_data = _data(None, True)
         expire = AsyncMock()
@@ -96,7 +81,7 @@ class TestRunAction:
     async def test_settle_waits_for_new_state(self) -> None:
         """The previous state still read back is not yet settled."""
 
-        callback = _poster()
+        callback = service_poster("start_ctrl_led")
         get_data = _data(False, True)
         result = await run_action(
             callback, ARLedAction(state=True), fetch_data_callback=get_data
@@ -108,7 +93,7 @@ class TestRunAction:
     async def test_settle_ignores_non_dict_poll(self) -> None:
         """A non-dict poll result is treated as not-yet-settled."""
 
-        callback = _poster()
+        callback = service_poster("start_ctrl_led")
         get_data = AsyncMock(
             side_effect=[
                 None,
@@ -125,7 +110,7 @@ class TestRunAction:
     async def test_settle_timeout_still_succeeds(self) -> None:
         """A state that never settles logs but keeps the run successful."""
 
-        callback = _poster()
+        callback = service_poster("start_ctrl_led")
         get_data = AsyncMock(
             return_value={ARLedSourceUniversal: {ARLedField.STATE: None}}
         )
@@ -139,7 +124,7 @@ class TestRunAction:
     async def test_expires_without_data_callback(self) -> None:
         """Without a data callback, a success expires source and nvram item."""
 
-        callback = _poster()
+        callback = service_poster("start_ctrl_led")
         expire = AsyncMock()
         result = await run_action(
             callback, ARLedAction(state=True), expire_callback=expire
@@ -153,7 +138,7 @@ class TestRunAction:
     async def test_no_effect_on_failure(self) -> None:
         """A failed run neither polls nor expires."""
 
-        callback = _poster("other")
+        callback = service_poster("other")
         get_data = _data(True)
         expire = AsyncMock()
         result = await run_action(

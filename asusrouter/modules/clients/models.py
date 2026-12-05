@@ -1,4 +1,4 @@
-"""Clients model for AsusRouter."""
+"""Clients models for AsusRouter."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ from asusrouter.modules.common.device import ARDeviceType
 from asusrouter.modules.common.internet import ARInternetMode
 from asusrouter.modules.common.ip import ARIPMethod
 from asusrouter.modules.common.parental_control import ARParentalControlType
+from asusrouter.modules.network.enums import ARNetworkType
 from asusrouter.modules.wifi import ARWiFiAuth, ARWiFiBand, ARWiFiFrequency
-from asusrouter.tools.identifiers import IpAddress, MacAddress
+from asusrouter.tools.identifiers import IpAddress, MacAddress, Ssid
 
 
 @dataclass
@@ -36,10 +37,10 @@ class ARClientConnection:
     ip_method: ARIPMethod = ARIPMethod.UNKNOWN
     internet_access: bool | None = None
     node: MacAddress | None = None
-    ssid: str | None = None
+    ssid: Ssid | None = None
     security: ARWiFiAuth | None = None
     guest: bool = False
-    sdn: str | None = None
+    sdn: ARNetworkType | None = None
     mlo: bool = False
     connected_since: datetime | None = None
     links: list[ARClientLink] = field(default_factory=list)

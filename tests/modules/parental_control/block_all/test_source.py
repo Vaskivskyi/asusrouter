@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.parental_control.block_all.source import (
     ARBlockAllSourceUniversal,
@@ -14,9 +15,10 @@ from asusrouter.modules.parental_control.block_all.source import (
     translate_state,
 )
 from asusrouter.modules.parental_control.enums import ARParentalControlField
+from asusrouter.registry import ARCallableRegistry as ARCallReg
 
 
-class TestGetState:
+class TestFetchState:
     """Tests for fetch_state."""
 
     async def test_fetches_via_nvram(self) -> None:
@@ -62,3 +64,18 @@ class TestTranslateState:
         """A non-dict or empty payload translates to an empty dict."""
 
         assert translate_state(data) == {}
+
+
+def test_source_is_registered() -> None:
+    """The source registers fetch_state and translate_state."""
+
+    assert (
+        ARCallReg.get_callable(ARBlockAllSourceUniversal, AR_CALL_FETCH_STATE)
+        is fetch_state
+    )
+    assert (
+        ARCallReg.get_callable(
+            ARBlockAllSourceUniversal, AR_CALL_TRANSLATE_STATE
+        )
+        is translate_state
+    )

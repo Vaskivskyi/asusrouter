@@ -19,6 +19,7 @@ from asusrouter.modules.parental_control.enums import (
 )
 from asusrouter.modules.parental_control.schedule.source import (
     PC_REQUEST,
+    ARParentalControlRule,
     ARParentalControlSourceUniversal,
     rule_entry_count,
     rule_schedule_mode,
@@ -42,9 +43,6 @@ if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
 
 _LOGGER = logging.getLogger(__name__)
-
-# A rule shares the shape the read source emits, for a clean round-trip
-ARParentalControlRule = dict[ARParentalControlField, Any]
 
 # Rule count the device falls back to when `MaxRule_parentctrl` is absent
 DEFAULT_MAX_RULES = 16
@@ -143,50 +141,44 @@ def _toggle_arguments(
     return {ARNvramType.PARENTAL_CONTROL_STATE.value: int(action.state)}
 
 
+def _capability(
+    identity: ARDeviceIdentity | None, capability: ARParentalControlCapability
+) -> int | None:
+    """Read a parental control capability as int, None when unknown."""
+
+    if identity is None:
+        return None
+    return raw_to_int(
+        support_capability(
+            identity.support,
+            ARSupportType.PARENTAL_CONTROL_CAPABILITIES,
+            capability,
+        )
+    )
+
+
 def _max_rules(identity: ARDeviceIdentity | None) -> int:
     """Resolve the device's rule limit, or the firmware default."""
 
-    if identity is not None:
-        value = raw_to_int(
-            support_capability(
-                identity.support,
-                ARSupportType.PARENTAL_CONTROL_CAPABILITIES,
-                ARParentalControlCapability.MAX_RULES,
-            )
-        )
-        if value:
-            return value
-    return DEFAULT_MAX_RULES
+    return (
+        _capability(identity, ARParentalControlCapability.MAX_RULES)
+        or DEFAULT_MAX_RULES
+    )
 
 
 def _max_entries(identity: ARDeviceIdentity | None) -> int:
     """Resolve the device's total schedule-window limit, or the default."""
 
-    if identity is not None:
-        value = raw_to_int(
-            support_capability(
-                identity.support,
-                ARSupportType.PARENTAL_CONTROL_CAPABILITIES,
-                ARParentalControlCapability.MAX_ENTRIES,
-            )
-        )
-        if value:
-            return value
-    return DEFAULT_MAX_ENTRIES
+    return (
+        _capability(identity, ARParentalControlCapability.MAX_ENTRIES)
+        or DEFAULT_MAX_ENTRIES
+    )
 
 
 def _online_supported(identity: ARDeviceIdentity | None) -> bool:
     """Whether the device accepts the online (allow-only) schedule mode."""
 
-    if identity is None:
-        return False
-    version = raw_to_int(
-        support_capability(
-            identity.support,
-            ARSupportType.PARENTAL_CONTROL_CAPABILITIES,
-            ARParentalControlCapability.SCHED_VERSION,
-        )
-    )
+    version = _capability(identity, ARParentalControlCapability.SCHED_VERSION)
     return version is not None and version >= SCHEDULE_MODE_MIN_VERSION
 
 
