@@ -21,7 +21,7 @@ from asusrouter.modules.firmware.source import (
     fetch_state,
     translate_state,
 )
-from asusrouter.modules.firmware.version import AR_FW_388, ARFirmware
+from asusrouter.modules.firmware.version import AR_FW_388, ARFirmware, is_newer
 
 __all__ = [
     "AR_FW_388",
@@ -40,5 +40,6 @@ __all__ = [
     "ARFirmwareWebNotify",
     "ARFirmwareWebUpgrade",
     "fetch_state",
+    "is_newer",
     "translate_state",
 ]

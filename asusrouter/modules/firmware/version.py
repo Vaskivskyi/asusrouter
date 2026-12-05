@@ -170,7 +170,7 @@ class ARFirmware:
         """Compare firmware versions.
 
         Comparison is only valid within the same firmware type.
-        Major is compared by platform identity (skip first segment —
+        Major is compared by platform identity (skip first segment â€”
         the beta/normal prefix '3' or '9').
         """
 
@@ -196,6 +196,16 @@ class ARFirmware:
         if not isinstance(other, ARFirmware):
             return NotImplemented
         return other.__lt__(self)
+
+
+def is_newer(current: ARFirmware | None, available: ARFirmware | None) -> bool:
+    """Whether `available` is newer; never claimed with an unknown version."""
+
+    if current is None or available is None:
+        return False
+    if current.major is None or available.major is None:
+        return False
+    return current < available
 
 
 AR_FW_388: ARFirmware = ARFirmware(major=(3, 0, 0, 4), minor=388, build=0)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from asusrouter.modules.ports import (
     ARPortSpeed,
     ARPortType,
     ARUSBSpeed,
+    base,
     read_port_capabilities,
     read_port_kind,
     read_port_speed,
@@ -130,3 +132,41 @@ def test_read_port_speed(
     """Test read_port_speed."""
 
     assert read_port_speed(port_type, raw) == expected
+
+
+class TestWarnUnknownPort:
+    """Tests for warn_unknown_port."""
+
+    def test_warns_on_first_occurrence(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A new unknown value is logged once."""
+
+        with caplog.at_level(logging.WARNING, logger=base._LOGGER.name):
+            base.warn_unknown_port("ZZ9")
+
+        assert sum("ZZ9" in r.getMessage() for r in caplog.records) == 1
+
+    def test_does_not_repeat_same_value(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The same value is logged only once across calls."""
+
+        with caplog.at_level(logging.WARNING, logger=base._LOGGER.name):
+            base.warn_unknown_port("ZZ9")
+            base.warn_unknown_port("ZZ9")
+
+        assert sum("ZZ9" in r.getMessage() for r in caplog.records) == 1
+
+    def test_warns_each_distinct_value(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Distinct unknown values are each logged once."""
+
+        with caplog.at_level(logging.WARNING, logger=base._LOGGER.name):
+            base.warn_unknown_port("ZZ9")
+            base.warn_unknown_port("YY8")
+
+        messages = [r.getMessage() for r in caplog.records]
+        assert sum("ZZ9" in m for m in messages) == 1
+        assert sum("YY8" in m for m in messages) == 1

@@ -19,6 +19,7 @@ class ARHook(FromStrMixin, StrEnum):
     CLIENTLIST = "get_clientlist"
     CLIENTLIST_DATABASE = "get_clientlist_from_json_database"
     NEWOB_ONBOARDINGLIST = "get_newob_onboardinglist"
+    ONBOARDINGSTATUS = "get_onboardingstatus"
 
     # SpeedTest
     OOKLA_SPEEDTEST_HISTORY = "ookla_speedtest_get_history"

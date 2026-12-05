@@ -17,7 +17,7 @@ from asusrouter.modules.common.internet import ARInternetMode
 from asusrouter.modules.common.ip import ARIPMethod
 from asusrouter.modules.common.parental_control import ARParentalControlType
 from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.endpoint.hooks import hook_value
+from asusrouter.modules.endpoint.hooks import ARHook, hook_value
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.wifi import ARWiFiAuth, ARWiFiBand, ARWiFiFrequency
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
@@ -348,8 +348,8 @@ def build_clients(
         return {}
 
     router = identity.mac if identity is not None else None
-    live = _entries(raw, "get_clientlist")
-    db = _entries(raw, "get_clientlist_from_json_database")
+    live = _entries(raw, ARHook.CLIENTLIST)
+    db = _entries(raw, ARHook.CLIENTLIST_DATABASE)
     excluded = _excluded(live, db, identity)
 
     clients: dict[MacAddress, ARClient] = {}

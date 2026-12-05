@@ -6,8 +6,6 @@ from typing import Any
 
 import pytest
 
-from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.ports import common
 from asusrouter.modules.ports.enums import (
     ARPortCablePair,
     ARPortCapability,
@@ -18,23 +16,16 @@ from asusrouter.modules.ports.enums import (
 )
 from asusrouter.modules.ports.status import (
     ARPortCableState,
-    native_name,
     read_cable,
     read_devices,
     read_node_info,
     read_port,
     read_role,
     translate_port_status,
+    validate_native_name,
 )
 from asusrouter.modules.usb import ARUSBDeviceType, ARUSBSpeed
 from asusrouter.tools.identifiers import MacAddress
-
-
-@pytest.fixture(autouse=True)
-def _reset_warned() -> None:
-    """Clear the unknown-port warning cache before each test."""
-
-    common._reported_unknown_ports.clear()
 
 
 def _caps(*true_caps: ARPortCapability) -> dict[ARPortCapability, bool]:
@@ -45,7 +36,7 @@ def _caps(*true_caps: ARPortCapability) -> dict[ARPortCapability, bool]:
 
 
 class TestNativeName:
-    """Tests for native_name."""
+    """Tests for validate_native_name."""
 
     @pytest.mark.parametrize(
         ("label", "expected"),
@@ -75,7 +66,7 @@ class TestNativeName:
     def test_normalizes(self, label: str, expected: str | None) -> None:
         """Valid labels pass through; unknown ones return None."""
 
-        assert native_name(label) == expected
+        assert validate_native_name(label) == expected
 
 
 class TestReadRole:
@@ -365,7 +356,7 @@ class TestTranslatePortStatus:
             },
         }
 
-        result = translate_port_status(data, ARDeviceIdentity())
+        result = translate_port_status(data)
 
         node = result[MacAddress("12:34:56:78:9A:BC")]
         assert node.info == {ARPortsInfo.CD_GOOD_TO_GO: True}
@@ -381,7 +372,7 @@ class TestTranslatePortStatus:
             "port_info": {"12:34:56:78:9A:BC": {"W0": {"is_on": "1"}}},
         }
 
-        result = translate_port_status(data, ARDeviceIdentity())
+        result = translate_port_status(data)
 
         assert all(isinstance(key, MacAddress) for key in result)
 
@@ -393,7 +384,7 @@ class TestTranslatePortStatus:
             "port_info": {"AA:BB:CC:DD:EE:FF": {"ZZ9": {"is_on": "1"}}},
         }
 
-        result = translate_port_status(data, ARDeviceIdentity())
+        result = translate_port_status(data)
 
         assert result[MacAddress("AA:BB:CC:DD:EE:FF")].ports == []
 
@@ -405,7 +396,7 @@ class TestTranslatePortStatus:
             "port_info": {"not-a-mac": {"W0": {"is_on": "1"}}},
         }
 
-        assert translate_port_status(data, ARDeviceIdentity()) == {}
+        assert translate_port_status(data) == {}
 
     def test_node_info_only_mac(self) -> None:
         """A MAC present only in node_info still appears with no ports."""
@@ -415,7 +406,7 @@ class TestTranslatePortStatus:
             "port_info": {},
         }
 
-        result = translate_port_status(data, ARDeviceIdentity())
+        result = translate_port_status(data)
 
         node = result[MacAddress("AA:BB:CC:DD:EE:FF")]
         assert node.ports == []

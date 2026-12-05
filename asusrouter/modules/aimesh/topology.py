@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,12 +17,13 @@ from asusrouter.modules.aimesh.enums import (
     ARAiMeshRole,
 )
 from asusrouter.modules.common.region import ARRegion, translate_region
-from asusrouter.modules.firmware import ARFirmware
+from asusrouter.modules.firmware import ARFirmware, is_newer
 from asusrouter.modules.ports.enums import ARPortSpeed
 from asusrouter.modules.ports.legacy import read_ethernet_port_speed
 from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int
 from asusrouter.tools.identifiers import IpAddress, MacAddress, Ssid
+from asusrouter.tools.readers import read_table
 
 # === Radio ===
 
@@ -87,12 +90,12 @@ def _translate_band_units(raw: dict[str, Any]) -> dict[str, int]:
     return units
 
 
-def _translate_radios(raw: dict[str, Any]) -> dict[ARWiFiBand, ARAiMeshRadio]:
+def _translate_radios(
+    raw: dict[str, Any], units: dict[str, int], config: dict[str, Any]
+) -> dict[ARWiFiBand, ARAiMeshRadio]:
     """Build the per-band fronthaul radios of a node."""
 
-    units = _translate_band_units(raw)
-    config = raw.get("config") or {}
-    wireless = config.get("wireless") if isinstance(config, dict) else {}
+    wireless = config.get("wireless")
     wireless = wireless if isinstance(wireless, dict) else {}
     dwb_mac = MacAddress.from_value_safe(raw.get("apdwb"))
 
@@ -108,7 +111,7 @@ def _translate_radios(raw: dict[str, Any]) -> dict[ARWiFiBand, ARAiMeshRadio]:
             continue
         state = None
         if unit is not None and f"wl{unit}_radio" in wireless:
-            state = wireless[f"wl{unit}_radio"] == "1"
+            state = raw_to_bool(wireless[f"wl{unit}_radio"])
         radios[band] = ARAiMeshRadio(
             band=band,
             mac_ap=mac_ap,
@@ -149,7 +152,7 @@ def _parse_vif_prefix(prefix: str) -> tuple[int | None, int | None]:
 
 
 def _translate_vifs(
-    raw: dict[str, Any],
+    raw: dict[str, Any], units: dict[str, int]
 ) -> dict[ARWiFiBand, list[ARAiMeshVif]]:
     """Build the per-band virtual interfaces from capability 26."""
 
@@ -159,7 +162,6 @@ def _translate_vifs(
     if not isinstance(wifi_band, dict):
         return {}
 
-    units = _translate_band_units(raw)
     unit_to_band = {unit: _AP_BANDS[suffix] for suffix, unit in units.items()}
 
     result: dict[ARWiFiBand, list[ARAiMeshVif]] = {}
@@ -316,6 +318,8 @@ def _parent_wired(
 
     mac = raw.get("mac")
     for other in nodes:
+        if other is raw:
+            continue
         wired = other.get("wired_mac")
         if isinstance(wired, list) and mac in wired:
             return MacAddress.from_value_safe(other.get("mac"))
@@ -334,7 +338,7 @@ def _parent_wireless(
     if not pap:
         return None
     for other in nodes:
-        if any(other.get(ap) == pap for ap in ap_fields):
+        if other is not raw and any(other.get(ap) == pap for ap in ap_fields):
             return MacAddress.from_value_safe(other.get("mac"))
     return None
 
@@ -491,14 +495,6 @@ def _dwb_band(
     return next((b for b, radio in radios.items() if radio.unit == unit), None)
 
 
-def _firmware_update(current: ARFirmware, available: ARFirmware) -> bool:
-    """Whether a newer firmware is available for the node."""
-
-    if current.major is None or available.major is None:
-        return False
-    return current < available
-
-
 def _raw_dict(value: Any) -> dict[str, Any] | None:
     """Return the value as-is if it is a dict, else None."""
 
@@ -529,9 +525,10 @@ def _translate_node(
     if alias is not None:
         alias = MacAddress.from_value_safe(alias) or alias
 
-    radios = _translate_radios(raw)
+    units = _translate_band_units(raw)
     raw_config = raw.get("config")
     config: dict[str, Any] = raw_config if isinstance(raw_config, dict) else {}
+    radios = _translate_radios(raw, units, config)
     region, region_area = translate_region(raw.get("tcode"))
     firmware = ARFirmware.from_string(raw.get("fwver"))
     firmware_available = ARFirmware.from_string(raw.get("newfwver"))
@@ -548,14 +545,14 @@ def _translate_node(
         region_area=region_area,
         firmware=firmware,
         firmware_available=firmware_available,
-        firmware_update=_firmware_update(firmware, firmware_available),
-        online=raw.get("online") == "1",
+        firmware_update=is_newer(firmware, firmware_available),
+        online=raw_to_bool(raw.get("online")) or False,
         level=raw_to_int(raw.get("level")) or 0,
         role=role,
         backhaul=backhaul,
         preferred_parent=_preferred_parent(config),
         radios=radios,
-        virtual_if=_translate_vifs(raw),
+        virtual_if=_translate_vifs(raw, units),
         features=translate_features(raw.get("capability")),
         dwb=_dwb_band(raw, radios),
         ports=_translate_ports(raw),
@@ -589,6 +586,20 @@ class ARAiMeshOnboardingStatus:
     model: str | None = None
 
 
+_ONBOARDING_STATUS: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
+    ("cfg_obcount", "count", raw_to_int),
+    ("cfg_obfailresult", "fail_result", raw_to_int),
+    ("cfg_obresult", "result", raw_to_int),
+    ("cfg_obrssi", "rssi", raw_to_int),
+    ("cfg_obstage", "stage", raw_to_int),
+    ("cfg_obstatus", "status", raw_to_int),
+    ("cfg_re_maxnum", "re_maxnum", raw_to_int),
+    ("cfg_ready", "ready", raw_to_bool),
+    ("cfg_recount", "re_count", raw_to_int),
+    ("cfg_wifi_quality", "wifi_quality", raw_to_int),
+)
+
+
 def translate_onboarding_status(raw: Any) -> ARAiMeshOnboardingStatus:
     """Build the onboarding status from `get_onboardingstatus`."""
 
@@ -596,16 +607,7 @@ def translate_onboarding_status(raw: Any) -> ARAiMeshOnboardingStatus:
         return ARAiMeshOnboardingStatus()
 
     return ARAiMeshOnboardingStatus(
-        ready=raw.get("cfg_ready") == "1",
-        status=raw_to_int(raw.get("cfg_obstatus")),
-        stage=raw_to_int(raw.get("cfg_obstage")),
-        result=raw_to_int(raw.get("cfg_obresult")),
-        fail_result=raw_to_int(raw.get("cfg_obfailresult")),
-        count=raw_to_int(raw.get("cfg_obcount")),
-        re_count=raw_to_int(raw.get("cfg_recount")),
-        re_maxnum=raw_to_int(raw.get("cfg_re_maxnum")),
-        wifi_quality=raw_to_int(raw.get("cfg_wifi_quality")),
-        rssi=raw_to_int(raw.get("cfg_obrssi")),
+        **read_table(raw, _ONBOARDING_STATUS),
         model=raw.get("cfg_ui_obmodel") or raw.get("cfg_obmodel") or None,
     )
 
@@ -672,9 +674,14 @@ class ARAiMeshTopology:
         """All nodes below a node (every generation)."""
 
         result: list[ARAiMeshNode] = []
-        queue = self.children(mac)
+        # Guards against a parent cycle in a mid-roam snapshot
+        seen = {MacAddress.from_value_safe(mac)}
+        queue = deque(self.children(mac))
         while queue:
-            node = queue.pop(0)
+            node = queue.popleft()
+            if node.mac in seen:
+                continue
+            seen.add(node.mac)
             result.append(node)
             queue.extend(self.children(node.mac))
         return result

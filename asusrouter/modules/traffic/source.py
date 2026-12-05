@@ -87,11 +87,11 @@ async def fetch_state(
     request: list[ARDataSource] = []
     paths = _BOTH if link is None else traffic_paths(link)
     if ARTrafficPath.AIMESH in paths:
-        aimesh_source = ARTrafficAiMeshSource(link, target)
+        aimesh_source = ARTrafficAiMeshSource(link=link, target=target)
         request.append(aimesh_source)
     # Interface (counters + speeds) only for the connected router
     if is_self and ARTrafficPath.INTERFACE in paths:
-        interface_source = ARTrafficInterfaceSource(target)
+        interface_source = ARTrafficInterfaceSource()
         request.append(interface_source)
 
     if not request:

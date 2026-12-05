@@ -7,7 +7,11 @@ from typing import Any
 from asusrouter.modules.clients.model import ARClientsCount
 from asusrouter.modules.clients.translate import build_clients
 from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
+from asusrouter.modules.endpoint import (
+    NODE_MAC,
+    AREndpoint,
+    get_endpoint_request_type,
+)
 from asusrouter.modules.endpoint.diagnostics import diag_window
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request
 from asusrouter.modules.source import ARTargetedSource
@@ -34,7 +38,7 @@ def _build_request(mac: MacAddress) -> str:
     """Build the active-client diagnostics request for one node MAC."""
 
     return dict_to_request(
-        {**diag_window(), "node_mac": mac.as_asus()},
+        {**diag_window(), NODE_MAC: mac},
         request_type=_DIAG_REQUEST_TYPE,
     )
 

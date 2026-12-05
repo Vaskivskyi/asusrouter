@@ -19,6 +19,7 @@ from asusrouter.modules.aimesh.topology import (
 from asusrouter.modules.common.metrics import ARMetricType as M
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.traffic.aimesh import (
     ARTrafficAiMeshSource,
     fetch_state,
@@ -55,11 +56,13 @@ def _identity(
     radios: dict[ARWiFiBand, ARAiMeshRadio] | None = None,
     backhaul: ARAiMeshBackhaul | None = None,
     node: bool = True,
+    aimesh: bool = True,
 ) -> ARDeviceIdentity:
     """Build an identity with a single node holding the given parts."""
 
     identity = ARDeviceIdentity()
     identity._mac = MacAddress(_NODE)
+    identity._support[ARSupportType.AIMESH] = aimesh
     if node:
         topology = ARAiMeshTopology(
             nodes={
@@ -235,12 +238,25 @@ class TestResolve:
 class TestGetState:
     """Tests for fetch_state."""
 
+    async def test_no_aimesh_support(self) -> None:
+        """Without AiMesh support nothing is fetched."""
+
+        callback = AsyncMock()
+        source = ARTrafficAiMeshSource(link=ARTrafficType.WIRED)
+
+        result = await fetch_state(
+            callback, source, identity=_identity(aimesh=False)
+        )
+
+        assert result == {}
+        callback.assert_not_awaited()
+
     async def test_atomic_calls_endpoint(self) -> None:
         """A specific link fetches one endpoint, keyed by the link."""
 
         identity = _identity()
         callback = AsyncMock(return_value=_RAW)
-        source = ARTrafficAiMeshSource(ARTrafficType.WIRED, _NODE)
+        source = ARTrafficAiMeshSource(link=ARTrafficType.WIRED, target=_NODE)
 
         result = await fetch_state(callback, source, identity=identity)
 
@@ -253,7 +269,7 @@ class TestGetState:
         """An unresolvable link yields an empty result, no fetch."""
 
         callback = AsyncMock()
-        source = ARTrafficAiMeshSource(ARTrafficType.WAN, _NODE)
+        source = ARTrafficAiMeshSource(link=ARTrafficType.WAN, target=_NODE)
 
         result = await fetch_state(callback, source, identity=_identity())
 
@@ -264,11 +280,12 @@ class TestGetState:
         """With no target and no identity MAC nothing is fetched."""
 
         identity = ARDeviceIdentity()
+        identity._support[ARSupportType.AIMESH] = True
         callback = AsyncMock()
 
         result = await fetch_state(
             callback,
-            ARTrafficAiMeshSource(ARTrafficType.WIRED),
+            ARTrafficAiMeshSource(link=ARTrafficType.WIRED),
             identity=identity,
         )
 
@@ -279,7 +296,7 @@ class TestGetState:
         """A source without a target uses the connected router MAC."""
 
         callback = AsyncMock(return_value=_RAW)
-        source = ARTrafficAiMeshSource(ARTrafficType.WIRED)
+        source = ARTrafficAiMeshSource(link=ARTrafficType.WIRED)
 
         await fetch_state(callback, source, identity=_identity())
 
@@ -428,16 +445,17 @@ class TestTranslateState:
 
         assert result == {ARTrafficType.WIRED: {M.RX_SPEED: 1024.0}}
 
-    def test_warns_on_bad_status(
+    def test_bad_status_drops_metrics(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """A non-OK error status is logged as a warning."""
+        """A non-OK error status yields no metrics, logged at debug."""
 
-        with caplog.at_level(logging.WARNING):
-            translate_state(
+        with caplog.at_level(logging.DEBUG):
+            result = translate_state(
                 {ARTrafficType.WIRED: {"data": {"rx": 1}, "error_status": 500}}
             )
 
+        assert result == {ARTrafficType.WIRED: {}}
         assert "500" in caplog.text
 
 

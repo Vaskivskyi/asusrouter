@@ -7,7 +7,11 @@ from typing import Any
 import pytest
 
 from asusrouter.modules.firmware.enums import ARFirmwareType
-from asusrouter.modules.firmware.version import ARFirmware, _compare_revision
+from asusrouter.modules.firmware.version import (
+    ARFirmware,
+    _compare_revision,
+    is_newer,
+)
 
 # Canonical instances reused across comparison / equality test cases
 _UNKNOWN_FW = ARFirmware()
@@ -538,3 +542,29 @@ class TestARFirmwareGt:
         """Test __gt__ returns NotImplemented for non-ARFirmware objects."""
 
         assert _STOCK_BASE.__gt__("not_a_firmware") is NotImplemented
+
+
+class TestIsNewer:
+    """Tests for is_newer."""
+
+    @pytest.mark.parametrize(
+        ("current", "available", "expected"),
+        [
+            (None, None, False),
+            (_STOCK_BASE, None, False),
+            (None, _STOCK_BIG_BUILD, False),
+            (_UNKNOWN_FW, _STOCK_BIG_BUILD, False),
+            (_STOCK_BASE, _UNKNOWN_FW, False),
+            (_STOCK_BASE, _STOCK_BIG_BUILD, True),
+            (_STOCK_BIG_BUILD, _STOCK_BASE, False),
+        ],
+    )
+    def test_is_newer(
+        self,
+        current: ARFirmware | None,
+        available: ARFirmware | None,
+        expected: bool,
+    ) -> None:
+        """Only a strictly newer known version counts."""
+
+        assert is_newer(current, available) == expected

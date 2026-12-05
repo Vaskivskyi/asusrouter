@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.endpoint import (
+    NODE_MAC,
+    AREndpoint,
+    get_endpoint_request_type,
+)
 from asusrouter.modules.ports.base import ARPortsData
 from asusrouter.modules.ports.legacy import translate_ethernet_ports
 from asusrouter.modules.ports.status import translate_port_status
@@ -12,12 +16,16 @@ from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers import MacAddress
 from asusrouter.tools.types import ARCallbackType
+from asusrouter.tools.writers import dict_to_request
 
 if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
 
 # Request fetching the whole AiMesh network in one call
-_PORT_STATUS_REQUEST = "node_mac=all"
+_PORT_STATUS_REQUEST = dict_to_request(
+    {NODE_MAC: "all"},
+    request_type=get_endpoint_request_type(AREndpoint.FETCH_PORT_STATUS),
+)
 
 
 class ARPortsSource(ARDataSource):
@@ -59,7 +67,7 @@ def translate_state(
         return {}
 
     if "port_info" in data:
-        return translate_port_status(data, identity)
+        return translate_port_status(data)
     if "portSpeed" in data:
         return translate_ethernet_ports(data, identity)
 

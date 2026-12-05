@@ -80,6 +80,9 @@ class AREndpoint(FromStrMixin, StrEnum):
 #     NETWORKMAPD = "update_networkmapd.asp"
 #     STATE = "state.js"
 
+# Request field naming the target AiMesh node
+NODE_MAC = "node_mac"
+
 
 @dataclass
 class AREndpointMeta:

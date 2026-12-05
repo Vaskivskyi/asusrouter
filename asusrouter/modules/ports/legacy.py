@@ -1,15 +1,17 @@
-"""Parser for the ajax_ethernet_ports.asp endpoint.
+"""Parser for the ajax_ethernet_ports.asp endpoint."""
 
-The legacy endpoint only reports the current link rate per port and has
-no MAC, so the ports are attributed to the main device via its identity.
-"""
+# The legacy endpoint only reports the current link rate per port and has
+# no MAC, so the ports are attributed to the main device via its identity
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from asusrouter.modules.ports.base import ARPortsData, read_port_kind
-from asusrouter.modules.ports.common import warn_unknown_port
+from asusrouter.modules.ports.base import (
+    ARPortsData,
+    read_port_kind,
+    warn_unknown_port,
+)
 from asusrouter.modules.ports.enums import ARPortProperty, ARPortSpeed
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.identifiers import MacAddress
@@ -44,7 +46,7 @@ def read_ethernet_port_speed(code: str) -> ARPortSpeed:
     return _PORT_SPEED_MAP.get(code, ARPortSpeed.UNKNOWN)
 
 
-def native_name(label: str) -> str | None:
+def legacy_native_name(label: str) -> str | None:
     """Normalize a legacy port label to the modern native name.
 
     `LAN 1` -> `L1`, `WAN 0` -> `W0`, a 10G port -> `SFP`. Unknown
@@ -80,7 +82,7 @@ def translate_ethernet_ports(
 
     ports: list[dict[ARPortProperty, Any]] = []
     for label, code in port_speed.items():
-        name = native_name(label)
+        name = legacy_native_name(label)
         if name is None:
             continue
         link_rate = read_ethernet_port_speed(code)

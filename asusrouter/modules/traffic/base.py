@@ -33,7 +33,7 @@ class ARTrafficSource(ARTargetedSource):
     the device's available links.
     """
 
-    def __init__(self, link: Any = None, target: Any = None) -> None:
+    def __init__(self, *, link: Any = None, target: Any = None) -> None:
         """Initialize the traffic source."""
 
         self._link: ARTrafficLink | None = None
