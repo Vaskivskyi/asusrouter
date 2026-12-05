@@ -10,6 +10,7 @@ from asusrouter.modules.aimesh.topology import (
     translate_topology,
 )
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.endpoint.hooks import ARHook
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.support.helpers import support_available
@@ -60,9 +61,9 @@ def translate_state(
 
     topology = (
         translate_topology(
-            read_js_section(data, "get_cfg_clientlist"),
+            read_js_section(data, ARHook.CFG_CLIENTLIST),
             status=translate_onboarding_status(
-                read_js_section(data, "get_onboardingstatus")
+                read_js_section(data, ARHook.ONBOARDINGSTATUS)
             ),
         )
         if isinstance(data, dict) and data

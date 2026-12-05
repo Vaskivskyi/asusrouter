@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from asusrouter.error import AsusRouter404Error
 from asusrouter.modules.common.metrics import ARMetricType as M
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.traffic.base import ARTrafficSource, ARTrafficType as T
@@ -19,10 +18,6 @@ from asusrouter.modules.traffic.interface import (
     translate_state,
 )
 from asusrouter.modules.wifi import ARWiFiBand
-from asusrouter.tools.identifiers import MacAddress
-
-_ROUTER = "AA:BB:CC:00:00:01"
-_OTHER = "AA:BB:CC:00:00:02"
 
 
 def _identity() -> ARDeviceIdentity:
@@ -41,25 +36,20 @@ class TestSource:
     """Tests for ARTrafficInterfaceSource."""
 
     def test_is_traffic_source_no_link(self) -> None:
-        """It is a traffic source with no link, target coerced."""
+        """It is a traffic source with no link and no target."""
 
-        source = ARTrafficInterfaceSource(_ROUTER)
+        source = ARTrafficInterfaceSource()
 
         assert isinstance(source, ARTrafficSource)
         assert source.link is None
-        assert source.target == MacAddress(_ROUTER)
+        assert source.target is None
 
-    def test_dedup_by_target(self) -> None:
-        """Sources are equal/hash by target only."""
+    def test_dedup(self) -> None:
+        """Every instance is the same cache entry."""
 
-        assert ARTrafficInterfaceSource(_ROUTER) == ARTrafficInterfaceSource(
-            _ROUTER
-        )
-        assert hash(ARTrafficInterfaceSource(_ROUTER)) == hash(
-            ARTrafficInterfaceSource(_ROUTER)
-        )
-        assert ARTrafficInterfaceSource(_ROUTER) != ARTrafficInterfaceSource(
-            _OTHER
+        assert ARTrafficInterfaceSource() == ARTrafficInterfaceSource()
+        assert hash(ARTrafficInterfaceSource()) == hash(
+            ARTrafficInterfaceSource()
         )
 
     def test_stash_swaps(self) -> None:
@@ -95,18 +85,15 @@ class TestFetch:
 
     @pytest.mark.parametrize(
         "modern_outcome",
-        ["empty", "404"],
+        [{}, None],
         ids=["empty", "not_found"],
     )
     async def test_falls_back_summing_duplicates(
-        self, modern_outcome: str
+        self, modern_outcome: dict[str, Any] | None
     ) -> None:
         """A missing update.cgi falls back to raw appGet, summing dual-WAN."""
 
-        async def callback(*, endpoint: Any, request: Any) -> Any:
-            if modern_outcome == "404":
-                raise AsusRouter404Error("nope")
-            return {}
+        callback = AsyncMock(return_value=modern_outcome)
 
         # Raw appGet content with the duplicate INTERNET keys preserved
         fetch_raw_callback = AsyncMock(

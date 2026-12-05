@@ -363,6 +363,24 @@ class TestTopologyHelpers:
         assert topo.parent("bad") is None
         assert topo.children("bad") == []
 
+    def test_descendants_cycle(self) -> None:
+        """A parent cycle does not loop; the start node is not repeated."""
+
+        one, two = MacAddress(_WL), MacAddress(_WIRED)
+        wired = ARAiMeshMedium.WIRED
+        topo = ARAiMeshTopology(
+            nodes={
+                one: ARAiMeshNode(
+                    mac=one, backhaul=ARAiMeshBackhaul(wired, mac_parent=two)
+                ),
+                two: ARAiMeshNode(
+                    mac=two, backhaul=ARAiMeshBackhaul(wired, mac_parent=one)
+                ),
+            }
+        )
+
+        assert [n.mac for n in topo.descendants(one)] == [two]
+
     def test_descendants_and_path(self) -> None:
         """Descendants gather the subtree; path climbs to root."""
 
@@ -385,26 +403,55 @@ class TestTopologyHelpers:
 class TestBackhaulBranches:
     """Targeted tests for the backhaul medium/band branches."""
 
-    def test_2g(self) -> None:
-        """re_path 2 resolves to a 2.4G uplink."""
+    @pytest.mark.parametrize(
+        ("re_path", "raw", "nodes", "band", "parent"),
+        [
+            (
+                2,
+                {"mac": _WL, "re_path": "2", "pap2g": "P", "sta2g": _WL},
+                [{"mac": _ROOT, "ap2g": "P"}],
+                ARWiFiBand.BAND_2G1,
+                _ROOT,
+            ),
+            (
+                128,
+                {"mac": _WL, "re_path": "128", "pap6g": "P", "sta6g": _WL},
+                [{"mac": _ROOT, "ap6g1": "P"}],
+                ARWiFiBand.BAND_6G1,
+                _ROOT,
+            ),
+            (8, {"mac": _WL, "re_path": "8"}, [], ARWiFiBand.BAND_5G1, None),
+        ],
+        ids=["2g", "6g", "5g_primary"],
+    )
+    def test_band(
+        self,
+        re_path: int,
+        raw: dict[str, Any],
+        nodes: list[dict[str, Any]],
+        band: ARWiFiBand,
+        parent: str | None,
+    ) -> None:
+        """re_path resolves the uplink band (and parent when listed)."""
 
-        raw = {"mac": _WL, "re_path": "2", "pap2g": "P", "sta2g": _WL}
-        bh = _translate_backhaul(raw, 2, [{"mac": _ROOT, "ap2g": "P"}])
-        assert bh.band is ARWiFiBand.BAND_2G1
-        assert bh.mac_parent == MacAddress(_ROOT)
+        bh = _translate_backhaul(raw, re_path, nodes)
+        assert bh.band is band
+        assert bh.mac_parent == MacAddress.from_value_safe(parent)
 
-    def test_6g(self) -> None:
-        """re_path 128 resolves to a 6G uplink via ap6g1."""
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            {"mac": _WL, "wired_mac": [_WL]},
+            {"mac": _WL, "pap2g": "P", "ap2g": "P", "sta2g": _WL},
+        ],
+        ids=["wired", "wireless"],
+    )
+    def test_never_own_parent(self, raw: dict[str, Any]) -> None:
+        """A node listing its own MAC/BSSID is not its own parent."""
 
-        raw = {"mac": _WL, "re_path": "128", "pap6g": "P", "sta6g": _WL}
-        bh = _translate_backhaul(raw, 128, [{"mac": _ROOT, "ap6g1": "P"}])
-        assert bh.band is ARWiFiBand.BAND_6G1
-
-    def test_5g_primary(self) -> None:
-        """re_path 8 without tri-band stays primary 5G."""
-
-        bh = _translate_backhaul({"mac": _WL, "re_path": "8"}, 8, [])
-        assert bh.band is ARWiFiBand.BAND_5G1
+        re_path = 2 if "pap2g" in raw else 1
+        bh = _translate_backhaul(raw, re_path, [raw])
+        assert bh.mac_parent is None
 
     def test_mlo(self) -> None:
         """re_path 512 resolves an MLO uplink."""
@@ -746,7 +793,7 @@ class TestVifHelpers:
     def test_translate_vifs_empty(self, capability: Any) -> None:
         """Malformed capability 26 yields no vifs."""
 
-        assert _translate_vifs({"capability": capability}) == {}
+        assert _translate_vifs({"capability": capability}, {}) == {}
 
     def test_translate_vifs_skips_bad_entries(self) -> None:
         """Non-dict bands/vifs and unparseable entries are skipped."""
@@ -769,7 +816,7 @@ class TestVifHelpers:
             }
         }
 
-        assert _translate_vifs(raw) == {}
+        assert _translate_vifs(raw, {}) == {}
 
     def test_vif_unknown_band(self) -> None:
         """A vif whose unit has no band maps to UNKNOWN."""
@@ -780,7 +827,7 @@ class TestVifHelpers:
             }
         }
 
-        vifs = _translate_vifs(raw)
+        vifs = _translate_vifs(raw, {})
         assert list(vifs) == [ARWiFiBand.UNKNOWN]
         assert vifs[ARWiFiBand.UNKNOWN][0] == ARAiMeshVif(1, 1, free=True)
 

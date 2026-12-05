@@ -1,13 +1,12 @@
-"""Base definitions for the ports module.
+"""Base definitions for the ports module."""
 
-Port models and the readers shared by the port_status and ethernet
-parsers. Kept separate from the package __init__ so the parsing
-submodules can import them without a circular import.
-"""
+# Port models and readers shared by the port_status and ethernet parsers;
+# kept out of the package __init__ to avoid a circular import
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 from typing import Any
 
 from asusrouter.modules.ports.enums import (
@@ -20,6 +19,22 @@ from asusrouter.modules.ports.enums import (
 from asusrouter.modules.usb import ARUSBSpeed
 from asusrouter.tools.converters.int import int_to_bits
 from asusrouter.tools.converters.raw import raw_to_int
+from asusrouter.tools.seen import ARSeenSet
+
+_LOGGER = logging.getLogger(__name__)
+
+# Raw port labels already reported as unknown, to warn only once each
+_reported_unknown_ports = ARSeenSet()
+
+
+def warn_unknown_port(value: str) -> None:
+    """Warn once per distinct unknown raw port label."""
+
+    if _reported_unknown_ports.add(value):
+        _LOGGER.warning(
+            "We found an unknown port type. Please, report this value: `%s`",
+            value,
+        )
 
 
 @dataclass(frozen=True)

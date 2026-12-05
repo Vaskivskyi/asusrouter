@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 import logging
-import threading
 from typing import Any
 
 from asusrouter.modules.aimesh.enums import ARAiMeshFeature
 from asusrouter.tools.converters.raw import raw_to_int
+from asusrouter.tools.seen import ARSeenSet
 
 _LOGGER = logging.getLogger(__name__)
 
-# capability index -> unknown bit positions already reported, so each
-# distinct unknown bit is warned about only once
-_reported_unknown_bits: dict[int, set[int]] = {}
-_unknown_caps_lock = threading.Lock()
+# (capability index, bit) already reported, to warn only once each
+_reported_unknown_bits = ARSeenSet()
 
 # Unmapped bits we already know about but cannot decode yet. We keep the
 # raw value, but do not warn about these - they are not new data
@@ -79,6 +77,12 @@ _CAPABILITY_MAP: dict[int, dict[int, ARAiMeshFeature]] = {
     34: {0: _F.GN_6GH_1, 1: _F.GN_6GH_2, 2: _F.GN_6GH_3},
 }
 
+# Capability index -> mask of its mapped bits
+_KNOWN_MASKS: dict[int, int] = {
+    index: sum(1 << bit for bit in bits)
+    for index, bits in _CAPABILITY_MAP.items()
+}
+
 
 def _warn_unknown_bits(index: int, value: int, known_mask: int) -> None:
     """Warn once per distinct unmapped bit of a known capability index."""
@@ -89,19 +93,20 @@ def _warn_unknown_bits(index: int, value: int, known_mask: int) -> None:
 
     bits = {bit for bit in range(unknown.bit_length()) if unknown & (1 << bit)}
     acknowledged = _ACKNOWLEDGED_UNKNOWN.get(index, frozenset())
-    with _unknown_caps_lock:
-        seen = _reported_unknown_bits.setdefault(index, set())
-        new_bits = sorted(bits - seen - acknowledged)
-        if not new_bits:
-            return
-        seen.update(new_bits)
-        _LOGGER.warning(
-            "We found unknown bits `%s` in AiMesh capability `%s`. "
-            "Please, report this raw value: `%s`",
-            new_bits,
-            index,
-            value,
-        )
+    new_bits = [
+        bit
+        for bit in sorted(bits - acknowledged)
+        if _reported_unknown_bits.add((index, bit))
+    ]
+    if not new_bits:
+        return
+    _LOGGER.warning(
+        "We found unknown bits `%s` in AiMesh capability `%s`. "
+        "Please, report this raw value: `%s`",
+        new_bits,
+        index,
+        value,
+    )
 
 
 def translate_features(capability: Any) -> frozenset[ARAiMeshFeature]:
@@ -115,12 +120,10 @@ def translate_features(capability: Any) -> frozenset[ARAiMeshFeature]:
         value = raw_to_int(capability.get(str(index)))
         if value is None:
             continue
-        known_mask = 0
-        for bit, feature in bits.items():
-            known_mask |= 1 << bit
-            if value & (1 << bit):
-                features.add(feature)
-        _warn_unknown_bits(index, value, known_mask)
+        features.update(
+            feature for bit, feature in bits.items() if value & (1 << bit)
+        )
+        _warn_unknown_bits(index, value, _KNOWN_MASKS[index])
 
     return frozenset(features)
 
@@ -133,15 +136,12 @@ def is_fully_decoded(key: str, value: Any) -> bool:
     """
 
     index = raw_to_int(key)
-    bits = _CAPABILITY_MAP.get(index) if index is not None else None
-    if bits is None:
+    known = _KNOWN_MASKS.get(index) if index is not None else None
+    if known is None:
         return False
 
     number = raw_to_int(value)
     if number is None:
         return False
 
-    known = 0
-    for bit in bits:
-        known |= 1 << bit
     return number & ~known == 0

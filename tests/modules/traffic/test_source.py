@@ -102,7 +102,7 @@ class TestGetState:
 
         result = await fetch_state(
             AsyncMock(),
-            ARTrafficSource(T.WAN, _ROUTER),
+            ARTrafficSource(link=T.WAN, target=_ROUTER),
             identity=_identity(),
             fetch_data_callback=callback,
         )
@@ -142,7 +142,7 @@ class TestGetState:
 
         result = await fetch_state(
             AsyncMock(),
-            ARTrafficSource(T.WAN, _ROUTER),
+            ARTrafficSource(link=T.WAN, target=_ROUTER),
             identity=_identity(),
             fetch_data_callback=callback,
         )
@@ -158,7 +158,7 @@ class TestGetState:
 
         result = await fetch_state(
             AsyncMock(),
-            ARTrafficSource(T.WAN, _REMOTE),
+            ARTrafficSource(link=T.WAN, target=_REMOTE),
             identity=_identity(),
             fetch_data_callback=callback,
         )
@@ -176,7 +176,7 @@ class TestGetState:
 
         result = await fetch_state(
             AsyncMock(),
-            ARTrafficSource(T.BACKHAUL, _ROUTER),
+            ARTrafficSource(link=T.BACKHAUL, target=_ROUTER),
             identity=_identity(),
             fetch_data_callback=callback,
         )
@@ -199,7 +199,7 @@ class TestGetState:
 
         result = await fetch_state(
             AsyncMock(),
-            ARTrafficSource(T.WIRED, _ROUTER),
+            ARTrafficSource(link=T.WIRED, target=_ROUTER),
             identity=_identity(),
             fetch_data_callback=callback,
         )
@@ -216,7 +216,7 @@ class TestGetState:
 
         result = await fetch_state(
             AsyncMock(),
-            ARTrafficSource(ARWiFiBand.BAND_6G1, _ROUTER),
+            ARTrafficSource(link=ARWiFiBand.BAND_6G1, target=_ROUTER),
             identity=_identity(),
             fetch_data_callback=callback,
         )

@@ -51,7 +51,7 @@ class TestARTrafficSource:
     def test_repr(self) -> None:
         """Repr includes the target and link key fields."""
 
-        source = ARTrafficSource(ARTrafficType.WIRED, _TARGET)
+        source = ARTrafficSource(link=ARTrafficType.WIRED, target=_TARGET)
         text = repr(source)
 
         assert text.startswith("<ARTrafficSource ")
@@ -61,8 +61,8 @@ class TestARTrafficSource:
     def test_equal_and_hash(self) -> None:
         """Equal by type, target and link; hash matches."""
 
-        one = ARTrafficSource(ARTrafficType.WIRED, _TARGET)
-        same = ARTrafficSource(ARTrafficType.WIRED, _TARGET)
+        one = ARTrafficSource(link=ARTrafficType.WIRED, target=_TARGET)
+        same = ARTrafficSource(link=ARTrafficType.WIRED, target=_TARGET)
 
         assert one == same
         assert hash(one) == hash(same)
@@ -70,15 +70,17 @@ class TestARTrafficSource:
     @pytest.mark.parametrize(
         "other",
         [
-            ARTrafficSource(ARTrafficType.WAN, _TARGET),
-            ARTrafficSource(ARTrafficType.WIRED, _OTHER),
+            ARTrafficSource(link=ARTrafficType.WAN, target=_TARGET),
+            ARTrafficSource(link=ARTrafficType.WIRED, target=_OTHER),
         ],
         ids=["link", "target"],
     )
     def test_not_equal(self, other: ARTrafficSource) -> None:
         """Differing target or link makes sources unequal."""
 
-        assert ARTrafficSource(ARTrafficType.WIRED, _TARGET) != other
+        assert (
+            ARTrafficSource(link=ARTrafficType.WIRED, target=_TARGET) != other
+        )
 
     def test_not_equal_other_type(self) -> None:
         """Comparing to a non-source is not equal."""

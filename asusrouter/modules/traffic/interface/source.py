@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from asusrouter.error import AsusRouter404Error
 from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
@@ -17,13 +16,14 @@ from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.readers import read_netdev
 from asusrouter.tools.types import ARCallbackType
+from asusrouter.tools.units import UnitOfDataRate, read_data_rate
 from asusrouter.tools.writers import dict_to_request
 
 # Legacy appGet hook that yields the same `netdev` payload
 _APPGET_NETDEV_REQUEST = hook_request((ARHook.NETDEV, "appobj"))
 
-# Bits per byte, for byte-counter delta -> bit rate
-_BITS_PER_BYTE = 8
+# Byte-counter delta per second -> bit rate (negative -> 0)
+_read_byte_rate = read_data_rate(UnitOfDataRate.BYTE_PER_SECOND)
 
 # Shortest interval that yields a meaningful speed; below it, report 0
 _MIN_DELTA_TIME = 1.0
@@ -64,13 +64,14 @@ class ARTrafficInterfaceSource(ARTrafficSource):
     """Interface traffic source for the connected router.
 
     A single fetch returns every available interface, so there is no
-    per-link variant; the previous sample is stashed here for speeds.
+    per-link or per-target variant; the previous sample is stashed here
+    for speeds.
     """
 
-    def __init__(self, target: Any = None) -> None:
+    def __init__(self) -> None:
         """Initialize the interface traffic source."""
 
-        super().__init__(link=None, target=target)
+        super().__init__()
 
         self._prev: _Counters | None = None
         self._prev_ts: datetime | None = None
@@ -100,12 +101,8 @@ async def _fetch(
         {"output": "netdev"},
         request_type=get_endpoint_request_type(AREndpoint.FETCH_UPDATE),
     )
-    try:
-        modern = await callback(
-            endpoint=AREndpoint.FETCH_UPDATE, request=request
-        )
-    except AsusRouter404Error:
-        modern = None
+    # A missing endpoint (404) comes back as None
+    modern = await callback(endpoint=AREndpoint.FETCH_UPDATE, request=request)
     if isinstance(modern, dict) and modern:
         return modern
 
@@ -168,8 +165,7 @@ def _speed(
     previous = prev.get(kind)
     if previous is None:
         return 0.0
-    delta = value - previous
-    return _BITS_PER_BYTE * delta / delta_time if delta >= 0 else 0.0
+    return _read_byte_rate((value - previous) / delta_time) or 0.0
 
 
 def _metrics(

@@ -8,7 +8,13 @@ from typing import Any
 from asusrouter.modules.aimesh import ARAiMeshMedium
 from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
+from asusrouter.modules.endpoint import (
+    NODE_MAC,
+    AREndpoint,
+    get_endpoint_request_type,
+)
+from asusrouter.modules.support.flag import ARSupportType
+from asusrouter.modules.support.helpers import support_available
 from asusrouter.modules.traffic.base import ARTrafficLink, ARTrafficSource
 from asusrouter.modules.traffic.enums import ARTrafficType
 from asusrouter.modules.wifi import ARWiFiBand
@@ -22,7 +28,7 @@ from asusrouter.tools.writers import dict_to_request
 _LOGGER = logging.getLogger(__name__)
 
 _read_kibps = read_data_rate(UnitOfDataRate.KIBIBIT_PER_SECOND)
-_read_Mibps = read_data_rate(UnitOfDataRate.MEBIBIT_PER_SECOND)  # noqa: N816
+_read_mibps = read_data_rate(UnitOfDataRate.MEBIBIT_PER_SECOND)
 
 _OK_STATUS = 200
 
@@ -35,8 +41,8 @@ _TRANSLATION_TABLE: dict[str, tuple[ARMetricType, ARCallableType]] = {
     "data_tx": (ARMetricType.TX_SPEED, _read_kibps),
     "data_avg_rx": (ARMetricType.RX_SPEED_AVG, _read_kibps),
     "data_avg_tx": (ARMetricType.TX_SPEED_AVG, _read_kibps),
-    "phy_rx": (ARMetricType.PHY_RX_SPEED, _read_Mibps),
-    "phy_tx": (ARMetricType.PHY_TX_SPEED, _read_Mibps),
+    "phy_rx": (ARMetricType.PHY_RX_SPEED, _read_mibps),
+    "phy_tx": (ARMetricType.PHY_TX_SPEED, _read_mibps),
 }
 
 AIMESH_METRICS: frozenset[ARMetricType] = frozenset(
@@ -61,7 +67,7 @@ def _resolve_band(
     if band_mac is None:
         return None, {}
     return AREndpoint.FETCH_TRAFFIC_WIFI, {
-        "node_mac": node_mac,
+        NODE_MAC: node_mac,
         "band_mac": band_mac,
     }
 
@@ -80,11 +86,11 @@ def _resolve_backhaul(
         if backhaul.mac_parent is None or backhaul.mac_sta is None:
             return None, {}
         return AREndpoint.FETCH_TRAFFIC_BACKHAUL, {
-            "node_mac": backhaul.mac_parent,
+            NODE_MAC: backhaul.mac_parent,
             "sta_mac": backhaul.mac_sta,
         }
     return AREndpoint.FETCH_TRAFFIC_ETHERNET, {
-        "node_mac": node_mac,
+        NODE_MAC: node_mac,
         "is_bh": True,
     }
 
@@ -100,7 +106,7 @@ def _resolve(
         return _resolve_band(link, node_mac, identity)
     if link is ARTrafficType.WIRED:
         return AREndpoint.FETCH_TRAFFIC_ETHERNET, {
-            "node_mac": node_mac,
+            NODE_MAC: node_mac,
             "is_bh": False,
         }
     if link is ARTrafficType.BACKHAUL:
@@ -143,7 +149,9 @@ async def _get_all(
     if node is not None and node.backhaul is not None:
         links.append(ARTrafficType.BACKHAUL)
 
-    sources = [ARTrafficAiMeshSource(link, node_mac) for link in links]
+    sources = [
+        ARTrafficAiMeshSource(link=link, target=node_mac) for link in links
+    ]
     results = await fetch_data_callback(sources)
 
     merged: dict[ARTrafficLink, Any] = {}
@@ -163,6 +171,9 @@ async def fetch_state(
     **kwargs: Any,
 ) -> dict[ARTrafficLink, Any]:
     """Fetch AiMesh traffic for the source's link (or all links)."""
+
+    if not support_available(identity.support, ARSupportType.AIMESH):
+        return {}
 
     node_mac = source.target or identity.mac
     if node_mac is None:
@@ -207,7 +218,8 @@ def _to_metrics(raw: Any) -> dict[ARMetricType, Any]:
 
     status = raw_to_int(flat.get("error_status"))
     if status is not None and status != _OK_STATUS:
-        _LOGGER.warning("AiMesh traffic returned status `%s`", status)
+        _LOGGER.debug("AiMesh traffic returned status `%s`", status)
+        return {}
 
     return {
         metric: reader(flat[key])

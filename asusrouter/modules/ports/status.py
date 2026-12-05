@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from asusrouter.modules.ports.base import (
     ARPortCableState,
@@ -12,8 +12,8 @@ from asusrouter.modules.ports.base import (
     read_port_kind,
     read_port_speed,
     read_port_type,
+    warn_unknown_port,
 )
-from asusrouter.modules.ports.common import warn_unknown_port
 from asusrouter.modules.ports.enums import (
     ARPortCablePair,
     ARPortCapability,
@@ -25,15 +25,21 @@ from asusrouter.modules.ports.enums import (
 from asusrouter.modules.usb import ARUSBDevice, ARUSBSpeed
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
 from asusrouter.tools.identifiers import MacAddress
-
-if TYPE_CHECKING:
-    from asusrouter.modules.device.identity import ARDeviceIdentity
+from asusrouter.tools.readers import read_table
 
 # Native-name prefixes used by the modern endpoint
 _NATIVE_PREFIXES = ("L", "W", "U")
 
 
 # Raw field -> (property, converter) for the simple per-port fields
+# Node-level info: raw key -> member, converter
+_NODE_INFO: tuple[tuple[str, ARPortsInfo, Callable[[Any], Any]], ...] = (
+    ("cd_good_to_go", ARPortsInfo.CD_GOOD_TO_GO, raw_to_bool),
+    ("per_port_power_limit", ARPortsInfo.PER_PORT_POWER_LIMIT, raw_to_int),
+    ("power_limit", ARPortsInfo.POWER_LIMIT, raw_to_int),
+    ("power_remain", ARPortsInfo.POWER_REMAIN, raw_to_int),
+)
+
 _PORT_FIELD_CONVERTERS: dict[
     str, tuple[ARPortProperty, Callable[[Any], Any]]
 ] = {
@@ -48,7 +54,7 @@ _PORT_FIELD_CONVERTERS: dict[
 }
 
 
-def native_name(label: str) -> str | None:
+def validate_native_name(label: str) -> str | None:
     """Normalize a modern port label, or None if it is unknown.
 
     Modern labels are already in the target form (`L1`, `W0`, `U1`,
@@ -124,16 +130,7 @@ def read_devices(values: dict[str, Any]) -> list[ARUSBDevice]:
 def read_node_info(raw: dict[str, Any]) -> dict[ARPortsInfo, Any]:
     """Parse the node-level info reported alongside the ports."""
 
-    info: dict[ARPortsInfo, Any] = {}
-    for member in ARPortsInfo:
-        if member.value not in raw:
-            continue
-        if member is ARPortsInfo.CD_GOOD_TO_GO:
-            info[member] = raw_to_bool(raw.get(member.value))
-        else:
-            info[member] = raw_to_int(raw.get(member.value))
-
-    return info
+    return read_table(raw, _NODE_INFO)
 
 
 def read_port(name: str, values: dict[str, Any]) -> dict[ARPortProperty, Any]:
@@ -180,7 +177,7 @@ def read_port(name: str, values: dict[str, Any]) -> dict[ARPortProperty, Any]:
 
 
 def translate_port_status(
-    data: dict[str, Any], identity: ARDeviceIdentity
+    data: dict[str, Any],
 ) -> dict[MacAddress, ARPortsData]:
     """Translate a get_port_status.cgi payload to the unified format."""
 
@@ -198,7 +195,7 @@ def translate_port_status(
 
         ports: list[dict[ARPortProperty, Any]] = []
         for label, values in (port_info.get(mac_raw) or {}).items():
-            name = native_name(label)
+            name = validate_native_name(label)
             if name is None:
                 continue
             ports.append(read_port(name, values))

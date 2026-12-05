@@ -5,27 +5,19 @@ from __future__ import annotations
 import pytest
 
 from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.ports import common
 from asusrouter.modules.ports.enums import (
     ARPortProperty as P,
     ARPortSpeed,
     ARPortType,
 )
 from asusrouter.modules.ports.legacy import (
-    native_name,
+    legacy_native_name,
     read_ethernet_port_speed,
     translate_ethernet_ports,
 )
 from asusrouter.tools.identifiers import MacAddress
 
 _MAC = "12:34:56:78:9A:BC"
-
-
-@pytest.fixture(autouse=True)
-def _reset_warned() -> None:
-    """Clear the unknown-port warning cache before each test."""
-
-    common._reported_unknown_ports.clear()
 
 
 def _identity(mac: str | None = _MAC) -> ARDeviceIdentity:
@@ -61,7 +53,7 @@ class TestReadEthernetPortSpeed:
 
 
 class TestNativeName:
-    """Tests for native_name."""
+    """Tests for legacy_native_name."""
 
     @pytest.mark.parametrize(
         ("label", "expected"),
@@ -89,7 +81,7 @@ class TestNativeName:
     def test_normalizes(self, label: str, expected: str | None) -> None:
         """Legacy labels normalize to the modern native name."""
 
-        assert native_name(label) == expected
+        assert legacy_native_name(label) == expected
 
 
 class TestTranslateEthernetPorts:

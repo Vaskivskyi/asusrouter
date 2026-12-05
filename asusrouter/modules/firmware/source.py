@@ -14,7 +14,7 @@ from asusrouter.modules.firmware.enums import (
     ARFirmwareWebUpgrade,
 )
 from asusrouter.modules.firmware.note import read_firmware_note
-from asusrouter.modules.firmware.version import ARFirmware
+from asusrouter.modules.firmware.version import ARFirmware, is_newer
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int, raw_to_str
@@ -145,18 +145,6 @@ def _available(raw: Any) -> ARFirmware | None:
     return firmware if firmware.major is not None else None
 
 
-def _is_newer(
-    current: ARFirmware | None, available: ARFirmware | None
-) -> bool:
-    """Check whether the available firmware is newer than the current one."""
-
-    if available is None:
-        return False
-    if current is not None and current.major is not None:
-        return current < available
-    return True
-
-
 async def _fetch_note(fetch_raw_callback: ARCallbackType) -> str | None:
     """Fetch the release note from the first endpoint that returns one."""
 
@@ -187,7 +175,7 @@ async def fetch_state(
     note: str | None = None
     current = identity.firmware
     available = _available(update.get(_INFO))
-    if fetch_raw_callback is not None and _is_newer(current, available):
+    if fetch_raw_callback is not None and is_newer(current, available):
         note = await _fetch_note(fetch_raw_callback)
 
     return {"update": update, "note": note, "available": available}
@@ -212,9 +200,9 @@ def translate_state(
     if available is None:
         available = _available(update.get(_INFO))
     available_beta = _available(update.get(_INFO_BETA))
-    state = _is_newer(current, available)
+    state = is_newer(current, available)
     # A reported beta can be older than the installed firmware
-    state_beta = _is_newer(current, available_beta)
+    state_beta = is_newer(current, available_beta)
 
     web = ARFirmwareWeb(
         **read_table(update, _WEB),

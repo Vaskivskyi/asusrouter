@@ -4,18 +4,17 @@ from __future__ import annotations
 
 from enum import StrEnum
 import logging
-import threading
 from typing import Any
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.enum import FromStrMixin
+from asusrouter.tools.seen import ARSeenSet
 
 _LOGGER = logging.getLogger(__name__)
 
 # Territory codes already reported as unknown, to warn only once each
-_reported_unknown_regions: set[str] = set()
-_unknown_regions_lock = threading.Lock()
+_reported_unknown_regions = ARSeenSet()
 
 
 class ARRegion(FromStrMixin, StrEnum):
@@ -43,10 +42,7 @@ class ARRegion(FromStrMixin, StrEnum):
 def _warn_unknown_region(tcode: str) -> None:
     """Warn once per distinct unknown territory code."""
 
-    with _unknown_regions_lock:
-        if tcode in _reported_unknown_regions:
-            return
-        _reported_unknown_regions.add(tcode)
+    if _reported_unknown_regions.add(tcode):
         _LOGGER.warning(
             "We found an unknown region. Please, report this value: `%s`",
             tcode,

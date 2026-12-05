@@ -24,11 +24,7 @@ from asusrouter.modules.firmware import (
     fetch_state,
     translate_state,
 )
-from asusrouter.modules.firmware.source import (
-    _available,
-    _fetch_note,
-    _is_newer,
-)
+from asusrouter.modules.firmware.source import _available, _fetch_note
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 
 # Firmware version strings reused across cases
@@ -122,39 +118,6 @@ class TestAvailable:
         """Empty or unparsable input yields None."""
 
         assert _available(raw) is None
-
-
-class TestIsNewer:
-    """Tests for _is_newer."""
-
-    @pytest.mark.parametrize(
-        ("current", "available", "expected"),
-        [
-            (None, None, False),
-            (ARFirmware.from_string(_NEWER), None, False),
-            (None, ARFirmware.from_string(_NEWER), True),
-            (ARFirmware(), ARFirmware.from_string(_NEWER), True),
-            (
-                ARFirmware.from_string(_OLDER),
-                ARFirmware.from_string(_NEWER),
-                True,
-            ),
-            (
-                ARFirmware.from_string(_NEWER),
-                ARFirmware.from_string(_OLDER),
-                False,
-            ),
-        ],
-    )
-    def test_is_newer(
-        self,
-        current: ARFirmware | None,
-        available: ARFirmware | None,
-        expected: bool,
-    ) -> None:
-        """Only a strictly newer available firmware is a stable update."""
-
-        assert _is_newer(current, available) == expected
 
 
 class TestFetchNote:
@@ -301,7 +264,7 @@ class TestTranslateState:
         """A reported beta newer than the installed firmware is available."""
 
         data = {"update": {"webs_state_info_beta": "3004_388_5_0"}}
-        state = translate_state(data, identity=_identity())
+        state = translate_state(data, identity=_identity(_OLDER))
         assert state.web.available_beta is not None
         assert state.web.state_beta is True
 

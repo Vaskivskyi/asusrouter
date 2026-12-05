@@ -7,7 +7,11 @@ from typing import Any, NamedTuple
 from asusrouter.config.connection import ARConnectionConfigKey as ARCCKey
 from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
+from asusrouter.modules.endpoint import (
+    NODE_MAC,
+    AREndpoint,
+    get_endpoint_request_type,
+)
 from asusrouter.modules.endpoint.diagnostics import (
     diag_window,
     read_diag_contents,
@@ -52,8 +56,7 @@ _METRICS: tuple[tuple[str, ARSystemType, ARMetricType], ...] = (
     ("mem_usage", ARSystemType.RAM, ARMetricType.USAGE),
 )
 # Leading column of every row, so one reply can cover every node
-_DIAG_NODE = "node_mac"
-_DIAG_CONTENT = ";".join((_DIAG_NODE, *(name for name, *_ in _METRICS)))
+_DIAG_CONTENT = ";".join((NODE_MAC, *(name for name, *_ in _METRICS)))
 
 
 class ARSystemStatusSource(ARTargetedSource):
@@ -105,7 +108,7 @@ def _build_request(target: MacAddress | None) -> str:
         "content": _DIAG_CONTENT,
     }
     if target is not None:
-        request["filter"] = f"{_DIAG_NODE}>txt>{target.as_asus()}>0"
+        request["filter"] = f"{NODE_MAC}>txt>{target.as_asus()}>0"
     return dict_to_request(request, request_type=_DIAG_REQUEST_TYPE)
 
 
