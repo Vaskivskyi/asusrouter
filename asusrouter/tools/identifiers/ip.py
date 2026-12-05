@@ -333,3 +333,12 @@ def read_ip_interface_list(value: Any) -> list[IpInterface]:
         for part in value.replace(",", " ").split()
         if (iface := IpInterface.from_value_safe(part)) is not None
     ]
+
+
+def split_host_port(value: str) -> tuple[str, int | None]:
+    """Split `host:port` into the host and port; a bare host has no port."""
+
+    host, sep, port = value.rpartition(":")
+    if not sep:
+        return value, None
+    return host, int(port) if port.isdigit() else None

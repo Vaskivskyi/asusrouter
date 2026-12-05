@@ -12,7 +12,7 @@ from typing import Any, cast
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.tools.enum import FromStrMixin
 from asusrouter.tools.identifiers import MacAddress
-from asusrouter.tools.types import ARCallableType, ARKeyedMixin
+from asusrouter.tools.types import ARCallableType, ARCallbackType, ARKeyedMixin
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,6 +62,17 @@ class ARTargetedSource(ARDataSource):
         """Key by the target MAC."""
 
         return (self._target,)
+
+
+async def async_fetch_source(
+    fetch_data_callback: ARCallbackType | None, source: ARDataSource
+) -> Any:
+    """Fetch one source through the data callback, its data or None."""
+
+    if fetch_data_callback is None:
+        return None
+    fetched = await fetch_data_callback(source)
+    return fetched.get(source) if isinstance(fetched, dict) else None
 
 
 # Empty abstract base - UNKNOWN lives in subclasses (an enum with

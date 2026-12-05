@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from urllib.parse import unquote
 
 from asusrouter.modules.common.command import ARService
@@ -14,6 +14,7 @@ from asusrouter.modules.nvram import (
     ARNvramItem,
     ARNvramType,
 )
+from asusrouter.modules.service.action import ID_KEY, ARServiceInput
 from asusrouter.modules.vpn.enums import (
     ARVpnPeerField,
     ARVpnServerField,
@@ -24,13 +25,10 @@ from asusrouter.tools.identifiers import IpInterface, Password
 from asusrouter.tools.identifiers.ip import read_ip_interface_list
 from asusrouter.tools.readers.table import read_table
 
-if TYPE_CHECKING:
-    from asusrouter.modules.service.action import ARServiceInput
-
 # Single WireGuard server unit on current firmware
 UNIT = 1
 
-# Peer slots to probe; `get_wgsc_status` on real devices exposes ten
+# Peer slots to probe; the status hook on real devices exposes ten
 MAX_PEERS = 10
 
 HOOK = ARHook.WIREGUARD_SERVER_STATUS
@@ -109,7 +107,7 @@ def build_toggle_payload(
     arguments: dict[str, Any] = {
         ARNvramType.WGS_ENABLE.value: int(state),
         ARNvramType.WGS_UNIT.value: unit,
-        "id": unit,
+        ID_KEY: unit,
     }
     return services, arguments
 

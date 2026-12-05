@@ -9,7 +9,7 @@ from asusrouter.modules.aimesh.source import ARAiMeshSourceUniversal
 from asusrouter.modules.aimesh.topology import ARAiMeshTopology
 from asusrouter.modules.led.enums import ARLedField
 from asusrouter.modules.nvram import ARNvramType, async_fetch_values
-from asusrouter.modules.source import ARDataSource
+from asusrouter.modules.source import ARDataSource, async_fetch_source
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_bool
 from asusrouter.tools.types import ARCallbackType
@@ -53,12 +53,11 @@ async def _async_get_aimesh_led(
 ) -> bool | None:
     """Get the LED state of the device from its AiMesh config."""
 
-    if fetch_data_callback is None or identity is None:
+    if identity is None:
         return None
-    fetched = await fetch_data_callback(ARAiMeshSourceUniversal)
-    if not isinstance(fetched, dict):
-        return None
-    topology = fetched.get(ARAiMeshSourceUniversal)
+    topology = await async_fetch_source(
+        fetch_data_callback, ARAiMeshSourceUniversal
+    )
     if not isinstance(topology, ARAiMeshTopology):
         return None
     node = topology.get(identity.mac)

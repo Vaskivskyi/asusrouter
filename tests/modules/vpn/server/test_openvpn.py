@@ -63,57 +63,61 @@ class TestServerEnabled:
         assert ovpn.server_enabled({"VPNServer_enable": value}) is expected
 
 
+_LIVE = {ARVpnPeerField.STATE: ARVpnState.CONNECTED}
+
+
+def _live(vpn_ip: str, remote_ip: str, port: int) -> dict[ARVpnPeerField, Any]:
+    """Build the expected live fields of a connected client."""
+
+    return {
+        **_LIVE,
+        ARVpnPeerField.ADDRESS: [IpInterface(f"{vpn_ip}/32")],
+        ARVpnPeerField.REMOTE_ADDRESS: IpAddress(remote_ip),
+        ARVpnPeerField.REMOTE_PORT: port,
+    }
+
+
 @pytest.mark.parametrize(
     ("content", "expected"),
     [
-        (
+        pytest.param(
             (
                 '<?xml version="1.0" ?>\n<vpnserver>\n'
                 "192.168.55.23:15620 10.8.0.2 Surfie\n\n</vpnserver>"
             ),
-            [
-                {
-                    "name": "Surfie",
-                    "vpn_ip": "10.8.0.2",
-                    "remote": "192.168.55.23:15620",
-                }
-            ],
+            {"Surfie": _live("10.8.0.2", "192.168.55.23", 15620)},
+            id="one",
         ),
-        # Two clients
-        (
+        pytest.param(
             (
                 "<vpnserver>\n1.2.3.4:5 10.0.0.2 a\n6.7.8.9:1 10.0.0.3 b\n"
                 "</vpnserver>"
             ),
-            [
-                {"name": "a", "vpn_ip": "10.0.0.2", "remote": "1.2.3.4:5"},
-                {"name": "b", "vpn_ip": "10.0.0.3", "remote": "6.7.8.9:1"},
-            ],
+            {
+                "a": _live("10.0.0.2", "1.2.3.4", 5),
+                "b": _live("10.0.0.3", "6.7.8.9", 1),
+            },
+            id="two",
         ),
-        # Empty server (no connected clients)
-        ("<vpnserver>\n\n</vpnserver>", []),
-        # Malformed lines (wrong field count) are skipped
-        ("<vpnserver>\nonly two\n</vpnserver>", []),
-        # No wrapping tag: body parsed directly
-        (
+        pytest.param("<vpnserver>\n\n</vpnserver>", {}, id="empty"),
+        pytest.param(
+            "<vpnserver>\nonly two\n</vpnserver>", {}, id="malformed"
+        ),
+        pytest.param(
             "1.2.3.4:5 10.0.0.2 a",
-            [{"name": "a", "vpn_ip": "10.0.0.2", "remote": "1.2.3.4:5"}],
+            {"a": _live("10.0.0.2", "1.2.3.4", 5)},
+            id="no_tag",
         ),
-        (None, None),
-        ("", None),
+        pytest.param(None, {}, id="none"),
+        pytest.param("", {}, id="blank"),
     ],
 )
 def test_read_client_status(
-    content: str | None, expected: list[dict[str, str]] | None
+    content: str | None, expected: dict[str, dict[ARVpnPeerField, Any]]
 ) -> None:
-    """The OpenVPN status payload parses into connected-client entries."""
+    """The status payload parses into live fields keyed by client name."""
 
-    result = ovpn.read_client_status(content)
-
-    if expected is None:
-        assert result == {}
-    else:
-        assert result == {"connected": expected}
+    assert ovpn.read_client_status(content) == expected
 
 
 class TestNvramItems:
@@ -153,59 +157,28 @@ class TestClients:
         assert ovpn._clients("&#60&#62secret") == []
 
 
-class TestConnected:
-    """Tests for _connected."""
-
-    def test_non_dict(self) -> None:
-        """A missing status yields no connected map."""
-
-        assert ovpn._connected({}) == {}
-
-    def test_maps_by_name(self) -> None:
-        """Connected entries are keyed by name; nameless skipped."""
-
-        data = {
-            ovpn.CLIENT_STATUS_KEY: {
-                "connected": [
-                    {"name": "a", "vpn_ip": "10.8.0.2"},
-                    {"vpn_ip": "10.8.0.9"},
-                ]
-            }
-        }
-        assert set(ovpn._connected(data)) == {"a"}
-
-
 class TestLiveFields:
     """Tests for _live_fields."""
 
     def test_full(self) -> None:
         """Address and remote (ip:port) map to typed fields."""
 
-        fields = ovpn._live_fields(
-            {"vpn_ip": "10.8.0.2", "remote": "192.168.55.23:15620"}
-        )
-        assert fields[ARVpnPeerField.STATE] is ARVpnState.CONNECTED
-        assert fields[ARVpnPeerField.ADDRESS] == [IpInterface("10.8.0.2/32")]
-        assert fields[ARVpnPeerField.REMOTE_ADDRESS] == IpAddress(
-            "192.168.55.23"
-        )
-        assert fields[ARVpnPeerField.REMOTE_PORT] == 15620
+        fields = ovpn._live_fields("10.8.0.2", "192.168.55.23:15620")
+        assert fields == _live("10.8.0.2", "192.168.55.23", 15620)
 
     def test_remote_without_port(self) -> None:
         """A remote with no port maps only the address."""
 
-        fields = ovpn._live_fields({"remote": "192.168.55.23"})
+        fields = ovpn._live_fields("10.8.0.2", "192.168.55.23")
         assert fields[ARVpnPeerField.REMOTE_ADDRESS] == IpAddress(
             "192.168.55.23"
         )
         assert ARVpnPeerField.REMOTE_PORT not in fields
 
-    def test_no_live_data(self) -> None:
-        """Missing address/remote leaves only STATE."""
+    def test_unparsable(self) -> None:
+        """Unparsable address and remote leave only STATE."""
 
-        assert ovpn._live_fields({}) == {
-            ARVpnPeerField.STATE: ARVpnState.CONNECTED
-        }
+        assert ovpn._live_fields("x", "y") == _LIVE
 
 
 class TestApplyStatus:
@@ -216,8 +189,11 @@ class TestApplyStatus:
 
         clients = [{ARVpnPeerField.NAME: "alice"}]
         connected = {
-            "alice": {"name": "alice"},
-            "carol": {"name": "carol", "vpn_ip": "10.8.0.5"},
+            "alice": dict(_LIVE),
+            "carol": {
+                **_LIVE,
+                ARVpnPeerField.ADDRESS: [IpInterface("10.8.0.5/32")],
+            },
         }
         result = ovpn._apply_status(clients, connected)
 
@@ -273,85 +249,90 @@ class TestTranslate:
         """Connected status enriches the matching account."""
 
         data = dict(_DATA)
-        data[ovpn.CLIENT_STATUS_KEY] = {
-            "connected": [{"name": "Surfie", "vpn_ip": "10.8.0.2"}]
-        }
+        data[ovpn.CLIENT_STATUS_KEY] = (
+            "<vpnserver>\n192.168.55.23:15620 10.8.0.2 Surfie\n</vpnserver>"
+        )
         client = ovpn.translate(data)[1][ARVpnServerField.CLIENTS][0]
         assert client[ARVpnPeerField.STATE] is ARVpnState.CONNECTED
 
 
-class TestIsLegacy:
-    """Tests for _is_legacy firmware branching."""
-
-    def test_none_identity(self) -> None:
-        """No identity falls back to legacy services."""
-
-        assert ovpn._is_legacy(None) is True
-
-    def test_unknown_firmware(self) -> None:
-        """Unknown firmware (non-stock) is legacy."""
-
-        assert ovpn._is_legacy(_identity(ARFirmware())) is True
-
-    def test_merlin_firmware(self) -> None:
-        """Merlin-like firmware is legacy."""
-
-        merlin = ARFirmware(
-            major=(3, 0, 0, 4), minor=386, build=0, revision="beta"
-        )
-        assert ovpn._is_legacy(_identity(merlin)) is True
-
-    def test_stock_below_388(self) -> None:
-        """Stock firmware older than 388 is legacy."""
-
-        old = ARFirmware(major=(3, 0, 0, 4), minor=384, build=0)
-        assert ovpn._is_legacy(_identity(old)) is True
-
-    def test_modern_stock(self) -> None:
-        """Stock firmware 388 or newer is not legacy."""
-
-        modern = ARFirmware(major=(3, 0, 0, 4), minor=388, build=0)
-        assert ovpn._is_legacy(_identity(modern)) is False
+_MODERN = ARFirmware(major=(3, 0, 0, 4), minor=388, build=0)
 
 
-class TestBuildTogglePayload:
-    """Tests for build_toggle_payload."""
+@pytest.mark.parametrize(
+    ("firmware", "expected"),
+    [
+        pytest.param(None, True, id="no_identity"),
+        pytest.param(ARFirmware(), True, id="unknown"),
+        pytest.param(
+            ARFirmware(
+                major=(3, 0, 0, 4), minor=386, build=0, revision="beta"
+            ),
+            True,
+            id="merlin",
+        ),
+        pytest.param(
+            ARFirmware(major=(3, 0, 0, 4), minor=384, build=0),
+            True,
+            id="stock_below_388",
+        ),
+        pytest.param(_MODERN, False, id="modern_stock"),
+    ],
+)
+def test_is_legacy(firmware: ARFirmware | None, expected: bool) -> None:
+    """Non-stock or pre-388 firmware uses the legacy per-unit services."""
 
-    def test_legacy_enable(self) -> None:
-        """Legacy enable uses the per-unit start service."""
+    identity = None if firmware is None else _identity(firmware)
+    assert ovpn._is_legacy(identity) is expected
 
-        services, arguments = ovpn.build_toggle_payload(2, True, None)
-        assert services == ["start_vpnserver2"]
-        assert arguments == {"id": 2}
 
-    def test_legacy_disable(self) -> None:
-        """Legacy disable uses the per-unit stop service."""
+@pytest.mark.parametrize(
+    ("unit", "state", "firmware", "services", "arguments"),
+    [
+        pytest.param(
+            2, True, None, ["start_vpnserver2"], {"id": 2}, id="legacy_on"
+        ),
+        pytest.param(
+            1, False, None, ["stop_vpnserver1"], {"id": 1}, id="legacy_off"
+        ),
+        pytest.param(
+            1,
+            True,
+            _MODERN,
+            [
+                ARService.OPENVPN_RESTART,
+                ARService.CHPASS_RESTART,
+                ARService.SAMBA_RESTART,
+                ARService.DNS_RESTART,
+            ],
+            {"VPNServer_enable": 1, "id": 1},
+            id="modern_on",
+        ),
+        pytest.param(
+            1,
+            False,
+            _MODERN,
+            [
+                ARService.OPENVPN_STOP,
+                ARService.SAMBA_RESTART,
+                ARService.DNS_RESTART,
+            ],
+            {"VPNServer_enable": 0, "id": 1},
+            id="modern_off",
+        ),
+    ],
+)
+def test_build_toggle_payload(
+    unit: int,
+    state: bool,
+    firmware: ARFirmware | None,
+    services: list[Any],
+    arguments: dict[str, Any],
+) -> None:
+    """Legacy firmware toggles per unit; modern chains restarts + the flag."""
 
-        services, arguments = ovpn.build_toggle_payload(1, False, None)
-        assert services == ["stop_vpnserver1"]
-        assert arguments == {"id": 1}
-
-    def test_modern_enable(self) -> None:
-        """Modern enable chains the service restarts and flags nvram on."""
-
-        modern = _identity(ARFirmware(major=(3, 0, 0, 4), minor=388, build=0))
-        services, arguments = ovpn.build_toggle_payload(1, True, modern)
-        assert services == [
-            ARService.OPENVPN_RESTART,
-            ARService.CHPASS_RESTART,
-            ARService.SAMBA_RESTART,
-            ARService.DNS_RESTART,
-        ]
-        assert arguments == {"VPNServer_enable": 1, "id": 1}
-
-    def test_modern_disable(self) -> None:
-        """Modern disable stops the daemon and flags nvram off."""
-
-        modern = _identity(ARFirmware(major=(3, 0, 0, 4), minor=388, build=0))
-        services, arguments = ovpn.build_toggle_payload(1, False, modern)
-        assert services == [
-            ARService.OPENVPN_STOP,
-            ARService.SAMBA_RESTART,
-            ARService.DNS_RESTART,
-        ]
-        assert arguments == {"VPNServer_enable": 0, "id": 1}
+    identity = None if firmware is None else _identity(firmware)
+    assert ovpn.build_toggle_payload(unit, state, identity) == (
+        services,
+        arguments,
+    )

@@ -32,6 +32,7 @@ from asusrouter.modules.service.action import (
     ARServiceResult,
     async_run_service,
 )
+from asusrouter.modules.source import async_fetch_source
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.support.helpers import support_capability
 from asusrouter.registry import ARCallableRegistry as ARCallReg
@@ -200,12 +201,11 @@ async def _fetch_rules(
 ) -> list[ARParentalControlRule] | None:
     """Read the current rules, or None when they cannot be fetched."""
 
-    if fetch_data_callback is None:
+    data = await async_fetch_source(
+        fetch_data_callback, ARParentalControlSourceUniversal
+    )
+    if not isinstance(data, dict):
         return None
-    fetched = await fetch_data_callback(ARParentalControlSourceUniversal)
-    if not isinstance(fetched, dict):
-        return None
-    data = fetched.get(ARParentalControlSourceUniversal) or {}
     return list(data.get(ARParentalControlField.RULES, []))
 
 

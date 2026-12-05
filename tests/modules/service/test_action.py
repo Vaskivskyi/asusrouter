@@ -19,6 +19,7 @@ from asusrouter.modules.service.action import (
     build_service_request,
     read_service_result,
     run_action,
+    service_with_arg,
 )
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 
@@ -399,3 +400,25 @@ class TestTriggersReboot:
         """Only a reboot service triggers a reboot."""
 
         assert _triggers_reboot(services) is expected
+
+
+@pytest.mark.parametrize(
+    ("separator", "expected"),
+    [
+        pytest.param(" ", "restart_sdn 3", id="space"),
+        pytest.param("", "restart_sdn3", id="suffix"),
+    ],
+)
+def test_service_with_arg(separator: str, expected: str) -> None:
+    """The argument follows the service after the separator."""
+
+    assert (
+        service_with_arg(ARService.SDN_RESTART, 3, separator=separator)
+        == expected
+    )
+
+
+def test_service_with_arg_default() -> None:
+    """The default separator is a space."""
+
+    assert service_with_arg(ARService.SDN_RESTART, 3) == "restart_sdn 3"

@@ -27,6 +27,14 @@ class ARVpnClientSource(ARDataSource):
 ARVpnClientSourceUniversal: ARVpnClientSource = ARVpnClientSource()
 
 
+# Both backends' config and status, built once
+_REQUEST = hook_request(
+    fusion.STATUS_HOOK,
+    fusion.NONDEF_WAN_HOOK,
+    *dict.fromkeys(fusion.nvram_items() + classic.nvram_items()),
+)
+
+
 def _is_fusion(data: dict[str, Any]) -> bool:
     """Whether the device exposes the VPN Fusion `vpnc_clientlist`."""
 
@@ -43,9 +51,7 @@ async def fetch_state(
 ) -> Any:
     """Fetch client status and config, falling back to the classic path."""
 
-    items = list(dict.fromkeys(fusion.nvram_items() + classic.nvram_items()))
-    request = hook_request(fusion.STATUS_HOOK, fusion.NONDEF_WAN_HOOK, *items)
-    data = await callback(endpoint=AREndpoint.FETCH_DATA, request=request)
+    data = await callback(endpoint=AREndpoint.FETCH_DATA, request=_REQUEST)
 
     # Non-Fusion devices report OpenVPN clients through vpn.cgi instead
     if isinstance(data, dict) and not _is_fusion(data):

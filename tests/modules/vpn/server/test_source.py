@@ -48,7 +48,7 @@ class TestGetState:
         callback = AsyncMock(
             side_effect=[
                 {"VPNServer_enable": "1"},
-                # The status endpoint returns raw text; the source parses it
+                # The status endpoint returns raw text, stashed unparsed
                 "<vpnserver>\n1.2.3.4:5 10.0.0.2 alice\n</vpnserver>",
             ]
         )
@@ -57,11 +57,9 @@ class TestGetState:
         assert callback.call_count == 2
         second = callback.call_args_list[1].kwargs
         assert second["endpoint"] is AREndpoint.FETCH_VPN_OPENVPN_STATUS
-        assert result[CLIENT_STATUS_KEY] == {
-            "connected": [
-                {"name": "alice", "vpn_ip": "10.0.0.2", "remote": "1.2.3.4:5"}
-            ]
-        }
+        assert result[CLIENT_STATUS_KEY] == (
+            "<vpnserver>\n1.2.3.4:5 10.0.0.2 alice\n</vpnserver>"
+        )
 
     async def test_non_dict_response(self) -> None:
         """A non-dict response is returned untouched, no extra call."""

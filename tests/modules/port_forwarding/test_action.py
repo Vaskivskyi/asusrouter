@@ -9,7 +9,13 @@ import pytest
 
 from asusrouter.modules.port_forwarding.action import (
     ARPortForwardingAction,
+    _by_unit,
+    _dedup_key,
+    _is_complete,
+    _norm,
     _spec_matches,
+    _units,
+    _wan_unit,
     run_action,
 )
 from asusrouter.modules.port_forwarding.enums import (
@@ -178,7 +184,7 @@ class TestRules:
         callback.assert_not_awaited()
 
     async def test_add_none_data(self) -> None:
-        """A None source payload is treated as no current rules."""
+        """A None source payload refuses, never overwriting unread rules."""
 
         callback = service_poster("restart_firewall")
         action = ARPortForwardingAction(
@@ -188,10 +194,8 @@ class TestRules:
             callback, action, fetch_data_callback=_data(None)
         )
 
-        assert pushed_payload(callback)["vts_rulelist"] == serialize_rules(
-            [RULE_A]
-        )
-        assert result.success is True
+        assert result.success is False
+        callback.assert_not_awaited()
 
     async def test_add_empty_noop(self) -> None:
         """ADD with no rules and no current state is a no-op."""
@@ -614,3 +618,110 @@ def test_spec_matches_empty_never_matches() -> None:
     """An empty spec matches no rule."""
 
     assert _spec_matches({}, RULE_A) is False
+
+
+def test_action_key() -> None:
+    """Actions are equal by command, state and rules."""
+
+    def make(*rules: dict[ARPortForwardingField, Any]) -> Any:
+        return ARPortForwardingAction(
+            command=ARPortForwardingCommand.ADD, rules=list(rules)
+        )
+
+    assert make(RULE_A) == make(dict(RULE_A))
+    assert hash(make(RULE_A)) == hash(make(dict(RULE_A)))
+    assert make(RULE_A) != make(RULE_B)
+
+
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [
+        pytest.param(RULE_A, 0, id="default"),
+        pytest.param(RULE_SECONDARY, 1, id="secondary"),
+    ],
+)
+def test_wan_unit(
+    rule: dict[ARPortForwardingField, Any], expected: int
+) -> None:
+    """A rule without a WAN unit belongs to the primary WAN."""
+
+    assert _wan_unit(rule) == expected
+
+
+@pytest.mark.parametrize(
+    ("field_", "value", "expected"),
+    [
+        pytest.param(_F.PROTOCOL, "tcp", "TCP", id="protocol"),
+        pytest.param(_F.INTERNAL_IP, "192.168.1.10", "192.168.1.10", id="ip"),
+        pytest.param(_F.INTERNAL_IP, "bad", "bad", id="ip_raw"),
+        pytest.param(_F.SOURCE_IP, "10.0.0.0/24", "10.0.0.0/24", id="source"),
+        pytest.param(_F.SOURCE_IP, "bad", "bad", id="source_raw"),
+        pytest.param(_F.NAME, None, "", id="none"),
+        pytest.param(_F.EXTERNAL_PORT, 80, "80", id="other"),
+    ],
+)
+def test_norm(
+    field_: ARPortForwardingField, value: Any, expected: str
+) -> None:
+    """Rule fields normalize to comparable strings."""
+
+    assert _norm(field_, value) == expected
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "same"),
+    [
+        pytest.param(RULE_A, RULE_A_DUP, True, id="duplicate"),
+        pytest.param(RULE_A, RULE_A_SRC, False, id="source"),
+        pytest.param(RULE_A, RULE_SECONDARY, False, id="unit"),
+        pytest.param(RULE_OTHER, dict(RULE_OTHER), True, id="other"),
+    ],
+)
+def test_dedup_key(
+    first: dict[ARPortForwardingField, Any],
+    second: dict[ARPortForwardingField, Any],
+    same: bool,
+) -> None:
+    """Rules forwarding the same port share a key."""
+
+    assert (_dedup_key(first) == _dedup_key(second)) is same
+
+
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [
+        pytest.param(RULE_A, True, id="port"),
+        pytest.param(RULE_OTHER, True, id="other"),
+        pytest.param({**RULE_A, _F.PROTOCOL: "x"}, False, id="protocol"),
+        pytest.param(
+            {k: v for k, v in RULE_A.items() if k is not _F.INTERNAL_IP},
+            False,
+            id="no_ip",
+        ),
+        pytest.param({**RULE_A, _F.EXTERNAL_PORT: ""}, False, id="no_port"),
+        pytest.param(
+            {
+                k: v
+                for k, v in RULE_OTHER.items()
+                if k is not _F.PROTOCOL_NUMBER
+            },
+            False,
+            id="no_number",
+        ),
+    ],
+)
+def test_is_complete(
+    rule: dict[ARPortForwardingField, Any], expected: bool
+) -> None:
+    """A rule is complete with protocol, internal IP and its external value."""
+
+    assert _is_complete(rule) is expected
+
+
+def test_by_unit() -> None:
+    """Rules filter by their WAN unit."""
+
+    rules = [RULE_A, RULE_SECONDARY, RULE_B]
+    assert _by_unit(rules, 0) == [RULE_A, RULE_B]
+    assert _by_unit(rules, 1) == [RULE_SECONDARY]
+    assert _units(rules) == {0, 1}

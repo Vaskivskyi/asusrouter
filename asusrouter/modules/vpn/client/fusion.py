@@ -8,40 +8,26 @@ from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.common.command import ARService
 from asusrouter.modules.endpoint.hooks import ARHook
-from asusrouter.modules.nvram import (
-    ARNvramIndexSource,
-    ARNvramIndexType,
-    ARNvramItem,
-    ARNvramType,
-)
+from asusrouter.modules.nvram import ARNvramItem, ARNvramType
+from asusrouter.modules.vpn.client import wireguard
 from asusrouter.modules.vpn.enums import (
     ARVpnClientField,
     ARVpnProtocol,
     ARVpnState,
 )
-from asusrouter.tools.converters.raw import (
-    raw_convert,
-    raw_to_bool,
-    raw_to_int,
-    raw_to_str,
-)
-from asusrouter.tools.identifiers import IpAddress, IpInterface, Password
-from asusrouter.tools.identifiers.ip import read_ip_interface_list
+from asusrouter.tools.converters.raw import raw_convert, raw_to_int, raw_to_str
+from asusrouter.tools.identifiers import Password, Username
 from asusrouter.tools.readers.nvram_list import (
     get_field,
     split_rows,
     split_table,
 )
-from asusrouter.tools.readers.table import read_table
 
 if TYPE_CHECKING:
     from asusrouter.modules.service.action import ARServiceInput
 
 STATUS_HOOK = ARHook.VPNC_STATUS
 NONDEF_WAN_HOOK = ARHook.VPNC_NONDEF_WAN_PROFILES
-
-# WireGuard client units to probe; OpenVPN client config is in the clientlist
-WG_UNITS = (1, 2, 3, 4, 5)
 
 # clientlist `>`-field positions
 _F_NAME = 0
@@ -53,7 +39,7 @@ _F_ACTIVATE = 5
 _F_VPNC_IDX = 6
 _F_REGION = 7
 
-# get_vpnc_status `>`-field positions
+# Status hook `>`-field positions
 _S_STATUS = 0
 _S_REASON = 1
 _S_VPNC_IDX = 2
@@ -70,54 +56,9 @@ _STATE_MAP = {
 
 # clientlist string field -> profile field, converter
 _INFO: tuple[tuple[int, ARVpnClientField, Callable[[Any], Any]], ...] = (
-    (_F_USERNAME, ARVpnClientField.USERNAME, raw_to_str),
+    (_F_USERNAME, ARVpnClientField.USERNAME, Username.from_value_safe),
     (_F_PASSWORD, ARVpnClientField.PASSWORD, Password.from_value_safe),
     (_F_REGION, ARVpnClientField.REGION, raw_to_str),
-)
-
-# WireGuard client nvram key -> field, converter (`wgc{unit}_*`)
-_WG: tuple[
-    tuple[ARNvramIndexType, ARVpnClientField, Callable[[Any], Any]], ...
-] = (
-    (
-        ARNvramIndexType.WGC_PRIV,
-        ARVpnClientField.PRIVATE_KEY,
-        Password.from_value_safe,
-    ),
-    (
-        ARNvramIndexType.WGC_ADDR,
-        ARVpnClientField.ADDRESS,
-        IpInterface.from_value_safe,
-    ),
-    (
-        ARNvramIndexType.WGC_DNS,
-        ARVpnClientField.DNS,
-        IpAddress.from_value_safe,
-    ),
-    (ARNvramIndexType.WGC_MTU, ARVpnClientField.MTU, raw_to_int),
-    (ARNvramIndexType.WGC_PPUB, ARVpnClientField.PUBLIC_KEY, raw_to_str),
-    (
-        ARNvramIndexType.WGC_PSK,
-        ARVpnClientField.PSK,
-        Password.from_value_safe,
-    ),
-    (
-        ARNvramIndexType.WGC_AIPS,
-        ARVpnClientField.ALLOWED_IPS,
-        read_ip_interface_list,
-    ),
-    (
-        ARNvramIndexType.WGC_EP_ADDR,
-        ARVpnClientField.ENDPOINT_ADDRESS,
-        IpAddress.from_value_safe,
-    ),
-    (
-        ARNvramIndexType.WGC_EP_PORT,
-        ARVpnClientField.ENDPOINT_PORT,
-        raw_to_int,
-    ),
-    (ARNvramIndexType.WGC_ALIVE, ARVpnClientField.KEEPALIVE, raw_to_int),
-    (ARNvramIndexType.WGC_NAT, ARVpnClientField.NAT, raw_to_bool),
 )
 
 
@@ -140,8 +81,9 @@ def nvram_items() -> list[ARNvramItem]:
         ARNvramType.VPNC_PPTP_OPTIONS,
         ARNvramType.VPNC_DEFAULT_WAN,
     ]
-    for unit in WG_UNITS:
-        items.extend(ARNvramIndexSource(kind, unit) for kind, _, _ in _WG)
+    # OpenVPN client config is in the clientlist, WireGuard per unit
+    for unit in wireguard.UNITS:
+        items.extend(wireguard.nvram_items(unit))
     return items
 
 
@@ -174,12 +116,6 @@ def _default_wan_support(data: dict[str, Any]) -> dict[int, bool]:
         # `0` means the profile is allowed on the default WAN
         support[vpnc_idx] = get_field(parts, 1) == "0"
     return support
-
-
-def _wireguard(data: dict[str, Any], unit: int) -> dict[ARVpnClientField, Any]:
-    """Read the `wgc{unit}_*` peer config of a WireGuard client."""
-
-    return read_table(data, _WG, key=lambda kind: kind.key(unit))
 
 
 def _base_fields(
@@ -261,7 +197,7 @@ def _profile(
         fields[ARVpnClientField.PROTOCOL] is ARVpnProtocol.WIREGUARD
         and unit is not None
     ):
-        fields.update(_wireguard(ctx.data, unit))
+        fields.update(wireguard.read_peer(ctx.data, unit))
 
     return fields
 
@@ -287,19 +223,12 @@ def translate(
     )
 
     result: dict[ARVpnProtocol, dict[int, dict[ARVpnClientField, Any]]] = {}
-    position = 0
-    for row in rows:
-        if row == "":
-            continue
+    # Nameless rows still take a position
+    for position, row in enumerate(row for row in rows if row != ""):
         fields = _profile(row, position, ctx)
-        vpnc_idx = (
-            fields.get(ARVpnClientField.VPNC_INDEX, position)
-            if (fields is not None)
-            else None
-        )
-        position += 1
-        if fields is None or vpnc_idx is None:
+        if fields is None:
             continue
+        vpnc_idx = fields.get(ARVpnClientField.VPNC_INDEX, position)
         protocol = fields[ARVpnClientField.PROTOCOL]
         result.setdefault(protocol, {})[vpnc_idx] = fields
 
@@ -316,7 +245,7 @@ def build_toggle_payload(
 
     Locates the profile of `protocol` with client unit `unit`, flips its
     activate flag in a rewritten `vpnc_clientlist`, and targets it by position
-    (`vpnc_unit`), mirroring the web UI's `restart_vpnc` / `stop_vpnc` toggle.
+    (`vpnc_unit`), mirroring the web UI's `VPNC_RESTART` / `VPNC_STOP` toggle.
     """
 
     rows = split_rows(clientlist_raw)

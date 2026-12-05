@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import logging
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -20,6 +20,7 @@ from asusrouter.modules.source import (
     ARDataStateStatic,
     ARDataTypeGeneric,
     ARTargetedSource,
+    async_fetch_source,
 )
 from asusrouter.tools.identifiers import MacAddress
 
@@ -468,3 +469,31 @@ class TestARDataStateDynamic:
 
         with pytest.raises(TypeError):
             ARDataStateDynamic(ARDataTypeGeneric.UNKNOWN)  # type: ignore[arg-type]
+
+
+class TestAsyncFetchSource:
+    """Tests for async_fetch_source."""
+
+    async def test_no_callback(self) -> None:
+        """Without a callback nothing is fetched."""
+
+        assert await async_fetch_source(None, ARDataSource()) is None
+
+    @pytest.mark.parametrize(
+        ("fetched", "expected"),
+        [
+            pytest.param({"key": {"a": 1}}, {"a": 1}, id="entry"),
+            pytest.param({}, None, id="missing"),
+            pytest.param(None, None, id="not_dict"),
+        ],
+    )
+    async def test_entry(self, fetched: Any, expected: Any) -> None:
+        """The source's entry is returned, None when absent."""
+
+        src = ARDataSource()
+        if isinstance(fetched, dict) and "key" in fetched:
+            fetched = {src: fetched["key"]}
+        callback = AsyncMock(return_value=fetched)
+
+        assert await async_fetch_source(callback, src) == expected
+        callback.assert_awaited_once_with(src)

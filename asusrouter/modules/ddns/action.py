@@ -27,18 +27,20 @@ from asusrouter.modules.service.action import (
     ARServiceResult,
     async_run_service,
 )
+from asusrouter.modules.source import async_fetch_source
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int
-from asusrouter.tools.identifiers import Password
+from asusrouter.tools.identifiers import ARSensitiveStr
 from asusrouter.tools.poll import async_poll_until
 from asusrouter.tools.types import ARCallbackType
 
 _LOGGER = logging.getLogger(__name__)
 
-# The config shares the shape the read source emits, for a clean round-trip
+# The config shares the shape the read source emits; SET still rejects a
+# server the read passes through as an unlisted raw string
 ARDdnsConfig = dict[ARDdnsField, Any]
 
-# The action type reported in `asusddns_reg_result` by a deregistration
+# The action type a deregistration reports in DDNS_REGISTRATION_RESULT
 _UNREGISTER_PREFIX = "unregister,"
 # Deregistration result polling, mirroring the web UI cadence
 _POLL_INTERVAL = 0.5
@@ -63,7 +65,7 @@ class ARDdnsAction(ARAction):
 def _serialize_str(value: Any) -> str:
     """Serialize a text config value."""
 
-    if isinstance(value, Password):
+    if isinstance(value, ARSensitiveStr):
         return value.value
     return str(value)
 
@@ -119,12 +121,7 @@ async def _fetch_current(
 ) -> ARDdnsConfig | None:
     """Read the current DDNS data, or None when it cannot be fetched."""
 
-    if fetch_data_callback is None:
-        return None
-    fetched = await fetch_data_callback(ARDdnsSourceUniversal)
-    if not isinstance(fetched, dict):
-        return None
-    data = fetched.get(ARDdnsSourceUniversal)
+    data = await async_fetch_source(fetch_data_callback, ARDdnsSourceUniversal)
     return data if isinstance(data, dict) else None
 
 

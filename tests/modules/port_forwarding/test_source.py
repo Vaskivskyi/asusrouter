@@ -15,6 +15,7 @@ from asusrouter.modules.port_forwarding.enums import (
 from asusrouter.modules.port_forwarding.source import (
     ARPortForwardingSourceUniversal,
     fetch_state,
+    read_external,
     serialize_rules,
     translate_state,
 )
@@ -213,3 +214,35 @@ class TestSerializeRules:
         ]
         decoded = raw.replace("&#60", "<").replace("&#62", ">")
         assert serialize_rules(rules) == decoded
+
+
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [
+        pytest.param(
+            {
+                ARPortForwardingField.PROTOCOL: "TCP",
+                ARPortForwardingField.EXTERNAL_PORT: "80",
+            },
+            (ARPortForwardingProtocol.TCP, "80"),
+            id="port",
+        ),
+        pytest.param(
+            {
+                ARPortForwardingField.PROTOCOL: "OTHER",
+                ARPortForwardingField.EXTERNAL_PORT: "80",
+                ARPortForwardingField.PROTOCOL_NUMBER: 47,
+            },
+            (ARPortForwardingProtocol.OTHER, 47),
+            id="other",
+        ),
+        pytest.param({}, (ARPortForwardingProtocol.UNKNOWN, None), id="empty"),
+    ],
+)
+def test_read_external(
+    rule: dict[ARPortForwardingField, Any],
+    expected: tuple[ARPortForwardingProtocol, Any],
+) -> None:
+    """OTHER rules use their protocol number, others the external port."""
+
+    assert read_external(rule) == expected

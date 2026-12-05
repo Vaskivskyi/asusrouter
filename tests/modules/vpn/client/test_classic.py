@@ -13,7 +13,7 @@ from asusrouter.modules.vpn.enums import (
     ARVpnProtocol,
     ARVpnState,
 )
-from asusrouter.tools.identifiers import IpAddress
+from asusrouter.tools.identifiers import IpAddress, Username
 
 # One active OpenVPN client (unit 1) and one WireGuard client (unit 2)
 _DATA: dict[str, Any] = {
@@ -188,7 +188,9 @@ class TestTranslate:
         )
         assert ovpn[ARVpnClientField.NAME] == "MyOVPN"
         assert ovpn[ARVpnClientField.SERVER] == "vpn.host.test"
-        assert ovpn[ARVpnClientField.USERNAME] == "bob"
+        assert ovpn[ARVpnClientField.SERVER_PORT] == 1194
+        assert ovpn[ARVpnClientField.USERNAME] == Username("bob")
+        assert isinstance(ovpn[ARVpnClientField.USERNAME], Username)
         assert ovpn[ARVpnClientField.STATE] is ARVpnState.CONNECTED
         assert ovpn[ARVpnClientField.UNIT] == 1
         assert ovpn[ARVpnClientField.ENABLED] is True
@@ -223,3 +225,71 @@ class TestTranslate:
             3
         ]
         assert wg[ARVpnClientField.ENABLED] is False
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        pytest.param({classic.STATUS_KEY: {"a": "1"}}, {"a": "1"}, id="dict"),
+        pytest.param({classic.STATUS_KEY: None}, {}, id="none"),
+        pytest.param({}, {}, id="absent"),
+    ],
+)
+def test_status_data(data: dict[str, Any], expected: dict[str, Any]) -> None:
+    """The stashed status block is read only when it is a dict."""
+
+    assert classic._status_data(data) == expected
+
+
+def test_openvpn_empty_unit() -> None:
+    """A unit without config or state is no profile."""
+
+    assert classic._openvpn({}, {}, 1, set(), None) is None
+
+
+def test_wireguard_empty_unit() -> None:
+    """A unit without config or enable flag is no profile."""
+
+    assert classic._wireguard({}, 1) is None
+
+
+@pytest.mark.parametrize(
+    ("protocol", "unit", "state", "expected"),
+    [
+        pytest.param(
+            ARVpnProtocol.OPENVPN,
+            2,
+            True,
+            (["start_vpnclient2"], {"id": 2}),
+            id="openvpn_on",
+        ),
+        pytest.param(
+            ARVpnProtocol.OPENVPN,
+            1,
+            False,
+            (["stop_vpnclient1"], {"id": 1}),
+            id="openvpn_off",
+        ),
+        pytest.param(
+            ARVpnProtocol.WIREGUARD,
+            3,
+            True,
+            (["start_wgc 3"], {"wgc_enable": 1, "wgc_unit": 3, "id": 3}),
+            id="wireguard_on",
+        ),
+        pytest.param(
+            ARVpnProtocol.WIREGUARD,
+            1,
+            False,
+            (["stop_wgc 1"], {"wgc_enable": 0, "wgc_unit": 1, "id": 1}),
+            id="wireguard_off",
+        ),
+        pytest.param(ARVpnProtocol.PPTP, 1, True, None, id="unsupported"),
+    ],
+)
+def test_build_toggle_payload(
+    protocol: ARVpnProtocol, unit: int, state: bool, expected: Any
+) -> None:
+    """OpenVPN units suffix the service, WireGuard passes the unit as arg."""
+
+    assert classic.build_toggle_payload(protocol, unit, state) == expected

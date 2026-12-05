@@ -5,32 +5,40 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, tzinfo
 import re
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from asusrouter.modules.common.command import ARService
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
     ARNvramItem,
     ARNvramType,
 )
-from asusrouter.modules.vpn.client.fusion import _WG
+from asusrouter.modules.service.action import (
+    ID_KEY,
+    ARServiceInput,
+    service_with_arg,
+)
+from asusrouter.modules.vpn.client import wireguard
 from asusrouter.modules.vpn.enums import (
     ARVpnClientField,
     ARVpnProtocol,
     ARVpnState,
 )
 from asusrouter.tools.converters.raw import raw_convert, raw_to_int, raw_to_str
-from asusrouter.tools.identifiers import IpAddress
+from asusrouter.tools.identifiers import IpAddress, Username
+from asusrouter.tools.identifiers.ip import split_host_port
 from asusrouter.tools.readers.table import read_table
 
-if TYPE_CHECKING:
-    from asusrouter.modules.service.action import ARServiceInput
-
-# Client units exposed by the firmware
+# OpenVPN client units exposed by the firmware
 UNITS = (1, 2, 3, 4, 5)
 
-# Key under which the source stashes the ajax_vpn_status result
+# Key under which the source stashes the FETCH_VPN_STATUS result
 STATUS_KEY = "_vpn_status"
+
+# FETCH_VPN_STATUS JS variables per OpenVPN client unit
+_STATUS_IP = "vpn_client{}_ip"
+_STATUS_TEXT = "vpn_client{}_status"
 
 # Values that mean "no data" in the status endpoint
 _EMPTY = ("", "None")
@@ -46,17 +54,17 @@ _OVPN: tuple[
     (ARNvramIndexType.VPN_CLIENT_ADDR, ARVpnClientField.SERVER, raw_to_str),
     (
         ARNvramIndexType.VPN_CLIENT_PORT,
-        ARVpnClientField.ENDPOINT_PORT,
+        ARVpnClientField.SERVER_PORT,
         raw_to_int,
     ),
     (
         ARNvramIndexType.VPN_CLIENT_USERNAME,
         ARVpnClientField.USERNAME,
-        raw_to_str,
+        Username.from_value_safe,
     ),
 )
 
-# vpn.cgi status token -> field, converter (parsed from `vpn_client{n}_status`)
+# Status token -> field, converter (parsed from the unit's status text)
 _STATS: tuple[tuple[str, ARVpnClientField, Callable[[Any], Any]], ...] = (
     ("TCP/UDP read bytes", ARVpnClientField.RX_BYTES, raw_to_int),
     ("TCP/UDP write bytes", ARVpnClientField.TX_BYTES, raw_to_int),
@@ -90,8 +98,9 @@ def nvram_items() -> list[ARNvramItem]:
             ARNvramIndexSource(ARNvramIndexType.VPN_CLIENT_ERRNO, unit)
         )
         items.extend(ARNvramIndexSource(kind, unit) for kind, _, _ in _OVPN)
+    for unit in wireguard.UNITS:
         items.append(ARNvramIndexSource(ARNvramIndexType.WGC_ENABLE, unit))
-        items.extend(ARNvramIndexSource(kind, unit) for kind, _, _ in _WG)
+        items.extend(wireguard.nvram_items(unit))
     return items
 
 
@@ -110,7 +119,7 @@ def _ip(value: Any) -> IpAddress | None:
 
 
 def _status_data(data: dict[str, Any]) -> dict[str, Any]:
-    """Return the ajax_vpn_status block the source stashed, if any."""
+    """Return the FETCH_VPN_STATUS block the source stashed, if any."""
 
     status = data.get(STATUS_KEY)
     return status if isinstance(status, dict) else {}
@@ -141,7 +150,7 @@ def _since(value: str, zone: tzinfo | None) -> datetime | None:
 def _parse_status(
     raw: Any, zone: tzinfo | None = None
 ) -> dict[ARVpnClientField, Any]:
-    """Parse a `vpn_client{n}_status` string into live fields."""
+    """Parse a unit's OpenVPN status text into live fields."""
 
     text = _clean(raw)
     if text is None:
@@ -151,11 +160,10 @@ def _parse_status(
     remote = re.search(r"REMOTE,(.*?)(?=>)", text)
     if remote:
         host = remote[1].partition(",")[0]
-        address, _, port = host.rpartition(":")
-        ip = _ip(address or host)
+        address, remote_port = split_host_port(host)
+        ip = _ip(address)
         if ip is not None:
             fields[ARVpnClientField.REMOTE_ADDRESS] = ip
-        remote_port = raw_to_int(port) if address else None
         if remote_port is not None:
             fields[ARVpnClientField.REMOTE_PORT] = remote_port
 
@@ -205,10 +213,10 @@ def _openvpn(
     fields[ARVpnClientField.UNIT] = unit
     fields[ARVpnClientField.ENABLED] = unit in enabled
 
-    address = _ip(status.get(f"vpn_client{unit}_ip"))
+    address = _ip(status.get(_STATUS_IP.format(unit)))
     if address is not None:
         fields[ARVpnClientField.ADDRESS] = address
-    fields.update(_parse_status(status.get(f"vpn_client{unit}_status"), zone))
+    fields.update(_parse_status(status.get(_STATUS_TEXT.format(unit)), zone))
 
     return fields
 
@@ -218,7 +226,7 @@ def _wireguard(
 ) -> dict[ARVpnClientField, Any] | None:
     """Build a WireGuard client profile, or None when the unit is empty."""
 
-    fields = read_table(data, _WG, key=lambda kind: kind.key(unit))
+    fields = wireguard.read_peer(data, unit)
 
     enable = raw_convert(
         data.get(ARNvramIndexType.WGC_ENABLE.key(unit)), raw_to_int
@@ -248,6 +256,7 @@ def translate(
         ovpn = _openvpn(data, status, unit, enabled, zone)
         if ovpn is not None:
             result.setdefault(ARVpnProtocol.OPENVPN, {})[unit] = ovpn
+    for unit in wireguard.UNITS:
         wg = _wireguard(data, unit)
         if wg is not None:
             result.setdefault(ARVpnProtocol.WIREGUARD, {})[unit] = wg
@@ -260,23 +269,29 @@ def build_toggle_payload(
 ) -> tuple[list[ARServiceInput], dict[str, Any]] | None:
     """Build the `(services, arguments)` to toggle a classic client, or None.
 
-    OpenVPN clients use the per-unit `start/stop_vpnclient{unit}` service;
-    WireGuard clients use `start/stop_wgc {unit}` with the enable flag.
+    OpenVPN clients use the per-unit `OPENVPN_CLIENT_*` service; WireGuard
+    clients use `WIREGUARD_CLIENT_*` with the unit and the enable flag.
     """
 
     if protocol is ARVpnProtocol.OPENVPN:
         service = (
-            f"start_vpnclient{unit}" if state else f"stop_vpnclient{unit}"
+            ARService.OPENVPN_CLIENT_START
+            if state
+            else ARService.OPENVPN_CLIENT_STOP
         )
-        return [service], {"id": unit}
+        return [service_with_arg(service, unit, separator="")], {ID_KEY: unit}
 
     if protocol is ARVpnProtocol.WIREGUARD:
-        service = f"start_wgc {unit}" if state else f"stop_wgc {unit}"
+        service = (
+            ARService.WIREGUARD_CLIENT_START
+            if state
+            else ARService.WIREGUARD_CLIENT_STOP
+        )
         arguments: dict[str, Any] = {
             ARNvramType.WGC_ENABLE.value: int(state),
             ARNvramType.WGC_UNIT.value: unit,
-            "id": unit,
+            ID_KEY: unit,
         }
-        return [service], arguments
+        return [service_with_arg(service, unit)], arguments
 
     return None

@@ -7,16 +7,17 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.firmware import (
-    AR_FW_388,
-    AR_FW_MERLIN_LIKE,
-    ARFirmwareType,
-)
+from asusrouter.modules.firmware import AR_FW_388, ARFirmwareType
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
     ARNvramItem,
     ARNvramType,
+)
+from asusrouter.modules.service.action import (
+    ID_KEY,
+    ARServiceInput,
+    service_with_arg,
 )
 from asusrouter.modules.vpn.enums import (
     ARVpnPeerField,
@@ -30,12 +31,12 @@ from asusrouter.tools.converters.raw import (
     raw_to_str,
 )
 from asusrouter.tools.identifiers import IpAddress, IpInterface, Password
+from asusrouter.tools.identifiers.ip import split_host_port
 from asusrouter.tools.readers.nvram_list import get_field, split_table
 from asusrouter.tools.readers.table import read_table
 
 if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
-    from asusrouter.modules.service.action import ARServiceInput
 
 # OpenVPN server units exposed by the firmware
 UNITS = (1, 2)
@@ -124,8 +125,29 @@ _STATUS_FIELDS = 3
 _VPNSERVER_RE = re.compile(r"<vpnserver>(.*?)</vpnserver>", re.DOTALL)
 
 
-def read_client_status(content: str | None) -> dict[str, Any]:
-    """Parse the connected-client status payload of the OpenVPN server.
+def _live_fields(vpn_ip: str, remote: str) -> dict[ARVpnPeerField, Any]:
+    """Build the live fields (state, address, remote) of a connected client."""
+
+    fields: dict[ARVpnPeerField, Any] = {
+        ARVpnPeerField.STATE: ARVpnState.CONNECTED
+    }
+
+    address = IpInterface.from_value_safe(vpn_ip)
+    if address is not None:
+        fields[ARVpnPeerField.ADDRESS] = [address]
+
+    host, remote_port = split_host_port(remote)
+    remote_ip = IpAddress.from_value_safe(host)
+    if remote_ip is not None:
+        fields[ARVpnPeerField.REMOTE_ADDRESS] = remote_ip
+    if remote_port is not None:
+        fields[ARVpnPeerField.REMOTE_PORT] = remote_port
+
+    return fields
+
+
+def read_client_status(content: Any) -> dict[str, dict[ARVpnPeerField, Any]]:
+    """Parse the connected-client status into live fields by client name.
 
     The payload wraps plaintext lines in a `<vpnserver>` tag; each line is
     `remote_ip:port vpn_ip name`.
@@ -138,15 +160,15 @@ def read_client_status(content: str | None) -> dict[str, Any]:
     match = _VPNSERVER_RE.search(content)
     body = match[1] if match else content
 
-    connected: list[dict[str, str]] = []
+    connected: dict[str, dict[ARVpnPeerField, Any]] = {}
     for line in body.splitlines():
         fields = line.split()
         if len(fields) != _STATUS_FIELDS:
             continue
         remote, vpn_ip, name = fields
-        connected.append({"name": name, "vpn_ip": vpn_ip, "remote": remote})
+        connected[name] = _live_fields(vpn_ip, remote)
 
-    return {"connected": connected}
+    return connected
 
 
 def _is_legacy(identity: ARDeviceIdentity | None) -> bool:
@@ -156,8 +178,7 @@ def _is_legacy(identity: ARDeviceIdentity | None) -> bool:
         return True
     firmware = identity.firmware
     return (
-        firmware.firmware_type in AR_FW_MERLIN_LIKE
-        or firmware.firmware_type != ARFirmwareType.STOCK
+        firmware.firmware_type is not ARFirmwareType.STOCK
         or firmware < AR_FW_388
     )
 
@@ -169,9 +190,11 @@ def build_toggle_payload(
 
     if _is_legacy(identity):
         service = (
-            f"start_vpnserver{unit}" if state else f"stop_vpnserver{unit}"
+            ARService.OPENVPN_SERVER_START
+            if state
+            else ARService.OPENVPN_SERVER_STOP
         )
-        return [service], {"id": unit}
+        return [service_with_arg(service, unit, separator="")], {ID_KEY: unit}
 
     services: list[ARServiceInput] = (
         [
@@ -189,7 +212,7 @@ def build_toggle_payload(
     )
     arguments: dict[str, Any] = {
         ARNvramType.VPN_SERVER_ENABLE.value: int(state),
-        "id": unit,
+        ID_KEY: unit,
     }
     return services, arguments
 
@@ -236,61 +259,22 @@ def _clients(raw: Any) -> list[dict[ARVpnPeerField, Any]]:
     return clients
 
 
-def _connected(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Map client name -> its live connection entry from the status."""
-
-    status = data.get(CLIENT_STATUS_KEY)
-    if not isinstance(status, dict):
-        return {}
-
-    result: dict[str, dict[str, Any]] = {}
-    for entry in status.get("connected", []):
-        name = raw_to_str(entry.get("name"))
-        if name is not None:
-            result[name] = entry
-    return result
-
-
-def _live_fields(entry: dict[str, Any]) -> dict[ARVpnPeerField, Any]:
-    """Build the live fields (state, address, remote) of a connected client."""
-
-    fields: dict[ARVpnPeerField, Any] = {
-        ARVpnPeerField.STATE: ARVpnState.CONNECTED
-    }
-
-    address = IpInterface.from_value_safe(entry.get("vpn_ip"))
-    if address is not None:
-        fields[ARVpnPeerField.ADDRESS] = [address]
-
-    remote = raw_to_str(entry.get("remote"))
-    if remote is not None:
-        host, sep, port = remote.rpartition(":")
-        remote_ip = IpAddress.from_value_safe(host if sep else remote)
-        if remote_ip is not None:
-            fields[ARVpnPeerField.REMOTE_ADDRESS] = remote_ip
-        remote_port = raw_to_int(port) if sep else None
-        if remote_port is not None:
-            fields[ARVpnPeerField.REMOTE_PORT] = remote_port
-
-    return fields
-
-
 def _apply_status(
     clients: list[dict[ARVpnPeerField, Any]],
-    connected: dict[str, dict[str, Any]],
+    connected: dict[str, dict[ARVpnPeerField, Any]],
 ) -> list[dict[ARVpnPeerField, Any]]:
     """Enrich connected accounts, and add connected clients not in the list."""
 
     for client in clients:
         name = client.get(ARVpnPeerField.NAME)
-        entry = connected.get(name) if isinstance(name, str) else None
-        if entry is not None:
-            client.update(_live_fields(entry))
+        live = connected.get(name) if isinstance(name, str) else None
+        if live is not None:
+            client.update(live)
 
     listed = {client.get(ARVpnPeerField.NAME) for client in clients}
     clients.extend(
-        {ARVpnPeerField.NAME: name, **_live_fields(entry)}
-        for name, entry in sorted(connected.items())
+        {ARVpnPeerField.NAME: name, **live}
+        for name, live in sorted(connected.items())
         if name not in listed
     )
 
@@ -327,7 +311,7 @@ def translate(data: dict[str, Any]) -> dict[int, dict[ARVpnServerField, Any]]:
             fields.update(settings)
             clients = _apply_status(
                 _clients(data.get(ARNvramType.VPN_SERVER_CLIENTLIST.value)),
-                _connected(data),
+                read_client_status(data.get(CLIENT_STATUS_KEY)),
             )
             if clients:
                 fields[ARVpnServerField.CLIENTS] = clients

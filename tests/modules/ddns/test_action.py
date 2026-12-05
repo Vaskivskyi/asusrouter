@@ -7,8 +7,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from asusrouter.modules.common.command import ARService
 from asusrouter.modules.ddns import action as action_module
-from asusrouter.modules.ddns.action import ARDdnsAction, run_action
+from asusrouter.modules.ddns.action import (
+    ARDdnsAction,
+    _dispatched,
+    _serialize_bool,
+    _serialize_server,
+    _serialize_str,
+    run_action,
+)
 from asusrouter.modules.ddns.enums import (
     ARDdnsCommand,
     ARDdnsField,
@@ -16,10 +24,11 @@ from asusrouter.modules.ddns.enums import (
 )
 from asusrouter.modules.ddns.source import DDNS_REQUEST, ARDdnsSourceUniversal
 from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.tools.identifiers import Hostname, Password
+from asusrouter.modules.nvram import ARNvramType
+from asusrouter.tools.identifiers import Hostname, Password, Username
 from tests.helpers import pushed_payload, service_poster
 
-_REG_RESULT_KEY = "asusddns_reg_result"
+_REG_RESULT_KEY = ARNvramType.DDNS_REGISTRATION_RESULT.value
 
 
 def _data(current: dict[ARDdnsField, Any] | None) -> AsyncMock:
@@ -64,7 +73,7 @@ class TestState:
     async def test_toggle(self, state: bool, expected: int) -> None:
         """A STATE command sets ddns_enable_x and restarts DDNS."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         action = ARDdnsAction(command=ARDdnsCommand.STATE, state=state)
         result = await run_action(callback, action)
 
@@ -77,7 +86,7 @@ class TestState:
     async def test_no_state(self) -> None:
         """A STATE command without a state is rejected."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         action = ARDdnsAction(command=ARDdnsCommand.STATE)
         result = await run_action(callback, action)
 
@@ -91,7 +100,7 @@ class TestSet:
     async def test_full_config(self) -> None:
         """A SET command writes every given field."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
             state=True,
@@ -128,7 +137,7 @@ class TestSet:
     async def test_empty(self) -> None:
         """A SET command with nothing to write is rejected."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         action = ARDdnsAction(command=ARDdnsCommand.SET)
         result = await run_action(callback, action)
 
@@ -138,7 +147,7 @@ class TestSet:
     async def test_none_clears(self) -> None:
         """A None value writes an empty setting."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
             config={ARDdnsField.USERNAME: None},
@@ -159,7 +168,7 @@ class TestSet:
     async def test_bad_value(self, config: dict[ARDdnsField, Any]) -> None:
         """A bad value rejects the whole write."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         action = ARDdnsAction(command=ARDdnsCommand.SET, config=config)
         result = await run_action(callback, action)
 
@@ -169,7 +178,7 @@ class TestSet:
     async def test_hostname_change_unbinds(self) -> None:
         """A hostname change resets the replace status."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         get_data = _data({ARDdnsField.HOSTNAME: Hostname("old.example.com")})
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
@@ -182,7 +191,7 @@ class TestSet:
     async def test_hostname_unchanged(self) -> None:
         """An unchanged hostname keeps the replace status."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         get_data = _data({ARDdnsField.HOSTNAME: Hostname("same.example.com")})
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
@@ -200,7 +209,7 @@ class TestSet:
     async def test_hostname_current_unknown(self, get_data: Any) -> None:
         """Without the current config the replace status is left alone."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
             config={ARDdnsField.HOSTNAME: "new.example.com"},
@@ -334,7 +343,7 @@ class TestCommon:
     async def test_unknown_command(self) -> None:
         """An unknown command fails without a push."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         action = ARDdnsAction(command=ARDdnsCommand.UNKNOWN)
         result = await run_action(callback, action)
 
@@ -344,7 +353,7 @@ class TestCommon:
     async def test_expire_on_success(self) -> None:
         """A successful action expires the DDNS data and its nvram items."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         expire = AsyncMock()
         action = ARDdnsAction(command=ARDdnsCommand.STATE, state=True)
         await run_action(callback, action, expire_callback=expire)
@@ -369,7 +378,7 @@ class TestCommon:
         """The raw callback posts the request when given."""
 
         callback = AsyncMock()
-        raw = service_poster("restart_ddns")
+        raw = service_poster(ARService.DDNS_RESTART)
         action = ARDdnsAction(command=ARDdnsCommand.STATE, state=True)
         result = await run_action(callback, action, fetch_raw_callback=raw)
 
@@ -399,7 +408,7 @@ class TestCommon:
     ) -> None:
         """A SET config field with no nvram key is logged as dropped."""
 
-        callback = service_poster("restart_ddns")
+        callback = service_poster(ARService.DDNS_RESTART)
         action = ARDdnsAction(
             command=ARDdnsCommand.SET,
             config={
@@ -432,3 +441,65 @@ class TestEquality:
         )
         assert base != other
         assert hash(base) != hash(other)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param(Password("secret"), "secret", id="password"),
+        pytest.param(Username("user"), "user", id="username"),
+        pytest.param(
+            Hostname("host.example.test"), "host.example.test", id="hostname"
+        ),
+        pytest.param("plain", "plain", id="str"),
+    ],
+)
+def test_serialize_str(value: Any, expected: str) -> None:
+    """Sensitive text unwraps to its raw value."""
+
+    assert _serialize_str(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param(True, 1, id="true"),
+        pytest.param("0", 0, id="false"),
+        pytest.param("x", None, id="invalid"),
+    ],
+)
+def test_serialize_bool(value: Any, expected: int | None) -> None:
+    """Flags serialize to 0/1, None when unreadable."""
+
+    assert _serialize_bool(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param(ARDdnsServer.ASUS, ARDdnsServer.ASUS.value, id="member"),
+        pytest.param(
+            ARDdnsServer.ASUS.value, ARDdnsServer.ASUS.value, id="raw"
+        ),
+        pytest.param("unlisted.example.test", None, id="unlisted"),
+    ],
+)
+def test_serialize_server(value: Any, expected: str | None) -> None:
+    """Only listed servers serialize; unlisted ones are rejected."""
+
+    assert _serialize_server(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param("", True, id="empty_body"),
+        pytest.param("ok", True, id="body"),
+        pytest.param(None, False, id="none"),
+        pytest.param({}, False, id="empty_dict"),
+    ],
+)
+def test_dispatched(value: Any, expected: bool) -> None:
+    """A call reached the device unless it returned None or {}."""
+
+    assert _dispatched(value) is expected

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from asusrouter.modules.vpn.client import fusion
+from asusrouter.modules.vpn.client import fusion, wireguard
 from asusrouter.modules.vpn.enums import (
     ARVpnClientField,
     ARVpnProtocol,
     ARVpnState,
 )
-from asusrouter.tools.identifiers import IpAddress, IpInterface, Password
+from asusrouter.tools.identifiers import IpInterface, Password, Username
 
 # Three profiles (fake identifiers): a connected WireGuard client, a connecting
 # OpenVPN client on the default WAN, and a failed, inactive PPTP client
@@ -51,7 +51,7 @@ class TestNvramItems:
         assert "vpnc_clientlist" in keys
         assert "vpnc_default_wan" in keys
         assert "wgc1_priv" in keys
-        assert f"wgc{fusion.WG_UNITS[-1]}_nat" in keys
+        assert f"wgc{wireguard.UNITS[-1]}_nat" in keys
 
 
 class TestStatus:
@@ -102,29 +102,6 @@ class TestDefaultWanSupport:
         assert support == {5: True}
 
 
-class TestWireguard:
-    """Tests for _wireguard."""
-
-    def test_reads_unit(self) -> None:
-        """The `wgc{unit}_*` config maps to typed fields; empty psk absent."""
-
-        fields = fusion._wireguard(_DATA, 2)
-        assert isinstance(fields[ARVpnClientField.PRIVATE_KEY], Password)
-        assert fields[ARVpnClientField.ADDRESS] == IpInterface("10.9.0.2/32")
-        assert fields[ARVpnClientField.DNS] == IpAddress("10.9.0.1")
-        assert fields[ARVpnClientField.ENDPOINT_ADDRESS] == IpAddress(
-            "203.0.113.5"
-        )
-        assert fields[ARVpnClientField.ENDPOINT_PORT] == 51820
-        assert fields[ARVpnClientField.NAT] is True
-        assert ARVpnClientField.PSK not in fields
-
-    def test_empty_unit(self) -> None:
-        """An absent unit yields no fields."""
-
-        assert fusion._wireguard(_DATA, 4) == {}
-
-
 class TestTranslate:
     """Tests for translate."""
 
@@ -166,7 +143,8 @@ class TestTranslate:
         ovpn = fusion.translate(_DATA)[ARVpnProtocol.OPENVPN][6]
         assert ovpn[ARVpnClientField.POSITION] == 1
         assert ovpn[ARVpnClientField.UNIT] == 3
-        assert ovpn[ARVpnClientField.USERNAME] == "user1"
+        assert ovpn[ARVpnClientField.USERNAME] == Username("user1")
+        assert isinstance(ovpn[ARVpnClientField.USERNAME], Username)
         assert isinstance(ovpn[ARVpnClientField.PASSWORD], Password)
         assert ovpn[ARVpnClientField.REGION] == "region1"
         assert ovpn[ARVpnClientField.STATE] is ARVpnState.CONNECTING
@@ -225,3 +203,84 @@ class TestBuildTogglePayload:
             )
             is None
         )
+
+
+def _ctx(
+    status: dict[int, tuple[ARVpnState, int | None]] | None = None,
+    support: dict[int, bool] | None = None,
+    default_wan: int | None = None,
+) -> Any:
+    """Build a translate context with the given router-global data."""
+
+    return fusion._Context(
+        data={},
+        pptp_options=[],
+        status=status or {},
+        support=support or {},
+        default_wan=default_wan,
+    )
+
+
+class TestBaseFields:
+    """Tests for _base_fields."""
+
+    def test_unit_profile(self) -> None:
+        """A numeric server column is the client unit."""
+
+        parts = ["VPN", "OpenVPN", "3", "user", "pass", "1", "9", "eu"]
+        fields = fusion._base_fields(parts, 4)
+        assert fields[ARVpnClientField.NAME] == "VPN"
+        assert fields[ARVpnClientField.PROTOCOL] is ARVpnProtocol.OPENVPN
+        assert fields[ARVpnClientField.POSITION] == 4
+        assert fields[ARVpnClientField.ENABLED] is True
+        assert fields[ARVpnClientField.UNIT] == 3
+        assert fields[ARVpnClientField.VPNC_INDEX] == 9
+        assert fields[ARVpnClientField.REGION] == "eu"
+        assert ARVpnClientField.SERVER not in fields
+
+    def test_server_profile(self) -> None:
+        """A host in the server column is the server; blanks are absent."""
+
+        parts = ["P", "PPTP", "vpn.example.test", "", "", "0"]
+        fields = fusion._base_fields(parts, 0)
+        assert fields[ARVpnClientField.SERVER] == "vpn.example.test"
+        assert fields[ARVpnClientField.ENABLED] is False
+        assert ARVpnClientField.UNIT not in fields
+        assert ARVpnClientField.VPNC_INDEX not in fields
+        assert ARVpnClientField.USERNAME not in fields
+
+
+class TestApplyRouting:
+    """Tests for _apply_routing."""
+
+    def test_error_with_reason(self) -> None:
+        """A failed profile carries its reason; routing flags are set."""
+
+        fields: dict[ARVpnClientField, Any] = {}
+        ctx = _ctx({5: (ARVpnState.ERROR, 2)}, {5: True}, default_wan=5)
+        fusion._apply_routing(fields, 5, ctx)
+        assert fields == {
+            ARVpnClientField.STATE: ARVpnState.ERROR,
+            ARVpnClientField.STATE_REASON: 2,
+            ARVpnClientField.DEFAULT_WAN_SUPPORT: True,
+            ARVpnClientField.DEFAULT_WAN: True,
+        }
+
+    def test_connected_drops_reason(self) -> None:
+        """The reason is dropped unless the profile failed."""
+
+        fields: dict[ARVpnClientField, Any] = {}
+        fusion._apply_routing(
+            fields, 5, _ctx({5: (ARVpnState.CONNECTED, 0)}, default_wan=6)
+        )
+        assert fields == {
+            ARVpnClientField.STATE: ARVpnState.CONNECTED,
+            ARVpnClientField.DEFAULT_WAN: False,
+        }
+
+    def test_no_data(self) -> None:
+        """Without router data nothing is added."""
+
+        fields: dict[ARVpnClientField, Any] = {}
+        fusion._apply_routing(fields, 5, _ctx())
+        assert fields == {}

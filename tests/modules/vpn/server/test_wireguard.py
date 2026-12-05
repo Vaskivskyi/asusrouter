@@ -163,25 +163,23 @@ class TestTranslate:
         assert ARVpnServerField.CLIENTS not in server
 
 
-class TestBuildTogglePayload:
-    """Tests for build_toggle_payload."""
+@pytest.mark.parametrize(
+    ("unit", "state"),
+    [
+        pytest.param(1, True, id="enable"),
+        pytest.param(2, False, id="disable"),
+    ],
+)
+def test_build_toggle_payload(unit: int, state: bool) -> None:
+    """Both directions restart the server and dnsmasq, setting the flag."""
 
-    def test_enable(self) -> None:
-        """Enabling restarts the server and dnsmasq, flags nvram on."""
-
-        services, arguments = wg.build_toggle_payload(1, True)
-        assert services == [
-            ARService.WIREGUARD_SERVER_RESTART,
-            ARService.DNS_RESTART,
-        ]
-        assert arguments == {"wgs_enable": 1, "wgs_unit": 1, "id": 1}
-
-    def test_disable(self) -> None:
-        """Disabling uses the same services and flags nvram off."""
-
-        services, arguments = wg.build_toggle_payload(2, False)
-        assert services == [
-            ARService.WIREGUARD_SERVER_RESTART,
-            ARService.DNS_RESTART,
-        ]
-        assert arguments == {"wgs_enable": 0, "wgs_unit": 2, "id": 2}
+    services, arguments = wg.build_toggle_payload(unit, state)
+    assert services == [
+        ARService.WIREGUARD_SERVER_RESTART,
+        ARService.DNS_RESTART,
+    ]
+    assert arguments == {
+        "wgs_enable": int(state),
+        "wgs_unit": unit,
+        "id": unit,
+    }
