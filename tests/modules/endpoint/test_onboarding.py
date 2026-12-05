@@ -153,6 +153,60 @@ def test_process(
             mock_connection.assert_not_called()
 
 
+ROUTER = "00:00:5E:00:53:01"
+NODE = "00:00:5E:00:53:02"
+CLIENT_WLAN = "00:00:5E:00:53:10"
+CLIENT_WIRED = "00:00:5E:00:53:11"
+
+
+def _two_units(router_first: bool, cabled: bool = True) -> dict[str, Any]:
+    """Build a router and a node, the node's clients also on the router."""
+
+    router: dict[str, Any] = {
+        "2G": {},
+        "wired_mac": {
+            CLIENT_WLAN: {"ip": "192.0.2.10"},
+            CLIENT_WIRED: {"ip": "192.0.2.11"},
+        },
+    }
+    if cabled:
+        # A node on a cable is a wired client of the unit it hangs off
+        router["wired_mac"][NODE] = {"ip": "192.0.2.2"}
+    node: dict[str, Any] = {
+        "2G": {CLIENT_WLAN: {"ip": "192.0.2.10", "rssi": "-50"}},
+        "wired_mac": {CLIENT_WIRED: {"ip": "192.0.2.11"}},
+    }
+    units = [(ROUTER, router), (NODE, node)]
+    if not router_first:
+        units.reverse()
+    return {"get_allclientlist": [dict(units)]}
+
+
+@pytest.mark.parametrize("router_first", [True, False])
+def test_process_client_of_a_wired_node(router_first: bool) -> None:
+    """A node's clients stay on the node in whatever order units come."""
+
+    clients = process(_two_units(router_first))[AsusData.CLIENTS]
+
+    assert clients[CLIENT_WLAN]["node"] == NODE
+    assert clients[CLIENT_WLAN]["connection_type"] == CONNECTION_TYPE["2G"]
+    assert clients[CLIENT_WIRED]["node"] == NODE
+    assert clients[CLIENT_WIRED]["connection_type"] == 0
+    # The node itself is still a wired client of the router
+    assert clients[NODE]["node"] == ROUTER
+
+
+@pytest.mark.parametrize("router_first", [True, False])
+def test_process_wlan_entry_beats_wired(router_first: bool) -> None:
+    """A Wi-Fi entry wins even when no cable links the units."""
+
+    data = _two_units(router_first, cabled=False)
+    clients = process(data)[AsusData.CLIENTS]
+
+    assert clients[CLIENT_WLAN]["node"] == NODE
+    assert clients[CLIENT_WLAN]["connection_type"] == CONNECTION_TYPE["2G"]
+
+
 def test_process_aimesh_node() -> None:
     """Test process_aimesh_node function."""
 
