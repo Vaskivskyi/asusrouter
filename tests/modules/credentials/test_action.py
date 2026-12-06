@@ -449,3 +449,25 @@ def test_action_repr_hides_secrets() -> None:
     action = ARCredentialsAction(new_username="secretuser", new_password="pw")
     assert "secretuser" not in repr(action)
     assert "pw" not in repr(action)
+
+
+class TestActionKey:
+    """Tests for the action key."""
+
+    def test_equal_by_login(self) -> None:
+        """Actions with the same new login are equal."""
+
+        first = ARCredentialsAction(new_username="u", new_password="p")
+        second = ARCredentialsAction(new_username="u", new_password="p")
+        assert first == second
+        assert hash(first) == hash(second)
+        assert first != ARCredentialsAction(new_username="u")
+
+    def test_repr_redacts_login(self) -> None:
+        """The repr never shows the new username or password."""
+
+        text = repr(
+            ARCredentialsAction(new_username="admin2", new_password="s3cret!")
+        )
+        assert "admin2" not in text
+        assert "s3cret!" not in text

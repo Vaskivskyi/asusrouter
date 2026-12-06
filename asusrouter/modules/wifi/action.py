@@ -10,7 +10,7 @@ from asusrouter.modules.network.source import ARNetworkSourceUniversal
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
-    async_expire_values,
+    async_expire_state,
 )
 from asusrouter.modules.service.action import (
     ARServiceResult,
@@ -69,10 +69,13 @@ async def run_action(
 
     # Drop the now-stale radios; the legacy main network reads the radio
     # state too
-    if result.success and expire_callback is not None:
-        await expire_callback(ARWiFiSourceUniversal)
-        await expire_callback(ARNetworkSourceUniversal)
-        await async_expire_values(expire_callback, radio)
+    if result.success:
+        await async_expire_state(
+            expire_callback,
+            ARWiFiSourceUniversal,
+            ARNetworkSourceUniversal,
+            items=radio,
+        )
 
     return result
 

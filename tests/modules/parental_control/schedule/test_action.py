@@ -760,3 +760,33 @@ def test_action_is_registered() -> None:
 
     action = ARParentalControlAction(command=_C.STATE, state=True)
     assert ARCallReg.get_callable(action, AR_CALL_RUN_ACTION) is run_action
+
+
+class TestActionKey:
+    """Tests for the action key."""
+
+    def test_equal_by_rules(self) -> None:
+        """Actions are equal by command, state and normalized rules."""
+
+        rule = {ARParentalControlField.MAC: "AA:BB:CC:DD:EE:01"}
+        lower = {ARParentalControlField.MAC: "aa:bb:cc:dd:ee:01"}
+        first = ARParentalControlAction(
+            command=ARParentalControlCommand.REMOVE, rules=[rule]
+        )
+        second = ARParentalControlAction(
+            command=ARParentalControlCommand.REMOVE, rules=[lower]
+        )
+        assert first == second
+        assert hash(first) == hash(second)
+        assert first != ARParentalControlAction(
+            command=ARParentalControlCommand.ADD, rules=[rule]
+        )
+
+    def test_repr_redacts_rule_text(self) -> None:
+        """Rule names do not show in the repr."""
+
+        action = ARParentalControlAction(
+            command=ARParentalControlCommand.ADD,
+            rules=[{ARParentalControlField.NAME: "Kids tablet"}],
+        )
+        assert "Kids tablet" not in repr(action)

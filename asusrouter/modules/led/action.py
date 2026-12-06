@@ -11,7 +11,7 @@ from asusrouter.modules.common.command import ARService
 from asusrouter.modules.firmware import AR_FW_MERLIN_LIKE
 from asusrouter.modules.led.enums import ARLedField
 from asusrouter.modules.led.source import LED_REQUEST, ARLedSourceUniversal
-from asusrouter.modules.nvram import ARNvramType, async_expire_values
+from asusrouter.modules.nvram import ARNvramType, async_expire_state
 from asusrouter.modules.service.action import (
     ARServiceResult,
     async_run_service,
@@ -86,9 +86,11 @@ async def run_action(
         return result
 
     # Drop the stale cache, then wait until state is settled
-    if expire_callback is not None:
-        await expire_callback(ARLedSourceUniversal)
-        await async_expire_values(expire_callback, LED_REQUEST)
+    await async_expire_state(
+        expire_callback,
+        ARLedSourceUniversal,
+        items=LED_REQUEST,
+    )
     if fetch_data_callback is not None and not await _async_wait_settled(
         fetch_data_callback, action.state
     ):

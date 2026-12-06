@@ -19,12 +19,14 @@ from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
     ARNvramType,
+    async_expire_state,
     async_expire_values,
     async_fetch_values,
     async_get_value,
     fetch_state,
     translate_state,
 )
+from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers import IpAddress, MacAddress
 
@@ -307,6 +309,41 @@ class TestAsyncExpireValues:
         """Without a callback nothing happens."""
 
         await async_expire_values(None, ARNvramType.MAC)
+
+
+class TestAsyncExpireState:
+    """Tests for async_expire_state."""
+
+    @pytest.mark.asyncio
+    async def test_expires_sources_then_items(self) -> None:
+        """Each source, then each item, is expired in order."""
+
+        expire = AsyncMock()
+        first, second = ARDataSource(), object()
+        await async_expire_state(
+            expire, first, second, items=(ARNvramType.MAC, ARNvramType.MAC_LAN)
+        )
+        assert [call.args[0] for call in expire.await_args_list] == [
+            first,
+            second,
+            ARNvramType.MAC,
+            ARNvramType.MAC_LAN,
+        ]
+
+    @pytest.mark.asyncio
+    async def test_sources_only(self) -> None:
+        """Without items only the sources are expired."""
+
+        expire = AsyncMock()
+        source = ARDataSource()
+        await async_expire_state(expire, source)
+        expire.assert_awaited_once_with(source)
+
+    @pytest.mark.asyncio
+    async def test_no_callback(self) -> None:
+        """A missing callback is a no-op."""
+
+        await async_expire_state(None, ARDataSource(), items=ARNvramType.MAC)
 
 
 class TestAsyncFetchValues:

@@ -2,19 +2,15 @@
 
 from __future__ import annotations
 
-import json
 from unittest.mock import AsyncMock
-from urllib.parse import unquote_plus
 
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook
 from asusrouter.modules.speedtest.history import (
-    MAX_HISTORY,
     ARSpeedTestHistorySource,
     ARSpeedTestHistorySourceUniversal,
     async_latest_for_server,
-    async_save_result,
     fetch_state,
     translate_state,
 )
@@ -38,16 +34,6 @@ _HISTORY = [
     {"type": "result", "result": {"id": "b"}},
     {},
 ]
-
-
-def _write_calls(callback: AsyncMock) -> list:
-    """Return the history-write calls made on the callback."""
-
-    return [
-        call
-        for call in callback.await_args_list
-        if call.kwargs.get("endpoint") == AREndpoint.WRITE_SPEEDTEST_HISTORY
-    ]
 
 
 class TestSource:
@@ -151,70 +137,3 @@ class TestLatestForServer:
         callback = AsyncMock(return_value=None)
 
         assert await async_latest_for_server(callback, "54112") is None
-
-
-class TestSaveResult:
-    """Tests for async_save_result."""
-
-    async def test_no_id(self) -> None:
-        """A result without an id is not saved."""
-
-        callback = AsyncMock()
-        assert await async_save_result(callback, {"result": {}}) is False
-        callback.assert_not_awaited()
-
-    async def test_none_result(self) -> None:
-        """A missing result is not saved."""
-
-        callback = AsyncMock()
-        assert await async_save_result(callback, None) is False
-
-    async def test_duplicate_skips_write(self) -> None:
-        """A result already in history is not rewritten but counts as saved."""
-
-        callback = AsyncMock(return_value={_HOOK: _HISTORY})
-        new = {"type": "result", "result": {"id": "a"}}
-
-        assert await async_save_result(callback, new) is True
-        assert _write_calls(callback) == []
-
-    async def test_prepends_new(self) -> None:
-        """A fresh result is prepended and written back."""
-
-        callback = AsyncMock(return_value={_HOOK: _HISTORY})
-        new = {"type": "result", "result": {"id": "c"}, "packetLoss": 1}
-
-        assert await async_save_result(callback, new) is True
-
-        body = _write_calls(callback)[0].kwargs["request"]
-        stored = [
-            json.loads(line)
-            for line in unquote_plus(body.split("=", 1)[1]).splitlines()
-        ]
-        # Newest first, old entries kept, trailing empty dropped
-        assert [entry["result"]["id"] for entry in stored] == ["c", "a", "b"]
-
-    async def test_caps_history(self) -> None:
-        """The stored list is capped to MAX_HISTORY entries."""
-
-        history = [
-            {"type": "result", "result": {"id": str(i)}}
-            for i in range(MAX_HISTORY + 10)
-        ]
-        callback = AsyncMock(return_value={_HOOK: history})
-        new = {"type": "result", "result": {"id": "new"}}
-
-        await async_save_result(callback, new)
-
-        body = _write_calls(callback)[0].kwargs["request"]
-        lines = unquote_plus(body.split("=", 1)[1]).splitlines()
-        assert len(lines) == MAX_HISTORY
-
-    async def test_history_not_a_list(self) -> None:
-        """A non-list history is treated as empty and the new run written."""
-
-        callback = AsyncMock(return_value=None)
-        new = {"type": "result", "result": {"id": "x"}}
-
-        assert await async_save_result(callback, new) is True
-        assert len(_write_calls(callback)) == 1

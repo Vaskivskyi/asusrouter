@@ -70,3 +70,10 @@ def test_action_is_registered() -> None:
         )
         is run_action
     )
+
+
+def test_action_key() -> None:
+    """Actions are equal by target state."""
+
+    assert ARBlockAllAction(state=True) == ARBlockAllAction(state=True)
+    assert ARBlockAllAction(state=True) != ARBlockAllAction(state=False)

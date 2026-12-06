@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
+
+import pytest
 
 from asusrouter.modules.aura import ARAuraCapability
 from asusrouter.modules.aura.support import (
     aura_supported,
     night_mode_supported,
+    zone_count,
 )
 from asusrouter.modules.support.flag import ARSupportType
 
@@ -60,3 +64,29 @@ class TestNightModeSupported:
         """A missing identity reports unsupported."""
 
         assert night_mode_supported(None) is False
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "expected"),
+    [
+        pytest.param({ARAuraCapability.ZONE: 4}, 4, id="advertised"),
+        pytest.param({ARAuraCapability.ZONE: 0}, None, id="zero"),
+        pytest.param({ARAuraCapability.ZONE: True}, None, id="flag_only"),
+        pytest.param({}, None, id="missing"),
+    ],
+)
+def test_zone_count(
+    capabilities: dict[Any, Any], expected: int | None
+) -> None:
+    """Only a positive advertised zone count is returned."""
+
+    identity = SimpleNamespace(
+        support={ARSupportType.AURA_CAPABILITIES: capabilities}
+    )
+    assert zone_count(identity) == expected
+
+
+def test_zone_count_no_identity() -> None:
+    """A missing identity has no zone count."""
+
+    assert zone_count(None) is None

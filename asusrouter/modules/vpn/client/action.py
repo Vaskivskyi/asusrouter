@@ -7,7 +7,7 @@ from typing import Any
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.nvram import (
     ARNvramType,
-    async_expire_values,
+    async_expire_state,
     async_get_value,
 )
 from asusrouter.modules.service.action import (
@@ -88,9 +88,12 @@ async def run_action(
     )
 
     # Drop the now-stale cached clients and the clientlist read above
-    if result.success and expire_callback is not None:
-        await expire_callback(ARVpnClientSourceUniversal)
-        await async_expire_values(expire_callback, ARNvramType.VPNC_CLIENTLIST)
+    if result.success:
+        await async_expire_state(
+            expire_callback,
+            ARVpnClientSourceUniversal,
+            items=ARNvramType.VPNC_CLIENTLIST,
+        )
 
     return result
 

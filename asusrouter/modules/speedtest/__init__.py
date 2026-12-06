@@ -9,6 +9,7 @@ from asusrouter.modules.speedtest.enums import (
     ARSpeedTestState,
 )
 from asusrouter.modules.speedtest.history import (
+    ARSpeedTestHistoryAction,
     ARSpeedTestHistorySource,
     ARSpeedTestHistorySourceUniversal,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "ARSpeedTestAction",
     "ARSpeedTestCapability",
     "ARSpeedTestEventType",
+    "ARSpeedTestHistoryAction",
     "ARSpeedTestHistorySource",
     "ARSpeedTestHistorySourceUniversal",
     "ARSpeedTestResult",

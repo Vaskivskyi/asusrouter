@@ -22,7 +22,7 @@ from asusrouter.modules.ddns.source import (
 )
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import hook_request, hook_value
-from asusrouter.modules.nvram import ARNvramType, async_expire_values
+from asusrouter.modules.nvram import ARNvramType, async_expire_state
 from asusrouter.modules.service.action import (
     ARServiceResult,
     async_run_service,
@@ -287,9 +287,12 @@ async def run_action(
 
     # Drop the now-stale cached config and its per-item nvram values,
     # so the next read refetches from the device
-    if result.success and expire_callback is not None:
-        await expire_callback(ARDdnsSourceUniversal)
-        await async_expire_values(expire_callback, DDNS_REQUEST)
+    if result.success:
+        await async_expire_state(
+            expire_callback,
+            ARDdnsSourceUniversal,
+            items=DDNS_REQUEST,
+        )
 
     return result
 

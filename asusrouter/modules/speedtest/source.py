@@ -6,54 +6,38 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.action import async_start_run
-from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.endpoint.hooks import ARHook, hook_request, hook_value
+from asusrouter.modules.endpoint.hooks import ARHook, async_fetch_hook
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.speedtest.action import ARSpeedTestAction
+from asusrouter.modules.speedtest.enums import ARSpeedTestEventType
 from asusrouter.modules.speedtest.history import (
+    ARSpeedTestHistoryAction,
     async_latest_for_server,
-    async_save_result,
 )
 from asusrouter.modules.speedtest.models import (
+    KEY_EVENT_TYPE,
     ARSpeedTestResult,
-    normalize_server_id,
+    ARSpeedTestTargetMixin,
     raw_result_from_events,
+    raw_result_id,
     result_from_events,
     result_server_id,
     stream_error_message,
     stream_has_error,
 )
-from asusrouter.modules.support.flag import ARSupportType
-from asusrouter.modules.support.helpers import support_available
+from asusrouter.modules.speedtest.support import speedtest_supported
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.poll import async_poll_until
 from asusrouter.tools.types import ARCallbackType
 
 if TYPE_CHECKING:
-    from asusrouter.modules.device.identity import ARDeviceIdentity
+    pass
 
 _LOGGER = logging.getLogger(__name__)
 
 
-class ARSpeedTestSource(ARDataSource):
+class ARSpeedTestSource(ARSpeedTestTargetMixin, ARDataSource):
     """AsusRouter speedtest data source."""
-
-    def __init__(
-        self,
-        server_id: int | str | None = None,
-        iface: str | None = None,
-    ) -> None:
-        """Initialize the source with an optional server and interface."""
-
-        super().__init__()
-
-        self.server_id = normalize_server_id(server_id)
-        self.iface = iface
-
-    def _key(self) -> tuple[Any, ...]:
-        """Key by the chosen server and interface."""
-
-        return (self.server_id, self.iface)
 
 
 # Universal instance (auto server, WAN) - preferred for a default run
@@ -66,24 +50,18 @@ ARSpeedTestSourceUniversal: ARSpeedTestSource = ARSpeedTestSource()
 _POLL_INTERVAL = 2.0
 _POLL_ATTEMPTS = 90
 
-_RESULT_REQUEST = hook_request(ARHook.OOKLA_SPEEDTEST_RESULT)
-
 
 async def _async_fetch_events(callback: ARCallbackType) -> Any:
     """Fetch the raw Ookla result stream."""
 
-    data = await callback(
-        endpoint=AREndpoint.FETCH_DATA, request=_RESULT_REQUEST
-    )
-    return hook_value(data, ARHook.OOKLA_SPEEDTEST_RESULT)
+    return await async_fetch_hook(callback, ARHook.OOKLA_SPEEDTEST_RESULT)
 
 
 def _result_id(events: Any) -> str | None:
     """Return the id of the final result row, or None if there is none yet."""
 
-    raw = raw_result_from_events(events)
-    result = raw.get("result") if isinstance(raw, dict) else None
-    return result.get("id") if isinstance(result, dict) else None
+    result_id: str | None = raw_result_id(raw_result_from_events(events))
+    return result_id
 
 
 def _log_stream(events: Any) -> None:
@@ -103,8 +81,8 @@ def _log_stream(events: Any) -> None:
 
     last_type: Any = None
     for row in reversed(events):
-        if isinstance(row, dict) and row.get("type"):
-            last_type = row.get("type")
+        if isinstance(row, dict) and row.get(KEY_EVENT_TYPE):
+            last_type = row.get(KEY_EVENT_TYPE)
             break
 
     _LOGGER.debug(
@@ -153,9 +131,12 @@ async def _async_bare_read(
     if last is not None and result_server_id(last) == source.server_id:
         return events
 
-    # The last run was for another server; fall back to stored history
+    # The last run was for another server; fall back to stored history.
+    # Stored rows may lack the event type, so mark it as the result row
     stored = await async_latest_for_server(callback, source.server_id)
-    return [stored] if stored is not None else None
+    if stored is None:
+        return None
+    return [{**stored, KEY_EVENT_TYPE: ARSpeedTestEventType.RESULT.value}]
 
 
 async def _async_refresh_result(
@@ -168,7 +149,7 @@ async def _async_refresh_result(
 
     if run_action_callback is None:
         return {}
-    action = ARSpeedTestAction(source.server_id, source.iface)
+    action = ARSpeedTestAction(server_id=source.server_id, iface=source.iface)
     # Note the current result id, so a stale read is not taken as ours
     prior_id = _result_id(await _async_fetch_events(callback))
     if not await async_start_run(run_action_callback, action):
@@ -184,8 +165,11 @@ async def _async_refresh_result(
         )
         return {}
     # Persist the fresh run to history, if asked
-    if save and not await async_save_result(
-        callback, raw_result_from_events(events)
+    raw = raw_result_from_events(events)
+    if (
+        save
+        and raw is not None
+        and not await run_action_callback(ARSpeedTestHistoryAction(result=raw))
     ):
         _LOGGER.debug("Speedtest result not saved to history")
     return events
@@ -202,10 +186,7 @@ async def fetch_state(
 ) -> Any:
     """Fetch the last speedtest result."""
 
-    identity: ARDeviceIdentity | None = kwargs.get("identity")
-    if identity is None or not support_available(
-        identity.support, ARSupportType.SPEEDTEST
-    ):
+    if not speedtest_supported(kwargs.get("identity")):
         return {}
 
     if refresh:
@@ -217,10 +198,12 @@ async def fetch_state(
     return result if result is not None else {}
 
 
-def translate_state(data: Any, **kwargs: Any) -> ARSpeedTestResult | None:
+def translate_state(data: Any, **kwargs: Any) -> ARSpeedTestResult:
     """Translate the raw result stream into the final result."""
 
-    return result_from_events(data)
+    # No run to report reads as an empty result, never None
+    result = result_from_events(data)
+    return result if result is not None else ARSpeedTestResult()
 
 
 # Registration

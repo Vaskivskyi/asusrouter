@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.endpoint.hooks import ARHook, hook_request, hook_value
+from asusrouter.modules.endpoint.hooks import ARHook, async_fetch_hook
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.support.ai import (
@@ -116,11 +115,7 @@ _TRANSLATION_TABLE: dict[ARSupportType, ARCallableType] = {
 async def _fetch_rc_support(callback: ARCallbackType) -> dict[str, Any]:
     """Fetch `rc_support` nvram as a {token: True} map (old-firmware path)."""
 
-    response = await callback(
-        endpoint=AREndpoint.FETCH_DATA,
-        request=hook_request(ARNvramType.RC_SUPPORT),
-    )
-    tokens = hook_value(response, ARNvramType.RC_SUPPORT)
+    tokens = await async_fetch_hook(callback, ARNvramType.RC_SUPPORT)
     if isinstance(tokens, str) and tokens:
         return dict.fromkeys(tokens.split(), True)
 
@@ -134,11 +129,7 @@ async def fetch_state(
 ) -> dict[str, Any]:
     """Fetch the support data state."""
 
-    response = await callback(
-        endpoint=AREndpoint.FETCH_DATA,
-        request=hook_request(ARHook.UI_SUPPORT),
-    )
-    ui_support = hook_value(response, ARHook.UI_SUPPORT)
+    ui_support = await async_fetch_hook(callback, ARHook.UI_SUPPORT)
     if isinstance(ui_support, dict) and ui_support:
         return ui_support
 

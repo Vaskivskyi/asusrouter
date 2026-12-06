@@ -34,12 +34,15 @@ class ARSpeedTestState(FromStrMixin, StrEnum):
 
     UNKNOWN = UNKNOWN_MEMBER_STR
 
+    # Error
+    ERROR_DISCONNECTED = "2"
+    ERROR_TERMINATED = "4"
+    ERROR_TIMEOUT = "3"
+    ERROR_UNKNOWN = "5"
+
+    # State
     IDLE = "0"
     RUNNING = "1"
-    ERROR_DISCONNECTED = "2"
-    ERROR_TIMEOUT = "3"
-    ERROR_TERMINATED = "4"
-    ERROR_UNKNOWN = "5"
 
 
 __all__ = [

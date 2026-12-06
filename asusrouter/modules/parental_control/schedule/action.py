@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.clients.source import ARClientsSourceUniversal
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.nvram import ARNvramType, async_expire_values
+from asusrouter.modules.nvram import ARNvramType, async_expire_state
 from asusrouter.modules.parental_control.enums import (
     ARParentalControlCapability,
     ARParentalControlCommand,
@@ -38,6 +38,7 @@ from asusrouter.modules.support.helpers import support_capability
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.identifiers import MacAddress
+from asusrouter.tools.security.text import SensitiveText
 from asusrouter.tools.types import ARCallbackType
 
 if TYPE_CHECKING:
@@ -67,6 +68,20 @@ class ARParentalControlAction(ARAction):
     # exact match and a partial one (e.g. `{MAC: ...}`) is a wildcard.
     # MODE: `{MAC, TYPE}` specs, optional NAME for a MAC without a rule
     rules: list[ARParentalControlRule] = field(default_factory=list)
+
+    def _key(self) -> tuple[Any, ...]:
+        """Key by command, state and rules; rule text redacted in repr."""
+
+        rules = tuple(
+            tuple(
+                sorted(
+                    (field_, SensitiveText(_norm(field_, value)))
+                    for field_, value in rule.items()
+                )
+            )
+            for rule in self.rules
+        )
+        return (self.command, self.state, rules)
 
 
 def _norm(field_: ARParentalControlField, value: Any) -> str:
@@ -438,10 +453,13 @@ async def run_action(
 
     # Drop the now-stale cached rules/state so the next read refetches.
     # Clients carry each rule type and the master-gated internet mode
-    if result.success and expire_callback is not None:
-        await expire_callback(ARParentalControlSourceUniversal)
-        await expire_callback(ARClientsSourceUniversal)
-        await async_expire_values(expire_callback, PC_REQUEST)
+    if result.success:
+        await async_expire_state(
+            expire_callback,
+            ARParentalControlSourceUniversal,
+            ARClientsSourceUniversal,
+            items=PC_REQUEST,
+        )
 
     return result
 
