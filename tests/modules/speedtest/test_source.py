@@ -13,6 +13,7 @@ from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook
 from asusrouter.modules.speedtest import (
     ARSpeedTestAction,
+    ARSpeedTestHistoryAction,
     ARSpeedTestResult,
     ARSpeedTestSource,
     ARSpeedTestSourceUniversal,
@@ -75,27 +76,6 @@ class TestSource:
         assert ARSpeedTestSource() == ARSpeedTestSourceUniversal
         assert hash(ARSpeedTestSource()) == hash(ARSpeedTestSourceUniversal)
 
-    def test_bound_is_distinct(self) -> None:
-        """A server-bound source differs from the auto source."""
-
-        assert ARSpeedTestSource(54112) != ARSpeedTestSource()
-        assert ARSpeedTestSource(54112) != ARSpeedTestSource(11367)
-
-    def test_bound_equal_by_server_and_iface(self) -> None:
-        """Bound sources are equal by server id and interface, int or str."""
-
-        assert ARSpeedTestSource(54112) == ARSpeedTestSource("54112")
-        assert hash(ARSpeedTestSource(1, "tun11")) == hash(
-            ARSpeedTestSource(1, "tun11")
-        )
-
-    def test_normalizes_and_validates_server(self) -> None:
-        """A positive id is kept as a string; anything else is auto."""
-
-        assert ARSpeedTestSource(54112).server_id == "54112"
-        assert ARSpeedTestSource(0).server_id is None
-        assert ARSpeedTestSource("nope").server_id is None
-
     def test_not_equal_other_type(self) -> None:
         """Comparison against a non-source is not equal."""
 
@@ -105,7 +85,9 @@ class TestSource:
         """Any source instance resolves to the module fetch_state callable."""
 
         assert (
-            ARCallReg.get_callable(ARSpeedTestSource(54112), "fetch_state")
+            ARCallReg.get_callable(
+                ARSpeedTestSource(server_id=54112), "fetch_state"
+            )
             is fetch_state
         )
 
@@ -164,7 +146,7 @@ class TestGetState:
         callback = AsyncMock(return_value={_HOOK: events})
 
         result = await fetch_state(
-            callback, ARSpeedTestSource(54112), identity=_IDENTITY
+            callback, ARSpeedTestSource(server_id=54112), identity=_IDENTITY
         )
 
         assert result == events
@@ -185,10 +167,27 @@ class TestGetState:
         )
 
         result = await fetch_state(
-            callback, ARSpeedTestSource(54112), identity=_IDENTITY
+            callback, ARSpeedTestSource(server_id=54112), identity=_IDENTITY
         )
 
         assert result == [entry]
+
+    async def test_bound_source_untyped_history_row(self) -> None:
+        """A stored row without an event type still reads as the result."""
+
+        entry = {"server": {"id": 54112}, "result": {"id": "h"}}
+        callback = AsyncMock(
+            side_effect=[
+                {_HOOK: _events_srv("r", 23314)},
+                {_HISTORY_HOOK: [entry]},
+            ]
+        )
+
+        result = await fetch_state(
+            callback, ARSpeedTestSource(server_id=54112), identity=_IDENTITY
+        )
+
+        assert translate_state(result).result_id == "h"
 
     async def test_bound_source_no_data(self) -> None:
         """No matching last run and no history yields no data."""
@@ -201,7 +200,7 @@ class TestGetState:
         )
 
         result = await fetch_state(
-            callback, ARSpeedTestSource(54112), identity=_IDENTITY
+            callback, ARSpeedTestSource(server_id=54112), identity=_IDENTITY
         )
 
         assert result == {}
@@ -304,7 +303,7 @@ class TestGetState:
 
         await fetch_state(
             callback,
-            ARSpeedTestSource(54112, "tun11"),
+            ARSpeedTestSource(server_id=54112, iface="tun11"),
             identity=_IDENTITY,
             run_action_callback=run_action_callback,
             refresh=True,
@@ -347,73 +346,50 @@ class TestGetState:
         assert result == {}
         assert "No servers defined" in caplog.text
 
-    async def test_refresh_save_persists_fresh_result(self) -> None:
-        """With save, the fresh raw result row is handed to history."""
-
-        fresh = _events("new")
-        callback = AsyncMock(side_effect=[_reply("old"), {_HOOK: fresh}])
-
-        with patch(
-            "asusrouter.modules.speedtest.source.async_save_result",
-            AsyncMock(return_value=True),
-        ) as save:
-            result = await fetch_state(
-                callback,
-                ARSpeedTestSourceUniversal,
-                identity=_IDENTITY,
-                run_action_callback=AsyncMock(return_value=True),
-                refresh=True,
-                save=True,
-            )
-
-        assert result == fresh
-        save.assert_awaited_once_with(callback, fresh[0])
-
-    async def test_refresh_save_failure_still_returns(
-        self, caplog: pytest.LogCaptureFixture
+    @pytest.mark.parametrize(
+        ("saved", "logged"), [(True, False), (False, True)]
+    )
+    async def test_refresh_save_runs_history_action(
+        self, saved: bool, logged: bool, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """A failed save is logged but the result is still returned."""
+        """A fresh row goes to the history action; a failed save is logged."""
 
         fresh = _events("new")
         callback = AsyncMock(side_effect=[_reply("old"), {_HOOK: fresh}])
+        run = AsyncMock(side_effect=[True, saved])
 
-        with (
-            patch(
-                "asusrouter.modules.speedtest.source.async_save_result",
-                AsyncMock(return_value=False),
-            ),
-            caplog.at_level("DEBUG"),
-        ):
+        with caplog.at_level("DEBUG"):
             result = await fetch_state(
                 callback,
                 ARSpeedTestSourceUniversal,
                 identity=_IDENTITY,
-                run_action_callback=AsyncMock(return_value=True),
+                run_action_callback=run,
                 refresh=True,
                 save=True,
             )
 
         assert result == fresh
-        assert "not saved to history" in caplog.text
+        assert run.await_args_list[1].args == (
+            ARSpeedTestHistoryAction(result=fresh[0]),
+        )
+        assert ("not saved to history" in caplog.text) is logged
 
     async def test_save_ignored_without_refresh(self) -> None:
         """Save has no effect on a plain read."""
 
         callback = AsyncMock(return_value={_HOOK: _EVENTS})
+        run = AsyncMock()
 
-        with patch(
-            "asusrouter.modules.speedtest.source.async_save_result",
-            AsyncMock(),
-        ) as save:
-            result = await fetch_state(
-                callback,
-                ARSpeedTestSourceUniversal,
-                save=True,
-                identity=_IDENTITY,
-            )
+        result = await fetch_state(
+            callback,
+            ARSpeedTestSourceUniversal,
+            save=True,
+            identity=_IDENTITY,
+            run_action_callback=run,
+        )
 
         assert result == _EVENTS
-        save.assert_not_awaited()
+        run.assert_not_awaited()
 
 
 class TestLogStream:
@@ -467,6 +443,6 @@ class TestTranslateState:
         assert result.result_id == "abc"
 
     def test_no_result(self) -> None:
-        """A stream without a result yields None."""
+        """A stream without a result yields an empty result, not None."""
 
-        assert translate_state([{"type": "download"}]) is None
+        assert translate_state([{"type": "download"}]) == ARSpeedTestResult()

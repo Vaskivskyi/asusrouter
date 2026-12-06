@@ -33,6 +33,14 @@ def fit_zones(colors: list[Color], zones: int) -> list[Color]:
     return fitted
 
 
+def _targets(count: int, zone: int | None) -> range:
+    """Zones to change: all without a zone, none when out of range."""
+
+    if zone is None:
+        return range(count)
+    return range(zone, zone + 1) if 0 <= zone < count else range(0)
+
+
 def apply_color(
     colors: list[Color],
     color: Color | list[Color] | None,
@@ -47,12 +55,7 @@ def apply_color(
 
     if isinstance(color, Color):
         # A single color goes to one zone or, without a zone, to all of them
-        targets = (
-            [zone]
-            if zone is not None and 0 <= zone < len(result)
-            else range(len(result))
-        )
-        for index in targets:
+        for index in _targets(len(result), zone):
             result[index] = color.with_brightness(result[index].brightness)
         return result
 
@@ -76,11 +79,9 @@ def apply_brightness(
         return colors
 
     result = list(colors)
-    if zone is not None and 0 <= zone < len(result):
-        result[zone] = result[zone].with_brightness(brightness)
-        return result
-
-    return [color.with_brightness(brightness) for color in result]
+    for index in _targets(len(result), zone):
+        result[index] = result[index].with_brightness(brightness)
+    return result
 
 
 __all__ = [

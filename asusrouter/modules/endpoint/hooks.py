@@ -6,7 +6,9 @@ from enum import StrEnum
 from typing import Any, Protocol
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
+from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.tools.enum import FromStrMixin
+from asusrouter.tools.types import ARCallbackType
 
 
 class ARHook(FromStrMixin, StrEnum):
@@ -114,3 +116,14 @@ def hook_value(data: Any, item: ARHook | ARHookItem) -> Any:
         return data.get(item.value)
     _, key = item.as_hook()
     return data.get(key)
+
+
+async def async_fetch_hook(
+    callback: ARCallbackType, item: ARHook | ARHookItem
+) -> Any:
+    """Fetch one hook item and return its value, or None."""
+
+    data = await callback(
+        endpoint=AREndpoint.FETCH_DATA, request=hook_request(item)
+    )
+    return hook_value(data, item)

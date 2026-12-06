@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
-from asusrouter.modules.endpoint.hooks import ARHook, hook_request, hook_value
+from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.endpoint.hooks import (
+    ARHook,
+    async_fetch_hook,
+    hook_request,
+    hook_value,
+)
 
 
 class _FakeItem:
@@ -81,3 +88,33 @@ class TestHookValue:
 
         assert hook_value({"some_key": "v"}, _FakeItem()) == "v"
         assert hook_value({}, _FakeItem()) is None
+
+
+class TestAsyncFetchHook:
+    """Tests for async_fetch_hook."""
+
+    async def test_plain_hook(self) -> None:
+        """A plain hook is fetched and read by its name."""
+
+        callback = AsyncMock(return_value={ARHook.UPTIME.value: "x"})
+
+        assert await async_fetch_hook(callback, ARHook.UPTIME) == "x"
+        callback.assert_awaited_once_with(
+            endpoint=AREndpoint.FETCH_DATA, request=hook_request(ARHook.UPTIME)
+        )
+
+    async def test_item(self) -> None:
+        """An argument-carrying item is read by its argument."""
+
+        item = _FakeItem()
+        _, key = item.as_hook()
+        callback = AsyncMock(return_value={key: 5})
+
+        assert await async_fetch_hook(callback, item) == 5
+
+    async def test_bad_reply(self) -> None:
+        """A non-dict reply reads as None."""
+
+        callback = AsyncMock(return_value=None)
+
+        assert await async_fetch_hook(callback, ARHook.UPTIME) is None

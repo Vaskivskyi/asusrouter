@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING, Any, Self
 
 from asusrouter.modules.clock.enums import ARClockField
 from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.endpoint.hooks import ARHook, hook_request, hook_value
+from asusrouter.modules.endpoint.hooks import (
+    ARHook,
+    async_fetch_hook,
+    hook_request,
+)
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_datetime
@@ -174,8 +178,7 @@ async def fetch_state(
         )
         uptime = _extract_uptime(content)
     else:
-        raw = await callback(endpoint=AREndpoint.FETCH_DATA, request=request)
-        value = hook_value(raw, ARHook.UPTIME)
+        value = await async_fetch_hook(callback, ARHook.UPTIME)
         uptime = value if isinstance(value, str) else None
 
     state = read_uptime(uptime) if uptime is not None else {}

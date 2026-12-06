@@ -26,6 +26,10 @@ class ARPingTarget:
 # A target, or something coercible into one
 ARPingTargetInput = ARPingTarget | IpAddress | str
 
+# dns_ping_list wraps each name as `<name>` before its IP
+_NAME_OPEN = "<"
+_NAME_CLOSE = ">"
+
 
 # Source
 
@@ -58,17 +62,32 @@ def translate_state(data: Any, **kwargs: Any) -> list[ARPingTarget]:
 
     if not isinstance(data, str):
         return []
-    return _parse_targets(data)
+    return parse_targets(data)
 
 
-def _parse_targets(raw: str) -> list[ARPingTarget]:
+def valid_target_name(name: str) -> bool:
+    """Whether a name survives the dns_ping_list encoding."""
+
+    return _NAME_OPEN not in name and _NAME_CLOSE not in name
+
+
+def encode_targets(targets: list[ARPingTarget]) -> str:
+    """Encode targets into a `<name>ip` delimited dns_ping_list value."""
+
+    return "".join(
+        f"{_NAME_OPEN}{target.name}{_NAME_CLOSE}{target.ip}"
+        for target in targets
+    )
+
+
+def parse_targets(raw: str) -> list[ARPingTarget]:
     """Parse a `<name>ip` delimited dns_ping_list value into targets."""
 
     targets: list[ARPingTarget] = []
     for entry in split_rows(raw):
         if not entry:
             continue
-        name, _, ip_raw = entry.partition(">")
+        name, _, ip_raw = entry.partition(_NAME_CLOSE)
         ip = IpAddress.from_value_safe(ip_raw)
         if ip is not None:
             targets.append(ARPingTarget(name=name, ip=ip))
@@ -89,6 +108,9 @@ __all__ = [
     "ARPingTargetInput",
     "ARPingTargetsSource",
     "ARPingTargetsSourceUniversal",
+    "encode_targets",
     "fetch_state",
+    "parse_targets",
     "translate_state",
+    "valid_target_name",
 ]

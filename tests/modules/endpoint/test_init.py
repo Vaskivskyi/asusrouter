@@ -32,6 +32,7 @@ GET_ENDPOINTS = (
     AREndpoint.FETCH_TRAFFIC_BACKHAUL,
     AREndpoint.FETCH_TRAFFIC_ETHERNET,
     AREndpoint.FETCH_TRAFFIC_WIFI,
+    AREndpoint.RUN_PING,
     AREndpoint.SET_AURA,
 )
 

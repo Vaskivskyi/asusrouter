@@ -21,7 +21,7 @@ from asusrouter.modules.aura.enums import (
 from asusrouter.modules.aura.source import AURA_REQUEST, ARAuraSourceUniversal
 from asusrouter.modules.aura.support import aura_supported
 from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
-from asusrouter.modules.nvram import ARNvramType, async_expire_values
+from asusrouter.modules.nvram import ARNvramType, async_expire_state
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.modules.source import async_fetch_source
 from asusrouter.registry import ARCallableRegistry as ARCallReg
@@ -44,6 +44,20 @@ class ARAuraAction(ARAction):
     brightness: int | None = None
     zone: int | None = None
     night_mode: bool | None = None
+
+    def _key(self) -> tuple[Any, ...]:
+        """Key by every requested change."""
+
+        color = (
+            tuple(self.color) if isinstance(self.color, list) else self.color
+        )
+        return (
+            self.scheme,
+            color,
+            self.brightness,
+            self.zone,
+            self.night_mode,
+        )
 
 
 def _resolve_scheme(
@@ -115,6 +129,18 @@ async def run_action(
         or {}
     )
 
+    # Without a known scheme, a write could turn an off light on
+    if action.scheme is None and ARAuraField.SCHEME not in current:
+        _LOGGER.debug("Aura scheme unknown; ignoring action")
+        return ARServiceResult(success=False)
+
+    if action.zone is not None and (
+        isinstance(action.color, list)
+        or not 0 <= action.zone < (current.get(ARAuraField.ZONES) or 0)
+    ):
+        _LOGGER.debug("Aura zone %s not applicable; ignoring", action.zone)
+        return ARServiceResult(success=False)
+
     scheme = _resolve_scheme(action, current)
     payload: dict[str, Any] = {ARNvramType.AURA_SCHEME.value: int(scheme)}
 
@@ -141,9 +167,11 @@ async def run_action(
         return ARServiceResult(success=False)
 
     # Drop the now-stale cached state and its per-item nvram values
-    if expire_callback is not None:
-        await expire_callback(ARAuraSourceUniversal)
-        await async_expire_values(expire_callback, AURA_REQUEST)
+    await async_expire_state(
+        expire_callback,
+        ARAuraSourceUniversal,
+        items=AURA_REQUEST,
+    )
 
     return ARServiceResult(success=True)
 

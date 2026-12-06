@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.endpoint.hooks import ARHook, hook_request, hook_value
+from asusrouter.modules.endpoint.hooks import ARHook, async_fetch_hook
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.speedtest.models import (
     EXE_TYPE_LIST,
@@ -13,8 +13,7 @@ from asusrouter.modules.speedtest.models import (
     build_run_request,
     servers_from_list,
 )
-from asusrouter.modules.support.flag import ARSupportType
-from asusrouter.modules.support.helpers import support_available
+from asusrouter.modules.speedtest.support import speedtest_supported
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.poll import async_poll_until
 from asusrouter.tools.types import ARCallbackType
@@ -27,8 +26,6 @@ if TYPE_CHECKING:
 _MIN_SERVERS = 2
 _POLL_INTERVAL = 1.0
 _POLL_ATTEMPTS = 15
-
-_SERVERS_REQUEST = hook_request(ARHook.OOKLA_SPEEDTEST_SERVERS)
 
 
 # Sources and actions
@@ -50,10 +47,7 @@ ARSpeedTestServersSourceUniversal: ARSpeedTestServersSource = (
 async def _async_fetch(callback: ARCallbackType) -> Any:
     """Fetch the raw server list from the hook."""
 
-    data = await callback(
-        endpoint=AREndpoint.FETCH_DATA, request=_SERVERS_REQUEST
-    )
-    return hook_value(data, ARHook.OOKLA_SPEEDTEST_SERVERS)
+    return await async_fetch_hook(callback, ARHook.OOKLA_SPEEDTEST_SERVERS)
 
 
 async def fetch_state(
@@ -66,9 +60,7 @@ async def fetch_state(
 ) -> Any:
     """Fetch the speedtest server list; with `refresh`, ask for a fresh one."""
 
-    if identity is None or not support_available(
-        identity.support, ARSupportType.SPEEDTEST
-    ):
+    if not speedtest_supported(identity):
         return {}
 
     if refresh:

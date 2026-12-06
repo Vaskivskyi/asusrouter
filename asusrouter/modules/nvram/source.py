@@ -242,6 +242,20 @@ async def async_expire_values(
         await expire_callback(item)
 
 
+async def async_expire_state(
+    expire_callback: ARCallbackType | None,
+    *sources: ARDataSource,
+    items: ARNvramItem | Iterable[ARNvramItem] = (),
+) -> None:
+    """Expire cached sources and their NVRAM items after a write."""
+
+    if expire_callback is None:
+        return
+    for source in sources:
+        await expire_callback(source)
+    await async_expire_values(expire_callback, items)
+
+
 def translate_state(
     data: dict[ARNvramItem, Any],
     **kwargs: Any,

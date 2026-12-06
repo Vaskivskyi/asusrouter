@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.action import ARAction
+from asusrouter.modules.nvram import async_expire_state
 from asusrouter.modules.service.action import (
     ARServiceInput,
     ARServiceResult,
@@ -78,8 +79,8 @@ async def run_action(
     )
 
     # Drop the now-stale cached servers
-    if result.success and expire_callback is not None:
-        await expire_callback(ARVpnServerSourceUniversal)
+    if result.success:
+        await async_expire_state(expire_callback, ARVpnServerSourceUniversal)
 
     return result
 

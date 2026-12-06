@@ -33,6 +33,7 @@ from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.support.helpers import support_capability
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int
+from asusrouter.tools.security.text import SensitiveText
 from asusrouter.tools.types import ARCallbackType
 
 if TYPE_CHECKING:
@@ -49,6 +50,14 @@ class ARCredentialsAction(ARAction):
 
     new_username: str | None = None
     new_password: str | None = None
+
+    def _key(self) -> tuple[Any, ...]:
+        """Key by the new login, redacted in the repr."""
+
+        return tuple(
+            None if value is None else SensitiveText(value)
+            for value in (self.new_username, self.new_password)
+        )
 
 
 def _capability(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -28,25 +29,29 @@ class TestRunAction:
         assert run.kwargs["endpoint"] == AREndpoint.RUN_SPEEDTEST
         assert run.kwargs["request"] == "type=&id="
 
-    async def test_with_server_and_iface(self) -> None:
-        """A targeted run carries the server id and interface."""
+    @pytest.mark.parametrize(
+        ("kwargs", "expected"),
+        [
+            pytest.param({}, "type=&id=", id="auto"),
+            pytest.param(
+                {"server_id": "42", "iface": "tun11"},
+                "type=&id=42&iface=tun11",
+                id="server_and_iface",
+            ),
+            pytest.param(
+                {"server_id": 54112}, "type=&id=54112", id="int_server"
+            ),
+        ],
+    )
+    async def test_run_request(
+        self, kwargs: dict[str, Any], expected: str
+    ) -> None:
+        """The run trigger carries the server id and interface."""
 
         callback = AsyncMock()
-        await run_action(
-            callback, ARSpeedTestAction(server_id="42", iface="tun11")
-        )
+        await run_action(callback, ARSpeedTestAction(**kwargs))
 
-        run = callback.await_args_list[1].kwargs
-        assert run["request"] == "type=&id=42&iface=tun11"
-
-    async def test_with_integer_server(self) -> None:
-        """An integer server id is sent verbatim."""
-
-        callback = AsyncMock()
-        await run_action(callback, ARSpeedTestAction(server_id=54112))
-
-        run = callback.await_args_list[1].kwargs
-        assert run["request"] == "type=&id=54112"
+        assert callback.await_args_list[1].kwargs["request"] == expected
 
     async def test_prefers_raw_callback(self) -> None:
         """With a raw callback, both requests post raw and success is True."""
@@ -84,46 +89,3 @@ class TestRunAction:
             ARCallReg.get_callable(ARSpeedTestAction(), "run_action")
             is run_action
         )
-
-
-class TestAction:
-    """Tests for ARSpeedTestAction."""
-
-    def test_normalizes_integer_id(self) -> None:
-        """A positive integer server id is stored as its string form."""
-
-        assert ARSpeedTestAction(54112).server_id == "54112"
-        assert ARSpeedTestAction("54112").server_id == "54112"
-
-    def test_default_id_is_none(self) -> None:
-        """Without an id the auto server is used."""
-
-        assert ARSpeedTestAction().server_id is None
-
-    @pytest.mark.parametrize(
-        "value",
-        [0, -5, "0", "abc", ""],
-        ids=["zero", "negative", "str_zero", "non_numeric", "empty"],
-    )
-    def test_non_positive_falls_back_to_auto(self, value: int | str) -> None:
-        """Zero, negative, or non-numeric ids fall back to the auto server."""
-
-        assert ARSpeedTestAction(value).server_id is None
-
-    def test_equal_by_server_and_iface(self) -> None:
-        """Actions are equal by server id and interface, int or str alike."""
-
-        assert ARSpeedTestAction(54112) == ARSpeedTestAction("54112")
-        assert hash(ARSpeedTestAction(1, "tun11")) == hash(
-            ARSpeedTestAction(1, "tun11")
-        )
-
-    def test_not_equal_on_iface(self) -> None:
-        """A differing interface makes actions unequal."""
-
-        assert ARSpeedTestAction(1) != ARSpeedTestAction(1, "tun11")
-
-    def test_not_equal_other_type(self) -> None:
-        """Comparison against a non-action is not equal."""
-
-        assert ARSpeedTestAction() != object()

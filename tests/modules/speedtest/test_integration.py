@@ -74,7 +74,7 @@ async def test_fetch_source_by_server_with_refresh(
         patch("asusrouter.modules.action.asyncio.sleep", AsyncMock()),
         patch("asusrouter.tools.poll.asyncio.sleep", AsyncMock()),
         patch(
-            "asusrouter.modules.speedtest.source.support_available",
+            "asusrouter.modules.speedtest.source.speedtest_supported",
             return_value=True,
         ),
     ):

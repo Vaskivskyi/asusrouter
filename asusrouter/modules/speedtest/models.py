@@ -24,6 +24,47 @@ from asusrouter.tools.writers import dict_to_request
 # Ookla marks a failed run (bad server, disconnect) with this log level
 _ERROR_LEVEL = "error"
 
+# === Raw device keys ===
+
+# Fields of a `server` object
+_KEY_COUNTRY = "country"
+_KEY_HOST = "host"
+_KEY_ID = "id"
+_KEY_LOCATION = "location"
+_KEY_NAME = "name"
+_KEY_PORT = "port"
+
+# Fields of a `result` object
+_KEY_DOWNLOAD = "download"
+_KEY_PACKET_LOSS = "packetLoss"
+_KEY_PING = "ping"
+_KEY_RESULT = "result"
+_KEY_SERVER = "server"
+_KEY_TIMESTAMP = "timestamp"
+_KEY_UPLOAD = "upload"
+
+# Fields nested in the `download` / `upload` and `ping` objects
+_KEY_BANDWIDTH = "bandwidth"
+_KEY_HIGH = "high"
+_KEY_JITTER = "jitter"
+_KEY_LATENCY = "latency"
+_KEY_LOW = "low"
+
+# Fields of one row of the event stream. The row type is read by the
+# source module too, so it is the one key here that is not module-private
+_KEY_ERROR = "error"
+_KEY_LEVEL = "level"
+_KEY_MESSAGE = "message"
+KEY_EVENT_TYPE = "type"
+
+# Ping field -> metric; `low`/`high` bound the latency samples over the run
+_PING_METRICS: tuple[tuple[str, ARMetricType], ...] = (
+    (_KEY_LATENCY, ARMetricType.LATENCY),
+    (_KEY_JITTER, ARMetricType.JITTER),
+    (_KEY_LOW, ARMetricType.LATENCY_MIN),
+    (_KEY_HIGH, ARMetricType.LATENCY_MAX),
+)
+
 
 @dataclass
 class ARSpeedTestServer:
@@ -58,6 +99,28 @@ def normalize_server_id(value: int | str | None) -> str | None:
 
     parsed = raw_to_int(value)
     return str(parsed) if parsed is not None and parsed > 0 else None
+
+
+class ARSpeedTestTargetMixin:
+    """Server and interface a speedtest runs against, keyed by both."""
+
+    def __init__(
+        self,
+        *,
+        server_id: int | str | None = None,
+        iface: str | None = None,
+    ) -> None:
+        """Initialize with an optional server and interface."""
+
+        super().__init__()
+
+        self.server_id = normalize_server_id(server_id)
+        self.iface = iface
+
+    def _key(self) -> tuple[Any, ...]:
+        """Key by the chosen server and interface."""
+
+        return (self.server_id, self.iface)
 
 
 def build_run_request(
@@ -107,12 +170,12 @@ def _server_from_dict(data: Any) -> ARSpeedTestServer | None:
     if not isinstance(data, dict):
         return None
     return ARSpeedTestServer(
-        id=raw_to_int(data.get("id")),
-        name=raw_to_str(data.get("name")),
-        location=raw_to_str(data.get("location")),
-        host=raw_to_str(data.get("host")),
-        country=raw_to_str(data.get("country")),
-        port=raw_to_int(data.get("port")),
+        id=raw_to_int(data.get(_KEY_ID)),
+        name=raw_to_str(data.get(_KEY_NAME)),
+        location=raw_to_str(data.get(_KEY_LOCATION)),
+        host=raw_to_str(data.get(_KEY_HOST)),
+        country=raw_to_str(data.get(_KEY_COUNTRY)),
+        port=raw_to_int(data.get(_KEY_PORT)),
     )
 
 
@@ -121,44 +184,33 @@ def result_from_dict(data: dict[str, Any]) -> ARSpeedTestResult:
 
     metrics: dict[ARMetricType, float | int] = {}
 
-    download = data.get("download")
+    download = data.get(_KEY_DOWNLOAD)
     if isinstance(download, dict):
-        value = _bandwidth_to_bits(download.get("bandwidth"))
+        value = _bandwidth_to_bits(download.get(_KEY_BANDWIDTH))
         if value is not None:
             metrics[ARMetricType.DOWNLOAD_SPEED] = value
 
-    upload = data.get("upload")
+    upload = data.get(_KEY_UPLOAD)
     if isinstance(upload, dict):
-        value = _bandwidth_to_bits(upload.get("bandwidth"))
+        value = _bandwidth_to_bits(upload.get(_KEY_BANDWIDTH))
         if value is not None:
             metrics[ARMetricType.UPLOAD_SPEED] = value
 
-    ping = data.get("ping")
+    ping = data.get(_KEY_PING)
     if isinstance(ping, dict):
-        # `low`/`high` bound the latency samples over the run
-        for key, metric in (
-            ("latency", ARMetricType.LATENCY),
-            ("jitter", ARMetricType.JITTER),
-            ("low", ARMetricType.LATENCY_MIN),
-            ("high", ARMetricType.LATENCY_MAX),
-        ):
+        for key, metric in _PING_METRICS:
             value = raw_to_float(ping.get(key))
             if value is not None:
                 metrics[metric] = value
 
-    packet_loss = raw_to_float(data.get("packetLoss"))
+    packet_loss = raw_to_float(data.get(_KEY_PACKET_LOSS))
     if packet_loss is not None:
         metrics[ARMetricType.PACKET_LOSS] = packet_loss
 
-    result = data.get("result")
-    result_id = (
-        raw_to_str(result.get("id")) if isinstance(result, dict) else None
-    )
-
     return ARSpeedTestResult(
-        result_id=result_id,
-        timestamp=raw_to_str(data.get("timestamp")),
-        server=_server_from_dict(data.get("server")),
+        result_id=raw_to_str(raw_result_id(data)),
+        timestamp=raw_to_str(data.get(_KEY_TIMESTAMP)),
+        server=_server_from_dict(data.get(_KEY_SERVER)),
         metrics=metrics,
     )
 
@@ -168,9 +220,9 @@ def _row_is_error(row: Any) -> bool:
 
     if not isinstance(row, dict):
         return False
-    if row.get("level") == _ERROR_LEVEL or "error" in row:
+    if row.get(_KEY_LEVEL) == _ERROR_LEVEL or _KEY_ERROR in row:
         return True
-    return ARSpeedTestEventType.from_value(row.get("type")) is (
+    return ARSpeedTestEventType.from_value(row.get(KEY_EVENT_TYPE)) is (
         ARSpeedTestEventType.ERROR
     )
 
@@ -191,18 +243,29 @@ def stream_error_message(events: Any) -> str | None:
     for row in events:
         # _row_is_error is only true for dict rows
         if _row_is_error(row):
-            message = row.get("message") or row.get("error")
+            message = row.get(_KEY_MESSAGE) or row.get(_KEY_ERROR)
             return raw_to_str(message) if message is not None else None
     return None
+
+
+def raw_result_id(raw_result: Any) -> Any:
+    """Return the raw `result.id` of a result row, or None."""
+
+    result = (
+        raw_result.get(_KEY_RESULT) if isinstance(raw_result, dict) else None
+    )
+    return result.get(_KEY_ID) if isinstance(result, dict) else None
 
 
 def result_server_id(raw_result: Any) -> str | None:
     """Return the normalized server id of a raw result row, or None."""
 
-    server = raw_result.get("server") if isinstance(raw_result, dict) else None
+    server = (
+        raw_result.get(_KEY_SERVER) if isinstance(raw_result, dict) else None
+    )
     if not isinstance(server, dict):
         return None
-    return normalize_server_id(server.get("id"))
+    return normalize_server_id(server.get(_KEY_ID))
 
 
 def raw_result_from_events(events: Any) -> dict[str, Any] | None:
@@ -215,7 +278,7 @@ def raw_result_from_events(events: Any) -> dict[str, Any] | None:
     for row in events:
         if not isinstance(row, dict):
             continue
-        if ARSpeedTestEventType.from_value(row.get("type")) is (
+        if ARSpeedTestEventType.from_value(row.get(KEY_EVENT_TYPE)) is (
             ARSpeedTestEventType.RESULT
         ):
             final = row
@@ -256,14 +319,17 @@ def servers_from_list(data: Any) -> list[ARSpeedTestServer]:
 __all__ = [
     "EXE_TYPE_LIST",
     "EXE_TYPE_RUN",
+    "KEY_EVENT_TYPE",
     "ARSpeedTestResult",
     "ARSpeedTestServer",
+    "ARSpeedTestTargetMixin",
     "build_history_request",
     "build_run_request",
     "build_start_time_request",
     "history_from_list",
     "normalize_server_id",
     "raw_result_from_events",
+    "raw_result_id",
     "result_server_id",
     "stream_error_message",
     "stream_has_error",

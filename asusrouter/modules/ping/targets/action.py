@@ -10,19 +10,22 @@ from asusrouter.modules.common.status import MODIFY_KEY
 from asusrouter.modules.endpoint import AREndpoint, build_push_request
 from asusrouter.modules.nvram import (
     ARNvramType,
-    async_expire_values,
+    async_expire_state,
     async_get_value,
 )
 from asusrouter.modules.ping.targets.source import (
     ARPingTarget,
     ARPingTargetInput,
     ARPingTargetsSourceUniversal,
-    _parse_targets,
+    encode_targets,
+    parse_targets,
+    valid_target_name,
 )
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_bool
 from asusrouter.tools.identifiers.ip import IpAddress
+from asusrouter.tools.security.text import SensitiveText
 from asusrouter.tools.types import ARCallbackType
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,6 +45,8 @@ def _normalize(target: ARPingTargetInput) -> ARPingTarget | None:
     value: Any
     if isinstance(target, ARPingTarget):
         name, value = target.name, target.ip
+        if not valid_target_name(name):
+            name = _DEFAULT_TARGET_NAME
     else:
         name, value = _DEFAULT_TARGET_NAME, target
 
@@ -56,6 +61,7 @@ class ARPingTargetsAction(ARAction):
 
     def __init__(
         self,
+        *,
         op: ARActionType,
         targets: ARPingTargetInput | list[ARPingTargetInput] | None = None,
     ) -> None:
@@ -78,11 +84,13 @@ class ARPingTargetsAction(ARAction):
             if (normalized := _normalize(target)) is not None
         ]
 
+    def _key(self) -> tuple[Any, ...]:
+        """Key by the operation and the targets."""
 
-def _encode_targets(targets: list[ARPingTarget]) -> str:
-    """Encode targets into a `<name>ip` delimited dns_ping_list value."""
-
-    return "".join(f"<{target.name}>{target.ip}" for target in targets)
+        return (
+            self.op,
+            tuple((SensitiveText(t.name), t.ip) for t in self.targets),
+        )
 
 
 def _add(
@@ -123,7 +131,7 @@ async def _async_current(
     raw = await async_get_value(
         fetch_data_callback, ARNvramType.DNS_PING_LIST, force=True
     )
-    return _parse_targets(raw) if isinstance(raw, str) else []
+    return parse_targets(raw) if isinstance(raw, str) else []
 
 
 async def run_action(
@@ -157,7 +165,7 @@ async def run_action(
         return ARServiceResult(success=False)
 
     request = build_push_request(
-        payload={ARNvramType.DNS_PING_LIST.value: _encode_targets(targets)},
+        payload={ARNvramType.DNS_PING_LIST.value: encode_targets(targets)},
     )
     data = await callback(endpoint=AREndpoint.PUSH_DATA, request=request)
     if (
@@ -167,9 +175,11 @@ async def run_action(
         return ARServiceResult(success=False)
 
     # Drop the now-stale cached targets and their nvram list
-    if expire_callback is not None:
-        await expire_callback(ARPingTargetsSourceUniversal)
-        await async_expire_values(expire_callback, ARNvramType.DNS_PING_LIST)
+    await async_expire_state(
+        expire_callback,
+        ARPingTargetsSourceUniversal,
+        items=ARNvramType.DNS_PING_LIST,
+    )
 
     return ARServiceResult(success=True)
 

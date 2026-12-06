@@ -7,7 +7,7 @@ from typing import Any
 
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.nvram import async_expire_values
+from asusrouter.modules.nvram import async_expire_state
 from asusrouter.modules.parental_control.block_all.source import (
     KEY_BLOCK_ALL,
     ARBlockAllSourceUniversal,
@@ -25,6 +25,11 @@ class ARBlockAllAction(ARAction):
     """Toggle the block-all-devices kill switch."""
 
     state: bool
+
+    def _key(self) -> tuple[Any, ...]:
+        """Key by the target state."""
+
+        return (self.state,)
 
 
 async def run_action(
@@ -45,9 +50,12 @@ async def run_action(
     )
 
     # Drop the now-stale cached switch so the next read refetches
-    if result.success and expire_callback is not None:
-        await expire_callback(ARBlockAllSourceUniversal)
-        await async_expire_values(expire_callback, KEY_BLOCK_ALL)
+    if result.success:
+        await async_expire_state(
+            expire_callback,
+            ARBlockAllSourceUniversal,
+            items=KEY_BLOCK_ALL,
+        )
 
     return result
 

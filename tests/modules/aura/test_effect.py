@@ -77,11 +77,10 @@ class TestApplyColor:
         assert result[1] == Color(255, 0, 0, 200)
 
     def test_single_zone_out_of_range(self) -> None:
-        """An out-of-range zone falls back to all zones."""
+        """An out-of-range zone changes nothing."""
 
         colors = [Color(0, 0, 0, 100)]
-        result = apply_color(colors, Color(255, 0, 0), zone=5)
-        assert result[0] == Color(255, 0, 0, 100)
+        assert apply_color(colors, Color(255, 0, 0), zone=5) == colors
 
     def test_list_cycles(self) -> None:
         """A color list is applied cyclically across the zones."""
@@ -126,8 +125,7 @@ class TestApplyBrightness:
         assert result[1].brightness == 20
 
     def test_zone_out_of_range(self) -> None:
-        """An out-of-range zone falls back to all zones."""
+        """An out-of-range zone changes nothing."""
 
         colors = [Color(1, 0, 0, 10)]
-        result = apply_brightness(colors, 200, zone=9)
-        assert result[0].brightness == 200
+        assert apply_brightness(colors, 200, zone=9) == colors

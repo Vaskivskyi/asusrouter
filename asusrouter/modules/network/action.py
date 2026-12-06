@@ -11,7 +11,7 @@ from asusrouter.modules.network.handle import ARNetworkHandle
 from asusrouter.modules.network.source import ARNetworkSourceUniversal
 from asusrouter.modules.nvram import (
     ARNvramType,
-    async_expire_values,
+    async_expire_state,
     async_get_value,
 )
 from asusrouter.modules.service.action import (
@@ -86,14 +86,15 @@ async def run_action(
 
     # Drop the now-stale networks and the nvram behind them; a main network
     # toggles the radio, so the wifi source goes stale too
-    if result.success and expire_callback is not None:
+    if result.success:
         backend = (
             sdn if action.handle.backend is ARNetworkBackend.SDN else legacy
         )
-        await expire_callback(ARNetworkSourceUniversal)
-        await expire_callback(ARWiFiSourceUniversal)
-        await async_expire_values(
-            expire_callback, backend.toggled_items(action.handle)
+        await async_expire_state(
+            expire_callback,
+            ARNetworkSourceUniversal,
+            ARWiFiSourceUniversal,
+            items=backend.toggled_items(action.handle),
         )
 
     return result

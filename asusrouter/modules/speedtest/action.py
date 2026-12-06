@@ -10,9 +10,9 @@ from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.modules.speedtest.models import (
     EXE_TYPE_RUN,
+    ARSpeedTestTargetMixin,
     build_run_request,
     build_start_time_request,
-    normalize_server_id,
 )
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.types import ARCallbackType
@@ -24,25 +24,8 @@ _to_ms = TimeUnitConverter.converter_factory(
 )
 
 
-class ARSpeedTestAction(ARAction):
+class ARSpeedTestAction(ARSpeedTestTargetMixin, ARAction):
     """Run a speedtest."""
-
-    def __init__(
-        self,
-        server_id: int | str | None = None,
-        iface: str | None = None,
-    ) -> None:
-        """Initialize the action with an optional server and interface."""
-
-        super().__init__()
-
-        self.server_id = normalize_server_id(server_id)
-        self.iface = iface
-
-    def _key(self) -> tuple[Any, ...]:
-        """Key by the chosen server and interface."""
-
-        return (self.server_id, self.iface)
 
 
 async def run_action(

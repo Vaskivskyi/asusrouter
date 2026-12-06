@@ -6,7 +6,10 @@ import json
 from typing import Any
 from urllib.parse import unquote_plus
 
+import pytest
+
 from asusrouter.modules.common.metrics import ARMetricType as M
+from asusrouter.modules.speedtest import ARSpeedTestAction, ARSpeedTestSource
 from asusrouter.modules.speedtest.enums import (
     ARSpeedTestEventType,
     ARSpeedTestState,
@@ -393,3 +396,55 @@ class TestServersFromList:
 
         assert len(servers) == 1
         assert servers[0].name == "A"
+
+
+@pytest.mark.parametrize("cls", [ARSpeedTestAction, ARSpeedTestSource])
+class TestTargetMixin:
+    """Tests for the shared server/interface keying."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(54112, "54112", id="int"),
+            pytest.param("54112", "54112", id="str"),
+            pytest.param(None, None, id="none"),
+            pytest.param(0, None, id="zero"),
+            pytest.param(-5, None, id="negative"),
+            pytest.param("0", None, id="str_zero"),
+            pytest.param("abc", None, id="non_numeric"),
+            pytest.param("", None, id="empty"),
+        ],
+    )
+    def test_server_id(
+        self, cls: type, value: int | str | None, expected: str | None
+    ) -> None:
+        """A positive id is kept as a string; anything else is auto."""
+
+        assert cls(server_id=value).server_id == expected
+
+    def test_equal_by_server_and_iface(self, cls: type) -> None:
+        """Equal by server id and interface, int or str alike."""
+
+        assert cls(server_id=54112) == cls(server_id="54112")
+        assert hash(cls(server_id=1, iface="tun11")) == hash(
+            cls(server_id=1, iface="tun11")
+        )
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            pytest.param({"server_id": 11367}, id="server"),
+            pytest.param({"server_id": 54112, "iface": "tun11"}, id="iface"),
+            pytest.param({}, id="auto"),
+        ],
+    )
+    def test_not_equal(self, cls: type, other: dict[str, Any]) -> None:
+        """A differing server or interface makes them unequal."""
+
+        assert cls(server_id=54112) != cls(**other)
+
+
+def test_action_and_source_differ() -> None:
+    """An action never equals a source with the same server."""
+
+    assert ARSpeedTestAction(server_id=1) != ARSpeedTestSource(server_id=1)

@@ -154,6 +154,22 @@ class TestTranslateState:
         result = translate_state(data, identity=_identity())
         assert result[ARAuraField.ZONES] == 2
 
+    def test_zones_from_support(self) -> None:
+        """Without ledg_count, the advertised zone count wins over colors."""
+
+        data = {
+            "ledg_scheme": "2",
+            _rgb(2): "10,0,64,64,0,32",  # two colors
+        }
+        identity = SimpleNamespace(
+            support={
+                ARSupportType.AURA: True,
+                ARSupportType.AURA_CAPABILITIES: {ARAuraCapability.ZONE: 4},
+            }
+        )
+        result = translate_state(data, identity=identity)
+        assert result[ARAuraField.ZONES] == 4
+
     def test_day_colors_parsed(self) -> None:
         """Day colors are grouped per scheme."""
 

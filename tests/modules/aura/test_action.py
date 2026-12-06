@@ -108,63 +108,105 @@ class TestRunActionScheme:
         assert "ledg_scheme=2" in _query(callback)
         assert "ledg_rgb" not in _query(callback)
 
-    async def test_night_mode_on(self) -> None:
-        """night_mode=True switches the device to night."""
+    @pytest.mark.parametrize(
+        ("current", "night_mode", "fragment", "sent"),
+        [
+            pytest.param(
+                {ARAuraField.NIGHT_MODE: False},
+                True,
+                "ledg_night_mode=1",
+                True,
+                id="on",
+            ),
+            pytest.param(
+                {ARAuraField.NIGHT_MODE: True},
+                False,
+                "ledg_night_mode=0",
+                True,
+                id="off",
+            ),
+            pytest.param(
+                {ARAuraField.NIGHT_MODE: True},
+                None,
+                "ledg_night_mode",
+                False,
+                id="unchanged",
+            ),
+            pytest.param(
+                {},
+                True,
+                "ledg_night_mode",
+                False,
+                id="unsupported",
+            ),
+        ],
+    )
+    async def test_night_mode(
+        self,
+        current: dict[ARAuraField, Any],
+        night_mode: bool | None,
+        fragment: str,
+        sent: bool,
+    ) -> None:
+        """night_mode is sent only when requested and supported."""
 
         callback = AsyncMock(return_value={})
-        get_data = _fetch({ARAuraField.NIGHT_MODE: False})
-        action = ARAuraAction(scheme=ARAuraScheme.STATIC, night_mode=True)
-
-        await run_action(
-            callback, action, fetch_data_callback=get_data, identity=_ID
+        action = ARAuraAction(
+            scheme=ARAuraScheme.STATIC, night_mode=night_mode
         )
-        assert "ledg_night_mode=1" in _query(callback)
 
-    async def test_night_mode_off(self) -> None:
-        """night_mode=False switches the device back to day."""
+        result = await run_action(
+            callback, action, fetch_data_callback=_fetch(current), identity=_ID
+        )
+        assert result.success is True
+        assert (fragment in _query(callback)) is sent
+
+    @pytest.mark.parametrize(
+        "get_data",
+        [
+            pytest.param(None, id="no_callback"),
+            pytest.param(AsyncMock(return_value=None), id="fetch_failed"),
+        ],
+    )
+    async def test_unknown_scheme_refused(
+        self, get_data: AsyncMock | None
+    ) -> None:
+        """Without a scheme and a known state, nothing is written."""
 
         callback = AsyncMock(return_value={})
-        get_data = _fetch({ARAuraField.NIGHT_MODE: True})
         action = ARAuraAction(night_mode=False)
-
-        await run_action(
-            callback, action, fetch_data_callback=get_data, identity=_ID
-        )
-        assert "ledg_night_mode=0" in _query(callback)
-
-    async def test_night_mode_left_unchanged(self) -> None:
-        """No night_mode means the switch is not touched."""
-
-        callback = AsyncMock(return_value={})
-        get_data = _fetch({ARAuraField.NIGHT_MODE: True})
-        action = ARAuraAction(scheme=ARAuraScheme.STATIC)
-
-        await run_action(
-            callback, action, fetch_data_callback=get_data, identity=_ID
-        )
-        assert "ledg_night_mode" not in _query(callback)
-
-    async def test_night_mode_ignored_when_unsupported(self) -> None:
-        """night_mode is not sent when the device lacks night support."""
-
-        callback = AsyncMock(return_value={})
-        get_data = _fetch({})  # no NIGHT_MODE field
-        action = ARAuraAction(scheme=ARAuraScheme.STATIC, night_mode=True)
 
         result = await run_action(
             callback, action, fetch_data_callback=get_data, identity=_ID
         )
-        assert result.success is True
-        assert "ledg_night_mode" not in _query(callback)
+        assert result.success is False
+        callback.assert_not_awaited()
 
-    async def test_no_get_data_callback(self) -> None:
-        """Missing the data callback still resolves to a default scheme."""
+    @pytest.mark.parametrize(
+        ("zone", "color", "success"),
+        [
+            pytest.param(1, Color(255, 0, 0), True, id="in_range"),
+            pytest.param(4, Color(255, 0, 0), False, id="out_of_range"),
+            pytest.param(-1, Color(255, 0, 0), False, id="negative"),
+            pytest.param(0, [Color(255, 0, 0)], False, id="list_with_zone"),
+        ],
+    )
+    async def test_zone(
+        self, zone: int, color: Color | list[Color], success: bool
+    ) -> None:
+        """A zone must exist and takes a single color only."""
 
         callback = AsyncMock(return_value={})
-        action = ARAuraAction()
+        get_data = _fetch(
+            {ARAuraField.SCHEME: ARAuraScheme.STATIC, ARAuraField.ZONES: 3}
+        )
+        action = ARAuraAction(color=color, zone=zone)
 
-        await run_action(callback, action, identity=_ID)
-        assert "ledg_scheme=2" in _query(callback)  # static default
+        result = await run_action(
+            callback, action, fetch_data_callback=get_data, identity=_ID
+        )
+        assert result.success is success
+        assert callback.await_count == int(success)
 
     async def test_failure_when_raw_none(self) -> None:
         """A None from the raw poster (404/unavailable) is a failure."""
@@ -289,21 +331,32 @@ class TestRunActionUnsupported:
         get_data.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    ("kwargs", "attr", "expected"),
-    [
-        ({"scheme": ARAuraScheme.WAVE}, "scheme", ARAuraScheme.WAVE),
-        ({"brightness": 50}, "brightness", 50),
-        ({"zone": 2}, "zone", 2),
-    ],
-)
-def test_action_fields(
-    kwargs: dict[str, Any], attr: str, expected: Any
-) -> None:
-    """The action stores its keyword arguments."""
+class TestAction:
+    """Tests for the action key."""
 
-    action = ARAuraAction(**kwargs)
-    assert getattr(action, attr) == expected
+    def test_equal_by_fields(self) -> None:
+        """Actions with the same changes are equal, list colors included."""
+
+        colors = [Color(1, 2, 3), Color(4, 5, 6)]
+        first = ARAuraAction(color=list(colors), zone=None, brightness=10)
+        second = ARAuraAction(color=list(colors), brightness=10)
+        assert first == second
+        assert hash(first) == hash(second)
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            pytest.param({"scheme": ARAuraScheme.WAVE}, id="scheme"),
+            pytest.param({"brightness": 50}, id="brightness"),
+            pytest.param({"zone": 2}, id="zone"),
+            pytest.param({"night_mode": True}, id="night_mode"),
+            pytest.param({"color": Color(1, 2, 3)}, id="color"),
+        ],
+    )
+    def test_not_equal(self, other: dict[str, Any]) -> None:
+        """Any differing change makes actions unequal."""
+
+        assert ARAuraAction() != ARAuraAction(**other)
 
 
 class TestRunActionExpire:

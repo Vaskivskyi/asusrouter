@@ -12,6 +12,7 @@ from asusrouter.modules.aura.enums import (
 from asusrouter.modules.aura.support import (
     aura_supported,
     night_mode_supported,
+    zone_count,
 )
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
@@ -30,7 +31,9 @@ if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
 
 # Scheme codes that carry stored colors in nvram
-_SCHEME_CODES = range(8)
+_SCHEME_CODES = tuple(
+    int(scheme) for scheme in ARAuraScheme if scheme >= ARAuraScheme.OFF
+)
 
 # Per-scheme day color sources (`ledg_rgb<code>`)
 _COLOR_SOURCES: tuple[ARNvramIndexSource, ...] = tuple(
@@ -109,9 +112,11 @@ def translate_state(
 
     day_colors = _parse_scheme_colors(data, COLOR_SCALE_ASUS_DAY)
 
-    zones = raw_to_int(data.get(ARNvramType.AURA_COUNT))
-    if not zones:
-        zones = len(day_colors.get(ARAuraScheme.STATIC, []))
+    zones = (
+        raw_to_int(data.get(ARNvramType.AURA_COUNT))
+        or zone_count(identity)
+        or len(day_colors.get(ARAuraScheme.STATIC, []))
+    )
 
     result: dict[ARAuraField, Any] = {
         ARAuraField.STATE: state,
