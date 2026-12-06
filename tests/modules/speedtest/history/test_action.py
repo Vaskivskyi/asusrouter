@@ -20,14 +20,13 @@ from asusrouter.modules.speedtest.history import (
 )
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.registry import ARCallableRegistry as ARCallReg
+from tests.helpers import make_identity
 
 
 def _identity(*, speedtest: bool = True) -> ARDeviceIdentity:
     """Build an identity with the SpeedTest support flag set."""
 
-    identity = ARDeviceIdentity()
-    identity._support[ARSupportType.SPEEDTEST] = speedtest
-    return identity
+    return make_identity(support={ARSupportType.SPEEDTEST: speedtest})
 
 
 _IDENTITY = _identity()

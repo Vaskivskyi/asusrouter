@@ -23,6 +23,11 @@ from asusrouter.tools.seen import ARSeenSet
 
 _LOGGER = logging.getLogger(__name__)
 
+# Top-level payload keys that also pick the parser: their presence tells
+# the modern reply from the legacy one, so both readers share them
+KEY_PORT_INFO = "port_info"
+KEY_PORT_SPEED = "portSpeed"
+
 # Raw port labels already reported as unknown, to warn only once each
 _reported_unknown_ports = ARSeenSet()
 
@@ -112,6 +117,8 @@ def read_port_capabilities(raw: Any) -> dict[ARPortCapability, bool]:
 
 
 __all__ = [
+    "KEY_PORT_INFO",
+    "KEY_PORT_SPEED",
     "ARPortCableState",
     "ARPortsData",
     "read_port_capabilities",

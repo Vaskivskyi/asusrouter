@@ -8,8 +8,13 @@ from typing import Any, Protocol, cast
 from unittest.mock import AsyncMock, Mock, patch
 
 from asusrouter.connection import Connection
+from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.firmware import ARFirmware
 from asusrouter.modules.source import ARDataSource, ARDataStateDynamic
+from asusrouter.modules.support.flag import ARSupportType
+from asusrouter.modules.wifi import ARWiFiBand
+from asusrouter.tools.identifiers import MacAddress, Serial
 from asusrouter.tools.units import DataUnitConverter, UnitOfData
 
 AsyncPatch = Callable[..., AsyncMock]
@@ -118,6 +123,30 @@ def pushed_payload(callback: AsyncMock) -> dict[str, Any]:
     kwargs = callback.await_args.kwargs
     assert kwargs["endpoint"] is AREndpoint.PUSH_DATA
     return cast(dict[str, Any], json.loads(kwargs["request"]))
+
+
+def make_identity(
+    *,
+    mac: str | MacAddress | None = None,
+    model: str | None = None,
+    model_original: str | None = None,
+    serial: str | None = None,
+    firmware: ARFirmware | None = None,
+    wifi: dict[ARWiFiBand, int] | None = None,
+    support: dict[ARSupportType, Any] | None = None,
+) -> ARDeviceIdentity:
+    """Build a device identity with the given parts set."""
+
+    identity = ARDeviceIdentity()
+    identity._mac = MacAddress.from_value_safe(mac)
+    identity._model = model
+    identity._model_original = model_original
+    identity._serial = Serial.from_value_safe(serial)
+    if firmware is not None:
+        identity._firmware = firmware
+    identity._wifi = dict(wifi or {})
+    identity._support = dict(support or {})
+    return identity
 
 
 TCONST_HOST = "localhost"

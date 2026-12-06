@@ -7,22 +7,13 @@ from typing import Any
 from asusrouter.modules.clients.models import ARClientsCount
 from asusrouter.modules.clients.source import ARClientsSourceUniversal
 from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.endpoint import (
-    NODE_MAC,
-    AREndpoint,
-    get_endpoint_request_type,
-)
-from asusrouter.modules.endpoint.diagnostics import diag_window
+from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.endpoint.diagnostics import diag_request
 from asusrouter.modules.source import ARTargetedSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.identifiers import MacAddress
 from asusrouter.tools.types import ARCallbackType
-from asusrouter.tools.writers import dict_to_request
-
-_DIAG_REQUEST_TYPE = get_endpoint_request_type(
-    AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT
-)
 
 # Diagnostics reply key: per-point client counts, oldest first
 _KEY_COUNT = "count"
@@ -36,15 +27,6 @@ class ARClientsCountSource(ARTargetedSource):
 ARClientsCountSourceUniversal: ARClientsCountSource = ARClientsCountSource()
 
 
-def _build_request(mac: MacAddress) -> str:
-    """Build the active-client diagnostics request for one node MAC."""
-
-    return dict_to_request(
-        {**diag_window(), NODE_MAC: mac},
-        request_type=_DIAG_REQUEST_TYPE,
-    )
-
-
 async def _fetch_modern_one(
     callback: ARCallbackType, mac: MacAddress
 ) -> int | None:
@@ -52,7 +34,9 @@ async def _fetch_modern_one(
 
     data = await callback(
         endpoint=AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT,
-        request=_build_request(mac),
+        request=diag_request(
+            AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT, node=mac
+        ),
     )
     counts = data.get(_KEY_COUNT) if isinstance(data, dict) else None
     if not isinstance(counts, list) or not counts:

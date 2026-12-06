@@ -7,12 +7,13 @@ from typing import Any
 from urllib.parse import unquote
 
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.endpoint.hooks import ARHook
+from asusrouter.modules.endpoint.hooks import ARHook, hook_value
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
     ARNvramItem,
     ARNvramType,
+    nvram_arguments,
 )
 from asusrouter.modules.service.action import ID_KEY, ARServiceInput
 from asusrouter.modules.vpn.enums import (
@@ -32,6 +33,11 @@ UNIT = 1
 MAX_PEERS = 10
 
 HOOK = ARHook.WIREGUARD_SERVER_STATUS
+
+# Fields of the status hook reply
+_KEY_CLIENT_STATUS = "client_status"
+_KEY_INDEX = "index"
+_KEY_STATUS = "status"
 
 
 def _decode(value: Any) -> str | None:
@@ -104,11 +110,13 @@ def build_toggle_payload(
         ARService.WIREGUARD_SERVER_RESTART,
         ARService.DNS_RESTART,
     ]
-    arguments: dict[str, Any] = {
-        ARNvramType.WGS_ENABLE.value: int(state),
-        ARNvramType.WGS_UNIT.value: unit,
-        ID_KEY: unit,
-    }
+    arguments = nvram_arguments(
+        {
+            ARNvramType.WGS_ENABLE: state,
+            ARNvramType.WGS_UNIT: unit,
+            ID_KEY: unit,
+        }
+    )
     return services, arguments
 
 
@@ -125,15 +133,15 @@ def _peer_status(data: dict[str, Any]) -> dict[int, ARVpnState]:
     """Map peer index -> live state from the status hook."""
 
     status: dict[int, ARVpnState] = {}
-    hook = data.get(HOOK.value)
+    hook = hook_value(data, HOOK)
     if not isinstance(hook, dict):
         return status
 
-    for entry in hook.get("client_status", []):
-        index = raw_to_int(entry.get("index"))
+    for entry in hook.get(_KEY_CLIENT_STATUS, []):
+        index = raw_to_int(entry.get(_KEY_INDEX))
         if index is None:
             continue
-        state = raw_to_int(entry.get("status"))
+        state = raw_to_int(entry.get(_KEY_STATUS))
         status[index] = (
             ARVpnState.CONNECTED if state == 1 else ARVpnState.DISCONNECTED
         )

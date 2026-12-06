@@ -22,7 +22,11 @@ from asusrouter.modules.ddns.source import (
 )
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import hook_request, hook_value
-from asusrouter.modules.nvram import ARNvramType, async_expire_state
+from asusrouter.modules.nvram import (
+    ARNvramType,
+    async_expire_state,
+    nvram_arguments,
+)
 from asusrouter.modules.service.action import (
     ARServiceResult,
     async_run_service,
@@ -131,7 +135,7 @@ def _state_arguments(action: ARDdnsAction) -> dict[str, Any] | None:
     if action.state is None:
         _LOGGER.debug("STATE rejected: no state given")
         return None
-    return {ARNvramType.DDNS_STATE.value: int(action.state)}
+    return nvram_arguments({ARNvramType.DDNS_STATE: action.state})
 
 
 async def _config_arguments(

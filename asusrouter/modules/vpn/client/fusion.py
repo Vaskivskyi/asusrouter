@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.common.command import ARService
 from asusrouter.modules.endpoint.hooks import ARHook
-from asusrouter.modules.nvram import ARNvramItem, ARNvramType
+from asusrouter.modules.nvram import ARNvramItem, ARNvramType, nvram_arguments
 from asusrouter.modules.vpn.client import wireguard
 from asusrouter.modules.vpn.enums import (
     ARVpnClientField,
@@ -270,8 +270,10 @@ def build_toggle_payload(
         return None
 
     service = ARService.VPNC_RESTART if state else ARService.VPNC_STOP
-    arguments: dict[str, Any] = {
-        ARNvramType.VPNC_UNIT.value: target,
-        ARNvramType.VPNC_CLIENTLIST.value: "<".join(rows),
-    }
+    arguments = nvram_arguments(
+        {
+            ARNvramType.VPNC_UNIT: target,
+            ARNvramType.VPNC_CLIENTLIST: "<".join(rows),
+        }
+    )
     return [service], arguments

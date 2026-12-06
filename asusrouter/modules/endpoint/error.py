@@ -18,6 +18,10 @@ from asusrouter.tools.readers import read_json_content
 
 _LOGGER = logging.getLogger(__name__)
 
+# Fields of the error reply
+_KEY_ERROR_STATUS = "error_status"
+_KEY_REMAINING_LOCK_TIME = "remaining_lock_time"
+
 
 def handle_access_error(
     endpoint: AREndpoint, status: Any, headers: Any, content: Any
@@ -28,7 +32,7 @@ def handle_access_error(
     message = read_json_content(content)
 
     # Get error code
-    error_status = raw_to_int(message.get("error_status"))
+    error_status = raw_to_int(message.get(_KEY_ERROR_STATUS))
     # Formatting errors
     if error_status in (
         HTTPStatus.JSON_BAD_FORMAT,
@@ -49,7 +53,7 @@ def handle_access_error(
         raise AsusRouterLogoutError("Session is logged out")
 
     timeout = (
-        raw_to_int(message.get("remaining_lock_time")) or None
+        raw_to_int(message.get(_KEY_REMAINING_LOCK_TIME)) or None
         if error is ARAccessError.TRY_AGAIN
         else None
     )

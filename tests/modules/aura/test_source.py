@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -18,12 +17,14 @@ from asusrouter.modules.aura.source import (
     fetch_state,
     translate_state,
 )
+from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
     ARNvramType,
 )
 from asusrouter.modules.support.flag import ARSupportType
+from tests.helpers import make_identity
 
 
 def _rgb(code: int) -> ARNvramIndexSource:
@@ -32,11 +33,11 @@ def _rgb(code: int) -> ARNvramIndexSource:
     return ARNvramIndexSource(ARNvramIndexType.AURA_RGB, code)
 
 
-def _identity(*, aura: bool = True, night: bool = False) -> SimpleNamespace:
+def _identity(*, aura: bool = True, night: bool = False) -> ARDeviceIdentity:
     """Build a fake identity exposing an Aura support map."""
 
     capabilities = {ARAuraCapability.NIGHT_MODE: True} if night else {}
-    return SimpleNamespace(
+    return make_identity(
         support={
             ARSupportType.AURA: aura,
             ARSupportType.AURA_CAPABILITIES: capabilities,
@@ -161,7 +162,7 @@ class TestTranslateState:
             "ledg_scheme": "2",
             _rgb(2): "10,0,64,64,0,32",  # two colors
         }
-        identity = SimpleNamespace(
+        identity = make_identity(
             support={
                 ARSupportType.AURA: True,
                 ARSupportType.AURA_CAPABILITIES: {ARAuraCapability.ZONE: 4},

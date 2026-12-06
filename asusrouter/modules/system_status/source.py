@@ -7,13 +7,9 @@ from typing import Any, NamedTuple
 from asusrouter.config.connection import ARConnectionConfigKey as ARCCKey
 from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.endpoint import (
-    NODE_MAC,
-    AREndpoint,
-    get_endpoint_request_type,
-)
+from asusrouter.modules.endpoint import NODE_MAC, AREndpoint
 from asusrouter.modules.endpoint.diagnostics import (
-    diag_window,
+    diag_request,
     read_diag_contents,
 )
 from asusrouter.modules.endpoint.hooks import ARHook, hook_value
@@ -25,12 +21,8 @@ from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.identifiers import MacAddress
 from asusrouter.tools.types import ARCallbackType
-from asusrouter.tools.writers import dict_to_request
 
 _DIAG_DB = "sys_detect"
-_DIAG_REQUEST_TYPE = get_endpoint_request_type(
-    AREndpoint.FETCH_DIAGNOSTICS_DATA
-)
 
 # Highest per-core index reported; extra cores still feed the aggregate
 _MAX_CORES = 8
@@ -99,19 +91,6 @@ def _force_legacy(connection_config: Any) -> bool:
         return False
 
 
-def _build_request(target: MacAddress | None) -> str:
-    """Build the diagnostics request for the target, else every node."""
-
-    request: dict[str, Any] = {
-        **diag_window(),
-        "db": _DIAG_DB,
-        "content": _DIAG_CONTENT,
-    }
-    if target is not None:
-        request["filter"] = f"{NODE_MAC}>txt>{target.as_asus()}>0"
-    return dict_to_request(request, request_type=_DIAG_REQUEST_TYPE)
-
-
 async def _get_modern(
     callback: ARCallbackType, target: MacAddress | None
 ) -> dict[str, Any]:
@@ -119,7 +98,12 @@ async def _get_modern(
 
     data = await callback(
         endpoint=AREndpoint.FETCH_DIAGNOSTICS_DATA,
-        request=_build_request(target),
+        request=diag_request(
+            AREndpoint.FETCH_DIAGNOSTICS_DATA,
+            db=_DIAG_DB,
+            content=_DIAG_CONTENT,
+            node=target,
+        ),
     )
     contents = read_diag_contents(data)
     if contents is None:

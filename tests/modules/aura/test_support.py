@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -13,14 +12,16 @@ from asusrouter.modules.aura.support import (
     night_mode_supported,
     zone_count,
 )
+from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.support.flag import ARSupportType
+from tests.helpers import make_identity
 
 
-def _identity(*, aura: bool = True, night: bool = False) -> SimpleNamespace:
+def _identity(*, aura: bool = True, night: bool = False) -> ARDeviceIdentity:
     """Build a fake identity exposing an Aura support map."""
 
     capabilities = {ARAuraCapability.NIGHT_MODE: True} if night else {}
-    return SimpleNamespace(
+    return make_identity(
         support={
             ARSupportType.AURA: aura,
             ARSupportType.AURA_CAPABILITIES: capabilities,
@@ -80,7 +81,7 @@ def test_zone_count(
 ) -> None:
     """Only a positive advertised zone count is returned."""
 
-    identity = SimpleNamespace(
+    identity = make_identity(
         support={ARSupportType.AURA_CAPABILITIES: capabilities}
     )
     assert zone_count(identity) == expected

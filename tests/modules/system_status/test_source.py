@@ -25,7 +25,7 @@ from asusrouter.modules.system_status import (
     translate_state,
 )
 from asusrouter.tools.identifiers import MacAddress
-from tests.helpers import KIB
+from tests.helpers import KIB, make_identity
 
 _MAC = "12:34:56:78:9A:BC"
 _NODE = "AA:BB:CC:DD:EE:FF"
@@ -63,10 +63,7 @@ def _fallback_callback(cpu: dict[str, Any], mem: dict[str, Any]) -> AsyncMock:
 def _identity(mac: str | None = _MAC) -> ARDeviceIdentity:
     """Build an identity with the given MAC."""
 
-    identity = ARDeviceIdentity()
-    if mac is not None:
-        identity._mac = MacAddress(mac)
-    return identity
+    return make_identity(mac=mac)
 
 
 class TestARSystemStatusSource:

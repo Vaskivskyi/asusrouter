@@ -19,7 +19,6 @@ from asusrouter.modules.ping import (
     fetch_state,
     translate_state,
 )
-from asusrouter.modules.ping.source import _build_request
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers.ip import IpAddress
 
@@ -60,18 +59,6 @@ class TestSource:
             ARCallReg.get_callable(ARPingSourceUniversal, "fetch_state")
             is fetch_state
         )
-
-
-class TestBuildRequest:
-    """Tests for _build_request."""
-
-    def test_contains_db_and_content(self) -> None:
-        """The request targets the dns_ping db with all columns."""
-
-        request = _build_request()
-        assert "db=dns_ping" in request
-        assert "dns_ip" in request
-        assert "data_time" in request
 
 
 class TestGetState:

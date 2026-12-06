@@ -13,11 +13,17 @@ from asusrouter.registry import ARCallableRegistry as ARCallReg
 
 @pytest.fixture(autouse=True)
 def clear_registry() -> Generator[None, None, None]:
-    """Ensure tests start with a clean registry state."""
+    """Run each test on an empty registry, then restore the global one."""
 
+    saved_map = {cls: dict(entry) for cls, entry in ARCallReg._map.items()}
+    saved_flags = dict(ARCallReg._flags)
     ARCallReg.clear()
     yield
-    ARCallReg.clear()
+    with ARCallReg._lock:
+        ARCallReg._map.clear()
+        ARCallReg._map.update(saved_map)
+        ARCallReg._flags.clear()
+        ARCallReg._flags.update(saved_flags)
 
 
 def test_register_and_get_callable_by_instance_and_class() -> None:

@@ -7,7 +7,7 @@ from typing import Any
 
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.nvram import async_expire_state
+from asusrouter.modules.nvram import async_expire_state, nvram_arguments
 from asusrouter.modules.parental_control.block_all.source import (
     KEY_BLOCK_ALL,
     ARBlockAllSourceUniversal,
@@ -45,7 +45,7 @@ async def run_action(
     result = await async_run_service(
         callback,
         ARService.FIREWALL_RESTART,
-        arguments={KEY_BLOCK_ALL.value: int(action.state)},
+        arguments=nvram_arguments({KEY_BLOCK_ALL: action.state}),
         fetch_raw_callback=fetch_raw_callback,
     )
 

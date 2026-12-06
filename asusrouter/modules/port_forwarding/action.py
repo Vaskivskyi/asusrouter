@@ -8,7 +8,11 @@ from typing import Any
 
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.nvram import ARNvramType, async_expire_state
+from asusrouter.modules.nvram import (
+    ARNvramType,
+    async_expire_state,
+    nvram_arguments,
+)
 from asusrouter.modules.port_forwarding.enums import (
     ARPortForwardingCommand,
     ARPortForwardingField,
@@ -168,7 +172,7 @@ def _state_arguments(action: ARPortForwardingAction) -> dict[str, Any] | None:
 
     if action.state is None:
         return None
-    return {ARNvramType.PORT_FORWARDING_STATE.value: int(action.state)}
+    return nvram_arguments({ARNvramType.PORT_FORWARDING_STATE: action.state})
 
 
 async def _fetch_rules(

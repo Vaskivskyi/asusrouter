@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.clients.source import ARClientsSourceUniversal
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.nvram import ARNvramType, async_expire_state
+from asusrouter.modules.nvram import (
+    ARNvramType,
+    async_expire_state,
+    nvram_arguments,
+)
 from asusrouter.modules.parental_control.enums import (
     ARParentalControlCapability,
     ARParentalControlCommand,
@@ -154,7 +158,7 @@ def _toggle_arguments(
 
     if action.state is None:
         return None
-    return {ARNvramType.PARENTAL_CONTROL_STATE.value: int(action.state)}
+    return nvram_arguments({ARNvramType.PARENTAL_CONTROL_STATE: action.state})
 
 
 def _capability(

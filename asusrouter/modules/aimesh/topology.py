@@ -25,6 +25,78 @@ from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int
 from asusrouter.tools.identifiers import IpAddress, MacAddress, Ssid
 from asusrouter.tools.readers import read_table
 
+# === Raw device keys ===
+
+# Fields of a `get_cfg_clientlist` node entry
+_KEY_ALIAS = "alias"
+_KEY_APDWB = "apdwb"
+_KEY_BAND_INFO = "band_info"
+_KEY_BAND_NUM = "band_num"
+_KEY_CAPABILITY = "capability"
+_KEY_CONFIG = "config"
+_KEY_DWB_BAND = "dwb_band"
+_KEY_FWVER = "fwver"
+_KEY_ICON_MODEL_NAME = "icon_model_name"
+_KEY_IP = "ip"
+_KEY_LEVEL = "level"
+_KEY_MAC = "mac"
+_KEY_MLO_STATUS = "mlo_status"
+_KEY_MOCA_STATUS = "moca_status"
+_KEY_MODEL_NAME = "model_name"
+_KEY_NEWFWVER = "newfwver"
+_KEY_ONLINE = "online"
+_KEY_PAPMLO = "papmlo"
+_KEY_PLC_STATUS = "plc_status"
+_KEY_PRODUCT_ID = "product_id"
+_KEY_RE_PATH = "re_path"
+_KEY_TCODE = "tcode"
+_KEY_UI_MODEL_NAME = "ui_model_name"
+_KEY_WIRED_MAC = "wired_mac"
+_KEY_WIRED_PORT = "wired_port"
+
+# Templated node fields, formatted with a band suffix or a wl unit
+_KEY_AP = "ap{}"
+_KEY_AP_FH = "ap{}_fh"
+_KEY_AP_IOT_FH = "ap{}_iot_fh"
+_KEY_AP_SSID = "ap{}_ssid"
+_KEY_AP_SSID_FH = "ap{}_ssid_fh"
+_KEY_PAP = "pap{}"
+_KEY_PAP_SSID = "pap{}_ssid"
+_KEY_RSSI = "rssi{}"
+_KEY_STA = "sta{}"
+_KEY_WL_RADIO = "wl{}_radio"
+
+# Sections of a node `config`, and the fields read out of them
+_KEY_CTRL_LED = "ctrl_led"
+_KEY_LACP_ENABLED = "lacp_enabled"
+_KEY_LED_VAL = "led_val"
+_KEY_LINK_AGGREGATION = "link_aggregation"
+_KEY_PREFER_AP = "prefer_ap"
+_KEY_TARGET_BSSID = "amas_wlc_target_bssid"
+_KEY_WIRELESS = "wireless"
+
+# Sections of a node `capability`, by index
+_CAP_VIF = "26"
+_CAP_LAN_PORT = "27"
+_CAP_WAN_PORT = "28"
+
+# Fields nested inside the sections above
+_KEY_INDEX = "index"
+_KEY_LABEL_NAME = "label_name"
+_KEY_LAN_PORT = "lan_port"
+_KEY_LINK_RATE = "link_rate"
+_KEY_MAX_RATE = "max_rate"
+_KEY_MSTA = "msta"
+_KEY_TYPE = "type"
+_KEY_UNIT = "unit"
+_KEY_VIF = "vif"
+_KEY_WAN_PORT = "wan_port"
+_KEY_WIFI_BAND = "wifi_band"
+
+# Fields of the `get_onboardingstatus` reply
+_KEY_CFG_OBMODEL = "cfg_obmodel"
+_KEY_CFG_UI_OBMODEL = "cfg_ui_obmodel"
+
 # === Radio ===
 
 # AP field suffix -> wifi band
@@ -77,14 +149,16 @@ class ARAiMeshRadio:
 def _translate_band_units(raw: dict[str, Any]) -> dict[str, int]:
     """Map AP field suffix -> wl unit from `band_info`."""
 
-    band_info = raw.get("band_info")
+    band_info = raw.get(_KEY_BAND_INFO)
     if not isinstance(band_info, dict):
         return {}
 
     units: dict[str, int] = {}
     for index, info in band_info.items():
         suffix = _BAND_INFO_SUFFIX.get(str(index))
-        unit = raw_to_int(info.get("unit")) if isinstance(info, dict) else None
+        unit = (
+            raw_to_int(info.get(_KEY_UNIT)) if isinstance(info, dict) else None
+        )
         if suffix is not None and unit is not None:
             units[suffix] = unit
     return units
@@ -95,33 +169,37 @@ def _translate_radios(
 ) -> dict[ARWiFiBand, ARAiMeshRadio]:
     """Build the per-band fronthaul radios of a node."""
 
-    wireless = config.get("wireless")
+    wireless = config.get(_KEY_WIRELESS)
     wireless = wireless if isinstance(wireless, dict) else {}
-    dwb_mac = MacAddress.from_value_safe(raw.get("apdwb"))
+    dwb_mac = MacAddress.from_value_safe(raw.get(_KEY_APDWB))
 
     radios: dict[ARWiFiBand, ARAiMeshRadio] = {}
     for suffix, band in _AP_BANDS.items():
-        mac_ap = MacAddress.from_value_safe(raw.get(f"ap{suffix}"))
-        mac_fh = MacAddress.from_value_safe(raw.get(f"ap{suffix}_fh"))
-        mac_iot = MacAddress.from_value_safe(raw.get(f"ap{suffix}_iot_fh"))
+        mac_ap = MacAddress.from_value_safe(raw.get(_KEY_AP.format(suffix)))
+        mac_fh = MacAddress.from_value_safe(raw.get(_KEY_AP_FH.format(suffix)))
+        mac_iot = MacAddress.from_value_safe(
+            raw.get(_KEY_AP_IOT_FH.format(suffix))
+        )
         unit = units.get(suffix)
         # A radio is present if `band_info` lists it (even with radios off
         # and empty MACs) or any MAC is populated
         if unit is None and mac_ap is None and mac_fh is None:
             continue
         state = None
-        if unit is not None and f"wl{unit}_radio" in wireless:
-            state = raw_to_bool(wireless[f"wl{unit}_radio"])
+        if unit is not None and _KEY_WL_RADIO.format(unit) in wireless:
+            state = raw_to_bool(wireless[_KEY_WL_RADIO.format(unit)])
         radios[band] = ARAiMeshRadio(
             band=band,
             mac_ap=mac_ap,
             mac_fh=mac_fh,
             mac_iot=mac_iot,
             mac_sta=MacAddress.from_value_safe(
-                raw.get(f"sta{_BAND_STA[band]}")
+                raw.get(_KEY_STA.format(_BAND_STA[band]))
             ),
-            ssid=Ssid.from_value_safe(raw.get(f"ap{suffix}_ssid")),
-            ssid_fh=Ssid.from_value_safe(raw.get(f"ap{suffix}_ssid_fh")),
+            ssid=Ssid.from_value_safe(raw.get(_KEY_AP_SSID.format(suffix))),
+            ssid_fh=Ssid.from_value_safe(
+                raw.get(_KEY_AP_SSID_FH.format(suffix))
+            ),
             unit=unit,
             state=state,
             dwb=dwb_mac is not None and dwb_mac == mac_ap,
@@ -156,9 +234,9 @@ def _translate_vifs(
 ) -> dict[ARWiFiBand, list[ARAiMeshVif]]:
     """Build the per-band virtual interfaces from capability 26."""
 
-    capability = raw.get("capability")
-    cap = capability.get("26") if isinstance(capability, dict) else None
-    wifi_band = cap.get("wifi_band") if isinstance(cap, dict) else None
+    capability = raw.get(_KEY_CAPABILITY)
+    cap = capability.get(_CAP_VIF) if isinstance(capability, dict) else None
+    wifi_band = cap.get(_KEY_WIFI_BAND) if isinstance(cap, dict) else None
     if not isinstance(wifi_band, dict):
         return {}
 
@@ -166,14 +244,16 @@ def _translate_vifs(
 
     result: dict[ARWiFiBand, list[ARAiMeshVif]] = {}
     for band_entry in wifi_band.values():
-        vifs = band_entry.get("vif") if isinstance(band_entry, dict) else None
+        vifs = (
+            band_entry.get(_KEY_VIF) if isinstance(band_entry, dict) else None
+        )
         if not isinstance(vifs, dict):
             continue
         for prefix, vif in vifs.items():
             if not isinstance(vif, dict):
                 continue
             unit, index = _parse_vif_prefix(prefix)
-            kind = raw_to_int(vif.get("type"))
+            kind = raw_to_int(vif.get(_KEY_TYPE))
             if index is None or kind is None:
                 continue
             band = (
@@ -204,14 +284,14 @@ class ARAiMeshPort:
 def _translate_ports(raw: dict[str, Any]) -> list[ARAiMeshPort]:
     """Build the wired ports of a node from capability 27/28."""
 
-    capability = raw.get("capability")
+    capability = raw.get(_KEY_CAPABILITY)
     if not isinstance(capability, dict):
         return []
 
     ports: list[ARAiMeshPort] = []
     for cap_key, sub_key, is_wan in (
-        ("27", "lan_port", False),
-        ("28", "wan_port", True),
+        (_CAP_LAN_PORT, _KEY_LAN_PORT, False),
+        (_CAP_WAN_PORT, _KEY_WAN_PORT, True),
     ):
         section = capability.get(cap_key)
         group = section.get(sub_key) if isinstance(section, dict) else None
@@ -222,10 +302,10 @@ def _translate_ports(raw: dict[str, Any]) -> list[ARAiMeshPort]:
                 continue
             ports.append(
                 ARAiMeshPort(
-                    label=info.get("label_name") or None,
+                    label=info.get(_KEY_LABEL_NAME) or None,
                     is_wan=is_wan,
-                    max_rate=ARPortSpeed.from_value(info.get("max_rate")),
-                    index=raw_to_int(info.get("index")),
+                    max_rate=ARPortSpeed.from_value(info.get(_KEY_MAX_RATE)),
+                    index=raw_to_int(info.get(_KEY_INDEX)),
                 )
             )
     return ports
@@ -235,13 +315,15 @@ def _translate_ports(raw: dict[str, Any]) -> list[ARAiMeshPort]:
 
 # Capability keys already decoded into typed fields, stripped from the
 # raw `capability` passthrough so data is not duplicated
-_CONSUMED_CAPABILITY: frozenset[str] = frozenset({"26", "27", "28"})
+_CONSUMED_CAPABILITY: frozenset[str] = frozenset(
+    {_CAP_VIF, _CAP_LAN_PORT, _CAP_WAN_PORT}
+)
 
 
 def _remaining_capability(raw: dict[str, Any]) -> dict[str, Any] | None:
     """Return the raw capability without the keys we already decoded."""
 
-    capability = raw.get("capability")
+    capability = raw.get(_KEY_CAPABILITY)
     if not isinstance(capability, dict):
         return None
     remaining = {
@@ -255,7 +337,7 @@ def _remaining_capability(raw: dict[str, Any]) -> dict[str, Any] | None:
 # === Config passthrough ===
 
 # Decoded config sections, dropped from the raw config
-_CONSUMED_CONFIG: frozenset[str] = frozenset({"prefer_ap"})
+_CONSUMED_CONFIG: frozenset[str] = frozenset({_KEY_PREFER_AP})
 
 
 def _remaining_config(config: dict[str, Any]) -> dict[str, Any] | None:
@@ -316,13 +398,13 @@ def _parent_wired(
 ) -> MacAddress | None:
     """Find the parent whose `wired_mac` lists this node."""
 
-    mac = raw.get("mac")
+    mac = raw.get(_KEY_MAC)
     for other in nodes:
         if other is raw:
             continue
-        wired = other.get("wired_mac")
+        wired = other.get(_KEY_WIRED_MAC)
         if isinstance(wired, list) and mac in wired:
-            return MacAddress.from_value_safe(other.get("mac"))
+            return MacAddress.from_value_safe(other.get(_KEY_MAC))
     return None
 
 
@@ -334,26 +416,26 @@ def _parent_wireless(
 ) -> MacAddress | None:
     """Find the parent whose AP BSSID matches this node's `pap`."""
 
-    pap = raw.get(f"pap{suffix}")
+    pap = raw.get(_KEY_PAP.format(suffix))
     if not pap:
         return None
     for other in nodes:
         if other is not raw and any(other.get(ap) == pap for ap in ap_fields):
-            return MacAddress.from_value_safe(other.get("mac"))
+            return MacAddress.from_value_safe(other.get(_KEY_MAC))
     return None
 
 
 def _wired_link_rate(raw: dict[str, Any]) -> ARPortSpeed:
     """Read the wired uplink link rate from `wired_port`."""
 
-    wired_port = raw.get("wired_port")
+    wired_port = raw.get(_KEY_WIRED_PORT)
     ports = (
-        wired_port.get("wan_port") if isinstance(wired_port, dict) else None
+        wired_port.get(_KEY_WAN_PORT) if isinstance(wired_port, dict) else None
     )
     if not isinstance(ports, dict):
         return ARPortSpeed.UNKNOWN
     for info in ports.values():
-        code = info.get("link_rate") if isinstance(info, dict) else None
+        code = info.get(_KEY_LINK_RATE) if isinstance(info, dict) else None
         if code:
             return read_ethernet_port_speed(code)
     return ARPortSpeed.UNKNOWN
@@ -366,25 +448,25 @@ def _translate_backhaul(
 
     if re_path in _WIRED_RE_PATHS:
         medium = ARAiMeshMedium.WIRED
-        if raw.get("plc_status"):
+        if raw.get(_KEY_PLC_STATUS):
             medium = ARAiMeshMedium.PLC
-        elif raw.get("moca_status"):
+        elif raw.get(_KEY_MOCA_STATUS):
             medium = ARAiMeshMedium.MOCA
         return ARAiMeshBackhaul(
             medium=medium,
             mac_parent=_parent_wired(raw, nodes),
-            mac_sta=MacAddress.from_value_safe(raw.get("mac")),
+            mac_sta=MacAddress.from_value_safe(raw.get(_KEY_MAC)),
             port=_ETH_RE_PATH_PORT.get(re_path),
             link_rate=_wired_link_rate(raw),
         )
 
     if re_path == _MLO_RE_PATH:
-        mlo = raw.get("mlo_status") or {}
+        mlo = raw.get(_KEY_MLO_STATUS) or {}
         return ARAiMeshBackhaul(
             medium=ARAiMeshMedium.MLO,
-            mac_parent=MacAddress.from_value_safe(raw.get("papmlo")),
+            mac_parent=MacAddress.from_value_safe(raw.get(_KEY_PAPMLO)),
             mac_sta=MacAddress.from_value_safe(
-                mlo.get("msta") if isinstance(mlo, dict) else None
+                mlo.get(_KEY_MSTA) if isinstance(mlo, dict) else None
             ),
         )
 
@@ -397,16 +479,18 @@ def _translate_backhaul(
     if (
         suffix == "5g"
         and re_path == _RE_PATH_5G_SECONDARY
-        and str(raw.get("band_num")) == _TRI_BAND
+        and str(raw.get(_KEY_BAND_NUM)) == _TRI_BAND
     ):
         band = ARWiFiBand.BAND_5G2
     return ARAiMeshBackhaul(
         medium=ARAiMeshMedium.WIRELESS,
         mac_parent=_parent_wireless(raw, suffix, ap_fields, nodes),
-        ssid_parent=Ssid.from_value_safe(raw.get(f"pap{suffix}_ssid")),
+        ssid_parent=Ssid.from_value_safe(
+            raw.get(_KEY_PAP_SSID.format(suffix))
+        ),
         band=band,
         mac_sta=MacAddress.from_value_safe(raw.get(sta_field)),
-        rssi=raw_to_int(raw.get(f"rssi{suffix}")),
+        rssi=raw_to_int(raw.get(_KEY_RSSI.format(suffix))),
     )
 
 
@@ -473,12 +557,8 @@ def _config_flag(
 def _preferred_parent(config: dict[str, Any]) -> MacAddress | None:
     """Read the configured preferred parent BSSID (`<` prefix stripped)."""
 
-    prefer = config.get("prefer_ap")
-    bssid = (
-        prefer.get("amas_wlc_target_bssid")
-        if isinstance(prefer, dict)
-        else None
-    )
+    prefer = config.get(_KEY_PREFER_AP)
+    bssid = prefer.get(_KEY_TARGET_BSSID) if isinstance(prefer, dict) else None
     if not isinstance(bssid, str):
         return None
     return MacAddress.from_value_safe(bssid.lstrip("<"))
@@ -489,7 +569,7 @@ def _dwb_band(
 ) -> ARWiFiBand | None:
     """Resolve the dedicated wireless backhaul band from `dwb_band`."""
 
-    unit = raw_to_int(raw.get("dwb_band"))
+    unit = raw_to_int(raw.get(_KEY_DWB_BAND))
     if unit is None or unit < 0:
         return None
     return next((b for b, radio in radios.items() if radio.unit == unit), None)
@@ -506,14 +586,14 @@ def _translate_node(
 ) -> ARAiMeshNode | None:
     """Build a single node description."""
 
-    mac = MacAddress.from_value_safe(raw.get("mac"))
+    mac = MacAddress.from_value_safe(raw.get(_KEY_MAC))
     if mac is None:
         return None
 
     # An offline node also reports `re_path` 0, so only the list position
     # tells the router apart
     role = ARAiMeshRole.ROUTER if root else ARAiMeshRole.NODE
-    re_path = raw_to_int(raw.get("re_path")) or 0
+    re_path = raw_to_int(raw.get(_KEY_RE_PATH)) or 0
     backhaul = (
         None
         if root or re_path == 0
@@ -521,46 +601,46 @@ def _translate_node(
     )
 
     # An alias that is a MAC is wrapped so it can be masked when logged
-    alias: str | MacAddress | None = raw.get("alias") or None
+    alias: str | MacAddress | None = raw.get(_KEY_ALIAS) or None
     if alias is not None:
         alias = MacAddress.from_value_safe(alias) or alias
 
     units = _translate_band_units(raw)
-    raw_config = raw.get("config")
+    raw_config = raw.get(_KEY_CONFIG)
     config: dict[str, Any] = raw_config if isinstance(raw_config, dict) else {}
     radios = _translate_radios(raw, units, config)
-    region, region_area = translate_region(raw.get("tcode"))
-    firmware = ARFirmware.from_string(raw.get("fwver"))
-    firmware_available = ARFirmware.from_string(raw.get("newfwver"))
+    region, region_area = translate_region(raw.get(_KEY_TCODE))
+    firmware = ARFirmware.from_string(raw.get(_KEY_FWVER))
+    firmware_available = ARFirmware.from_string(raw.get(_KEY_NEWFWVER))
 
     return ARAiMeshNode(
         mac=mac,
         alias=alias,
-        model=raw.get("product_id") or None,
-        model_original=raw.get("model_name") or None,
-        model_display=raw.get("ui_model_name") or None,
-        icon=raw.get("icon_model_name") or None,
-        ip=IpAddress.from_value_safe(raw.get("ip")),
+        model=raw.get(_KEY_PRODUCT_ID) or None,
+        model_original=raw.get(_KEY_MODEL_NAME) or None,
+        model_display=raw.get(_KEY_UI_MODEL_NAME) or None,
+        icon=raw.get(_KEY_ICON_MODEL_NAME) or None,
+        ip=IpAddress.from_value_safe(raw.get(_KEY_IP)),
         region=region,
         region_area=region_area,
         firmware=firmware,
         firmware_available=firmware_available,
         firmware_update=is_newer(firmware, firmware_available),
-        online=raw_to_bool(raw.get("online")) or False,
-        level=raw_to_int(raw.get("level")) or 0,
+        online=raw_to_bool(raw.get(_KEY_ONLINE)) or False,
+        level=raw_to_int(raw.get(_KEY_LEVEL)) or 0,
         role=role,
         backhaul=backhaul,
         preferred_parent=_preferred_parent(config),
         radios=radios,
         virtual_if=_translate_vifs(raw, units),
-        features=translate_features(raw.get("capability")),
+        features=translate_features(raw.get(_KEY_CAPABILITY)),
         dwb=_dwb_band(raw, radios),
         ports=_translate_ports(raw),
-        lacp=_config_flag(config, "link_aggregation", "lacp_enabled"),
-        led=_config_flag(config, "ctrl_led", "led_val"),
-        plc_status=_raw_dict(raw.get("plc_status")),
-        moca_status=_raw_dict(raw.get("moca_status")),
-        mlo_status=_raw_dict(raw.get("mlo_status")),
+        lacp=_config_flag(config, _KEY_LINK_AGGREGATION, _KEY_LACP_ENABLED),
+        led=_config_flag(config, _KEY_CTRL_LED, _KEY_LED_VAL),
+        plc_status=_raw_dict(raw.get(_KEY_PLC_STATUS)),
+        moca_status=_raw_dict(raw.get(_KEY_MOCA_STATUS)),
+        mlo_status=_raw_dict(raw.get(_KEY_MLO_STATUS)),
         capability=_remaining_capability(raw),
         config=_remaining_config(config),
     )
@@ -608,7 +688,9 @@ def translate_onboarding_status(raw: Any) -> ARAiMeshOnboardingStatus:
 
     return ARAiMeshOnboardingStatus(
         **read_table(raw, _ONBOARDING_STATUS),
-        model=raw.get("cfg_ui_obmodel") or raw.get("cfg_obmodel") or None,
+        model=raw.get(_KEY_CFG_UI_OBMODEL)
+        or raw.get(_KEY_CFG_OBMODEL)
+        or None,
     )
 
 

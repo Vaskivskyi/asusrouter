@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
 from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
+from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.firmware import (
     ARFirmware,
     ARFirmwareSignature,
@@ -24,8 +24,13 @@ from asusrouter.modules.firmware import (
     fetch_state,
     translate_state,
 )
-from asusrouter.modules.firmware.source import _available, _fetch_note
+from asusrouter.modules.firmware.source import (
+    _available,
+    _fetch_note,
+    _FetchKey,
+)
 from asusrouter.registry import ARCallableRegistry as ARCallReg
+from tests.helpers import make_identity
 
 # Firmware version strings reused across cases
 _OLDER = "3004_388_2_0"
@@ -51,10 +56,10 @@ _FULL_UPDATE: dict[str, Any] = {
 }
 
 
-def _identity(fw: str | None = None) -> Any:
-    """Fake device identity exposing a firmware version."""
+def _identity(fw: str | None = None) -> ARDeviceIdentity:
+    """Build a device identity exposing a firmware version."""
 
-    return SimpleNamespace(firmware=ARFirmware.from_string(fw))
+    return make_identity(firmware=ARFirmware.from_string(fw))
 
 
 class TestDataclassDefaults:
@@ -171,9 +176,9 @@ class TestGetState:
             identity=_identity(_OLDER),
             fetch_raw_callback=fetch_raw_callback,
         )
-        assert result["update"] == {"webs_state_info": _NEWER}
-        assert result["note"] == "- Fix"
-        assert result["available"] is not None
+        assert result[_FetchKey.UPDATE] == {"webs_state_info": _NEWER}
+        assert result[_FetchKey.NOTE] == "- Fix"
+        assert result[_FetchKey.AVAILABLE] is not None
         fetch_raw_callback.assert_awaited()
 
     @pytest.mark.asyncio
@@ -188,7 +193,7 @@ class TestGetState:
             identity=_identity(_NEWER),
             fetch_raw_callback=fetch_raw_callback,
         )
-        assert result["note"] is None
+        assert result[_FetchKey.NOTE] is None
         fetch_raw_callback.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -201,7 +206,7 @@ class TestGetState:
             ARFirmwareSourceUniversal,
             identity=_identity(_OLDER),
         )
-        assert result["note"] is None
+        assert result[_FetchKey.NOTE] is None
 
     @pytest.mark.asyncio
     async def test_non_dict_update(self) -> None:
@@ -214,7 +219,11 @@ class TestGetState:
             identity=_identity(),
             fetch_raw_callback=AsyncMock(),
         )
-        assert result == {"update": {}, "note": None, "available": None}
+        assert result == {
+            _FetchKey.UPDATE: {},
+            _FetchKey.NOTE: None,
+            _FetchKey.AVAILABLE: None,
+        }
 
 
 class TestTranslateState:
@@ -228,7 +237,7 @@ class TestTranslateState:
     def test_full(self) -> None:
         """A full payload maps every sub-structure."""
 
-        data = {"update": _FULL_UPDATE, "note": "- Fix"}
+        data = {_FetchKey.UPDATE: _FULL_UPDATE, _FetchKey.NOTE: "- Fix"}
         state = translate_state(data, identity=_identity(_OLDER))
 
         assert state.current is not None
@@ -255,7 +264,7 @@ class TestTranslateState:
     def test_available_gated_out_when_not_newer(self) -> None:
         """An older available firmware is dropped and state is False."""
 
-        data = {"update": {"webs_state_info": _OLDER}}
+        data = {_FetchKey.UPDATE: {"webs_state_info": _OLDER}}
         state = translate_state(data, identity=_identity(_NEWER))
         assert state.web.available is None
         assert state.web.state is False
@@ -263,7 +272,7 @@ class TestTranslateState:
     def test_beta_newer(self) -> None:
         """A reported beta newer than the installed firmware is available."""
 
-        data = {"update": {"webs_state_info_beta": "3004_388_5_0"}}
+        data = {_FetchKey.UPDATE: {"webs_state_info_beta": "3004_388_5_0"}}
         state = translate_state(data, identity=_identity(_OLDER))
         assert state.web.available_beta is not None
         assert state.web.state_beta is True
@@ -271,7 +280,7 @@ class TestTranslateState:
     def test_beta_prefix_newer(self) -> None:
         """A `9`-prefixed beta with a newer build is available."""
 
-        data = {"update": {"webs_state_info_beta": "9004_388_5_0"}}
+        data = {_FetchKey.UPDATE: {"webs_state_info_beta": "9004_388_5_0"}}
         state = translate_state(data, identity=_identity(_OLDER))
         assert state.web.available_beta is not None
         assert state.web.state_beta is True
@@ -280,7 +289,7 @@ class TestTranslateState:
         """A reported beta older than the installed firmware is dropped."""
 
         # Beta builds carry the `9` prefix, compared without it
-        data = {"update": {"webs_state_info_beta": "9004_388_1_0"}}
+        data = {_FetchKey.UPDATE: {"webs_state_info_beta": "9004_388_1_0"}}
         state = translate_state(data, identity=_identity(_NEWER))
         assert state.web.available_beta is None
         assert state.web.state_beta is False

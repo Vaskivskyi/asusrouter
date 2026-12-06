@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
 from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
+from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.network.enums import ARNetworkField, ARNetworkType
 from asusrouter.modules.network.source import (
     ARNetworkSource,
@@ -25,14 +25,16 @@ from asusrouter.modules.nvram import (
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from tests.helpers import encode_nvram_list as _enc
+from tests.helpers import encode_nvram_list as _enc, make_identity
 
 
-def _identity(*, sdn: bool | None = None, wifi: dict | None = None) -> Any:
-    """Build a stub identity with a support map and wifi map."""
+def _identity(
+    *, sdn: bool | None = None, wifi: dict | None = None
+) -> ARDeviceIdentity:
+    """Build an identity with a support map and wifi map."""
 
     support = {} if sdn is None else {ARSupportType.SDN: sdn}
-    return SimpleNamespace(support=support, wifi=wifi or {})
+    return make_identity(support=support, wifi=wifi)
 
 
 class TestSdnSupported:

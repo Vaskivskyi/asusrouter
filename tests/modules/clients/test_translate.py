@@ -17,10 +17,10 @@ from asusrouter.modules.common.device import ARDeviceType
 from asusrouter.modules.common.internet import ARInternetMode
 from asusrouter.modules.common.ip import ARIPMethod
 from asusrouter.modules.common.parental_control import ARParentalControlType
-from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.network.enums import ARNetworkType
 from asusrouter.modules.wifi import ARWiFiAuth, ARWiFiBand, ARWiFiFrequency
 from asusrouter.tools.identifiers import IpAddress, MacAddress, Ssid
+from tests.helpers import make_identity
 
 _ROUTER = "AA:BB:CC:00:00:01"
 _C1 = "AA:BB:CC:00:00:11"
@@ -28,14 +28,6 @@ _C2 = "AA:BB:CC:00:00:12"
 _C3 = "AA:BB:CC:00:00:13"
 _NODE = "AA:BB:CC:00:00:2F"
 _MIB = 1048576.0
-
-
-def _identity() -> ARDeviceIdentity:
-    """Identity whose MAC is the connected router."""
-
-    identity = ARDeviceIdentity()
-    identity._mac = MacAddress(_ROUTER)
-    return identity
 
 
 class TestHelpers:
@@ -182,7 +174,7 @@ class TestBuildClients:
     def test_non_dict(self) -> None:
         """A non-dict payload yields no clients."""
 
-        assert build_clients(None, _identity()) == {}
+        assert build_clients(None, make_identity(mac=_ROUTER)) == {}
 
     def test_skips_non_client_keys_and_bad_macs(self) -> None:
         """Maclist / ClientAPILevel / invalid entries are skipped."""
@@ -196,7 +188,7 @@ class TestBuildClients:
             }
         }
 
-        assert build_clients(raw, _identity()) == {}
+        assert build_clients(raw, make_identity(mac=_ROUTER)) == {}
 
     def test_excludes_mesh_node_and_router(self) -> None:
         """Mesh nodes and the router itself are not clients."""
@@ -209,7 +201,7 @@ class TestBuildClients:
             }
         }
 
-        result = build_clients(raw, _identity())
+        result = build_clients(raw, make_identity(mac=_ROUTER))
 
         assert list(result) == [MacAddress(_C1)]
 
@@ -228,7 +220,9 @@ class TestBuildClients:
             }
         }
 
-        client = build_clients(raw, _identity())[MacAddress(_C2)]
+        client = build_clients(raw, make_identity(mac=_ROUTER))[
+            MacAddress(_C2)
+        ]
 
         assert client.online is False
         assert client.connection is None
@@ -245,12 +239,12 @@ class TestBuildClients:
             }
         }
 
-        assert build_clients(raw, _identity()) == {}
+        assert build_clients(raw, make_identity(mac=_ROUTER)) == {}
 
     def test_excludes_topology_node_without_flag(self) -> None:
         """A topology node is excluded even when its entry lacks the flag."""
 
-        identity = _identity()
+        identity = make_identity(mac=_ROUTER)
         identity.update_aimesh(
             ARAiMeshTopology(
                 nodes={MacAddress(_NODE): ARAiMeshNode(mac=MacAddress(_NODE))}
@@ -277,7 +271,9 @@ class TestBuildClients:
             "get_clientlist_from_json_database": {_C2: {"mac": _C2}},
         }
 
-        assert list(build_clients(raw, _identity())) == [MacAddress(_C1)]
+        assert list(build_clients(raw, make_identity(mac=_ROUTER))) == [
+            MacAddress(_C1)
+        ]
 
     def test_online_wireless_client_with_db_merge(self) -> None:
         """Online wireless client merges DB extras into the model."""
@@ -317,7 +313,9 @@ class TestBuildClients:
             },
         }
 
-        client = build_clients(raw, _identity())[MacAddress(_C1)]
+        client = build_clients(raw, make_identity(mac=_ROUTER))[
+            MacAddress(_C1)
+        ]
 
         assert client.online is True
         assert client.name == "MyPC"
@@ -355,7 +353,9 @@ class TestConnection:
 
     def _online(self, **extra: Any) -> ARClientConnection:
         raw = {"get_clientlist": {_C1: {"mac": _C1, "isOnline": "1", **extra}}}
-        conn = build_clients(raw, _identity())[MacAddress(_C1)].connection
+        conn = build_clients(raw, make_identity(mac=_ROUTER))[
+            MacAddress(_C1)
+        ].connection
         assert conn is not None
         return conn
 
@@ -428,7 +428,7 @@ class TestMLO:
                     }
                 }
             },
-            _identity(),
+            make_identity(mac=_ROUTER),
         )[MacAddress(_C1)].connection
 
         assert conn is not None
@@ -465,7 +465,9 @@ class TestMLO:
             },
         }
 
-        conn = build_clients(raw, _identity())[MacAddress(_C1)].connection
+        conn = build_clients(raw, make_identity(mac=_ROUTER))[
+            MacAddress(_C1)
+        ].connection
 
         assert conn is not None
         assert conn.mlo is True
@@ -486,7 +488,7 @@ class TestMLO:
                     }
                 }
             },
-            _identity(),
+            make_identity(mac=_ROUTER),
         )[MacAddress(_C1)].connection
 
         assert conn is not None

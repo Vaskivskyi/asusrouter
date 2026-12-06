@@ -11,7 +11,6 @@ import pytest
 from asusrouter.asusrouter import AsusRouter
 from asusrouter.connection import Connection
 from asusrouter.modules.device import ARDeviceSourceUniversal
-from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.firmware.version import ARFirmware
 from asusrouter.modules.source import ARDataSource, ARDataStateDynamic
 from tests.helpers import (
@@ -24,6 +23,7 @@ from tests.helpers import (
     MakeStateFactory,
     SyncPatch,
     UniversalMockPatcher,
+    make_identity,
 )
 
 
@@ -201,10 +201,11 @@ def router() -> AsusRouter:
 def identified_router(router: AsusRouter) -> AsusRouter:
     """Router with a complete device identity."""
 
-    identity = ARDeviceIdentity()
-    identity._model = "RT-AX88U"
-    identity._firmware = ARFirmware(
-        major=(3, 0, 0, 4), minor=388, build=24762, revision=1
+    identity = make_identity(
+        model="RT-AX88U",
+        firmware=ARFirmware(
+            major=(3, 0, 0, 4), minor=388, build=24762, revision=1
+        ),
     )
     router._data_states[ARDeviceSourceUniversal] = Mock(content=identity)
     return router

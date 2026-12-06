@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from asusrouter.config import ARConfig, ARConfigKey as ARConfKey
-from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.temperature import (
@@ -19,17 +18,9 @@ from asusrouter.modules.temperature import (
     translate_state,
 )
 from asusrouter.modules.wifi import ARWiFiBand
+from tests.helpers import make_identity
 
 T = ARTemperatureType
-
-
-def _identity(wifi: dict[ARWiFiBand, int] | None = None) -> ARDeviceIdentity:
-    """Build a device identity with the given WiFi band map."""
-
-    identity = ARDeviceIdentity()
-    if wifi is not None:
-        identity._wifi = wifi
-    return identity
 
 
 @pytest.fixture(autouse=True)
@@ -87,7 +78,7 @@ class TestGetState:
         result = await fetch_state(
             callback,
             MagicMock(),
-            identity=_identity(),
+            identity=make_identity(),
             config=MagicMock(),
             extra="ignored",
         )
@@ -179,7 +170,7 @@ class TestTranslateState:
         With an empty identity the wlX format uses the static fallback.
         """
 
-        assert translate_state(data, identity=_identity()) == expected
+        assert translate_state(data, identity=make_identity()) == expected
 
     @pytest.mark.parametrize(
         ("wifi", "data", "expected"),
@@ -232,7 +223,10 @@ class TestTranslateState:
     ) -> None:
         """The wlX format maps each index via the device WiFi bands."""
 
-        assert translate_state(data, identity=_identity(wifi)) == expected
+        assert (
+            translate_state(data, identity=make_identity(wifi=wifi))
+            == expected
+        )
 
     @pytest.mark.parametrize(
         ("optimistic", "data", "expected"),
@@ -252,7 +246,7 @@ class TestTranslateState:
         """Scaling applies only when OPTIMISTIC_TEMPERATURE is enabled."""
 
         ARConfig.set(ARConfKey.OPTIMISTIC_TEMPERATURE, optimistic)
-        assert translate_state(data, identity=_identity()) == expected
+        assert translate_state(data, identity=make_identity()) == expected
 
 
 @pytest.mark.skip(

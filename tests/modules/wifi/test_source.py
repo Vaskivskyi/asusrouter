@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -21,6 +20,7 @@ from asusrouter.modules.wifi.source import (
 )
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.identifiers import MacAddress
+from tests.helpers import make_identity
 
 _MAC = "AA:BB:CC:00:11:22"
 
@@ -30,12 +30,6 @@ _WIFI = {
     ARWiFiBand.BAND_5G1: 1,
     ARWiFiBand.BAND_6G1: 2,
 }
-
-
-def _identity(wifi: dict[ARWiFiBand, int] | None) -> Any:
-    """Build a stub identity carrying a wifi map."""
-
-    return SimpleNamespace(wifi=wifi)
 
 
 _RESPONSE: dict[str, Any] = {
@@ -84,12 +78,12 @@ class TestBuildRequest:
     def test_empty_wifi(self) -> None:
         """An empty wifi map yields no request."""
 
-        assert _build_request(_identity({})) is None
+        assert _build_request(make_identity(wifi={})) is None
 
     def test_builds_request(self) -> None:
         """The request carries the hooks and per-band/unit nvram keys."""
 
-        request = _build_request(_identity({ARWiFiBand.BAND_2G1: 0}))
+        request = _build_request(make_identity(wifi={ARWiFiBand.BAND_2G1: 0}))
 
         assert request is not None
         assert request.startswith("hook=wl_control_channel();")
@@ -117,7 +111,7 @@ class TestGetState:
         result = await fetch_state(
             callback,
             ARWiFiSourceUniversal,
-            identity=_identity({ARWiFiBand.BAND_2G1: 0}),
+            identity=make_identity(wifi={ARWiFiBand.BAND_2G1: 0}),
         )
 
         assert result == {"ok": True}
@@ -133,7 +127,7 @@ class TestTranslateState:
     def test_bad_data(self, data: Any) -> None:
         """Non-dict data yields an empty result."""
 
-        assert translate_state(data, identity=_identity(_WIFI)) == {}
+        assert translate_state(data, identity=make_identity(wifi=_WIFI)) == {}
 
     def test_no_identity(self) -> None:
         """Missing identity yields an empty result."""
@@ -143,12 +137,14 @@ class TestTranslateState:
     def test_empty_wifi(self) -> None:
         """An empty wifi map yields an empty result."""
 
-        assert translate_state(_RESPONSE, identity=_identity({})) == {}
+        assert (
+            translate_state(_RESPONSE, identity=make_identity(wifi={})) == {}
+        )
 
     def test_full_band(self) -> None:
         """A fully populated band maps every present radio field."""
 
-        result = translate_state(_RESPONSE, identity=_identity(_WIFI))
+        result = translate_state(_RESPONSE, identity=make_identity(wifi=_WIFI))
         band = result[ARWiFiBand.BAND_2G1]
 
         assert band[ARWiFiField.CHANNEL] == 6
@@ -165,7 +161,7 @@ class TestTranslateState:
     def test_empty_fields_skipped(self) -> None:
         """Absent/empty raw values are omitted from the band dict."""
 
-        band = translate_state(_RESPONSE, identity=_identity(_WIFI))[
+        band = translate_state(_RESPONSE, identity=make_identity(wifi=_WIFI))[
             ARWiFiBand.BAND_2G1
         ]
 
@@ -175,7 +171,7 @@ class TestTranslateState:
     def test_hook_only_band(self) -> None:
         """A band with only hook data still maps the live channel."""
 
-        result = translate_state(_RESPONSE, identity=_identity(_WIFI))
+        result = translate_state(_RESPONSE, identity=make_identity(wifi=_WIFI))
         band = result[ARWiFiBand.BAND_5G1]
 
         assert band == {ARWiFiField.CHANNEL: 100}
@@ -184,7 +180,7 @@ class TestTranslateState:
         """A unit beyond the hook arrays with no nvram is omitted."""
 
         result = translate_state(
-            _RESPONSE, identity=_identity({ARWiFiBand.BAND_6G2: 9})
+            _RESPONSE, identity=make_identity(wifi={ARWiFiBand.BAND_6G2: 9})
         )
 
         assert result == {}

@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from asusrouter.modules.ports.base import (
+    KEY_PORT_INFO,
     ARPortCableState,
     ARPortsData,
     read_port_capabilities,
@@ -30,8 +31,19 @@ from asusrouter.tools.readers import read_table
 # Native-name prefixes used by the modern endpoint
 _NATIVE_PREFIXES = ("L", "W", "U")
 
+# Fields of the modern payload that need bespoke handling. The uniform
+# ones live in `_PORT_FIELDS` and the node-level ones in `_NODE_INFO`
+_KEY_CAP = "cap"
+_KEY_DEVICES = "devices"
+_KEY_IS_ON = "is_on"
+_KEY_LINK_RATE = "link_rate"
+_KEY_MAX_RATE = "max_rate"
+_KEY_NODE_INFO = "node_info"
 
-# Raw field -> (property, converter) for the simple per-port fields
+# Cable pair length, formatted with the pair's own raw field name
+_KEY_PAIR_LENGTH = "{}_len"
+
+
 # Node-level info: raw key -> member, converter
 _NODE_INFO: tuple[tuple[str, ARPortsInfo, Callable[[Any], Any]], ...] = (
     ("cd_good_to_go", ARPortsInfo.CD_GOOD_TO_GO, raw_to_bool),
@@ -40,18 +52,17 @@ _NODE_INFO: tuple[tuple[str, ARPortsInfo, Callable[[Any], Any]], ...] = (
     ("power_remain", ARPortsInfo.POWER_REMAIN, raw_to_int),
 )
 
-_PORT_FIELD_CONVERTERS: dict[
-    str, tuple[ARPortProperty, Callable[[Any], Any]]
-] = {
-    "ifname": (ARPortProperty.IFNAME, raw_to_str),
-    "ui_display": (ARPortProperty.UI_DISPLAY, raw_to_str),
-    "seq_no": (ARPortProperty.SEQ_NO, raw_to_int),
-    "flag": (ARPortProperty.FLAG, raw_to_bool),
-    "phy_port_id": (ARPortProperty.PHY_PORT_ID, raw_to_int),
-    "ext_port_id": (ARPortProperty.EXT_PORT_ID, raw_to_int),
-    "timeout": (ARPortProperty.TIMEOUT, raw_to_int),
-    "linkrecover": (ARPortProperty.LINK_RECOVER, raw_to_bool),
-}
+# Simple per-port fields: raw key -> property, converter
+_PORT_FIELDS: tuple[tuple[str, ARPortProperty, Callable[[Any], Any]], ...] = (
+    ("ifname", ARPortProperty.IFNAME, raw_to_str),
+    ("ui_display", ARPortProperty.UI_DISPLAY, raw_to_str),
+    ("seq_no", ARPortProperty.SEQ_NO, raw_to_int),
+    ("flag", ARPortProperty.FLAG, raw_to_bool),
+    ("phy_port_id", ARPortProperty.PHY_PORT_ID, raw_to_int),
+    ("ext_port_id", ARPortProperty.EXT_PORT_ID, raw_to_int),
+    ("timeout", ARPortProperty.TIMEOUT, raw_to_int),
+    ("linkrecover", ARPortProperty.LINK_RECOVER, raw_to_bool),
+)
 
 
 def validate_native_name(label: str) -> str | None:
@@ -107,7 +118,8 @@ def read_cable(
             continue
         cable[pair] = ARPortCableState(
             status=raw_to_int(values.get(pair.value)) or 0,
-            length=raw_to_int(values.get(f"{pair.value}_len")) or 0,
+            length=raw_to_int(values.get(_KEY_PAIR_LENGTH.format(pair.value)))
+            or 0,
         )
 
     return cable
@@ -116,7 +128,7 @@ def read_cable(
 def read_devices(values: dict[str, Any]) -> list[ARUSBDevice]:
     """Parse the USB devices connected to a port, if any."""
 
-    raw_devices = values.get("devices")
+    raw_devices = values.get(_KEY_DEVICES)
     if not isinstance(raw_devices, dict):
         return []
 
@@ -136,20 +148,20 @@ def read_node_info(raw: dict[str, Any]) -> dict[ARPortsInfo, Any]:
 def read_port(name: str, values: dict[str, Any]) -> dict[ARPortProperty, Any]:
     """Parse a single modern port entry into a property mapping."""
 
-    capabilities = read_port_capabilities(values.get("cap"))
+    capabilities = read_port_capabilities(values.get(_KEY_CAP))
     base_role = read_port_type(capabilities)
 
     link_rate = read_port_speed(
-        base_role, raw_to_int(values.get("link_rate")) or 0
+        base_role, raw_to_int(values.get(_KEY_LINK_RATE)) or 0
     )
     max_rate = read_port_speed(
-        base_role, raw_to_int(values.get("max_rate")) or 0
+        base_role, raw_to_int(values.get(_KEY_MAX_RATE)) or 0
     )
 
     port: dict[ARPortProperty, Any] = {
         ARPortProperty.NATIVE_NAME: name,
         ARPortProperty.KIND: read_port_kind(name),
-        ARPortProperty.STATE: raw_to_bool(values.get("is_on")),
+        ARPortProperty.STATE: raw_to_bool(values.get(_KEY_IS_ON)),
         ARPortProperty.LINK_RATE: link_rate,
         ARPortProperty.MAX_RATE: max_rate,
         ARPortProperty.ROLE: read_role(
@@ -161,7 +173,7 @@ def read_port(name: str, values: dict[str, Any]) -> dict[ARPortProperty, Any]:
         ARPortProperty.EXTENDED: True,
     }
 
-    for raw_key, (prop, converter) in _PORT_FIELD_CONVERTERS.items():
+    for raw_key, prop, converter in _PORT_FIELDS:
         if raw_key in values:
             port[prop] = converter(values[raw_key])
 
@@ -181,8 +193,8 @@ def translate_port_status(
 ) -> dict[MacAddress, ARPortsData]:
     """Translate a get_port_status.cgi payload to the unified format."""
 
-    node_info = data.get("node_info") or {}
-    port_info = data.get("port_info") or {}
+    node_info = data.get(_KEY_NODE_INFO) or {}
+    port_info = data.get(KEY_PORT_INFO) or {}
 
     # Preserve order: ports first, then any node-info-only MACs
     macs = list(port_info) + [m for m in node_info if m not in port_info]

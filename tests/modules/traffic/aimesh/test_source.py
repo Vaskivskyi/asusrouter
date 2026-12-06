@@ -29,6 +29,7 @@ from asusrouter.modules.traffic.aimesh import (
 from asusrouter.modules.traffic.base import ARTrafficType
 from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.tools.identifiers import MacAddress
+from tests.helpers import make_identity
 
 _NODE = "AA:BB:CC:00:00:01"
 _PARENT = "AA:BB:CC:00:00:02"
@@ -60,9 +61,7 @@ def _identity(
 ) -> ARDeviceIdentity:
     """Build an identity with a single node holding the given parts."""
 
-    identity = ARDeviceIdentity()
-    identity._mac = MacAddress(_NODE)
-    identity._support[ARSupportType.AIMESH] = aimesh
+    identity = make_identity(mac=_NODE, support={ARSupportType.AIMESH: aimesh})
     if node:
         topology = ARAiMeshTopology(
             nodes={
