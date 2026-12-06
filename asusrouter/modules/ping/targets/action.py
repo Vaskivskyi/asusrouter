@@ -12,6 +12,7 @@ from asusrouter.modules.nvram import (
     ARNvramType,
     async_expire_state,
     async_get_value,
+    nvram_arguments,
 )
 from asusrouter.modules.ping.targets.source import (
     ARPingTarget,
@@ -165,7 +166,9 @@ async def run_action(
         return ARServiceResult(success=False)
 
     request = build_push_request(
-        payload={ARNvramType.DNS_PING_LIST.value: encode_targets(targets)},
+        payload=nvram_arguments(
+            {ARNvramType.DNS_PING_LIST: encode_targets(targets)}
+        ),
     )
     data = await callback(endpoint=AREndpoint.PUSH_DATA, request=request)
     if (

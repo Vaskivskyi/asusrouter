@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -15,15 +14,17 @@ from asusrouter.modules.aura.action import (
 )
 from asusrouter.modules.aura.enums import ARAuraField, ARAuraScheme
 from asusrouter.modules.aura.source import AURA_REQUEST, ARAuraSourceUniversal
+from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.tools.color import Color
+from tests.helpers import make_identity
 
 
-def _identity(*, aura: bool = True) -> SimpleNamespace:
+def _identity(*, aura: bool = True) -> ARDeviceIdentity:
     """Build a fake identity exposing an Aura support map."""
 
-    return SimpleNamespace(support={ARSupportType.AURA: aura})
+    return make_identity(support={ARSupportType.AURA: aura})
 
 
 # Default identity for an Aura-capable device

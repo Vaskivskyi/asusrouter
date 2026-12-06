@@ -16,6 +16,7 @@ from asusrouter.modules.wifi import (
     ARWiFiGeneration,
     ARWiFiMultiBand,
 )
+from tests.helpers import make_identity
 
 _S = ARSupportType
 _C = ARWiFiCapability
@@ -52,9 +53,7 @@ def _identity(
     generation: ARWiFiGeneration = _G.UNKNOWN,
     multiband: ARWiFiMultiBand = _MB.UNKNOWN,
 ) -> ARDeviceIdentity:
-    identity = ARDeviceIdentity()
-    identity._model = model
-    identity._wifi = {
+    wifi = {
         band: unit for unit, band in enumerate(list(ARWiFiBand)[1 : bands + 1])
     }
     capabilities: dict[ARWiFiCapability, object] = {}
@@ -62,8 +61,9 @@ def _identity(
         capabilities[_C.GENERATION] = generation
     if multiband is not _MB.UNKNOWN:
         capabilities[_C.MULTIBAND] = multiband
-    identity._support = {_S.WIFI_CAPABILITIES: capabilities}
-    return identity
+    return make_identity(
+        model=model, wifi=wifi, support={_S.WIFI_CAPABILITIES: capabilities}
+    )
 
 
 class TestRecoverSupport:

@@ -19,6 +19,7 @@ from asusrouter.modules.ports import (
 )
 from asusrouter.modules.source import ARDataSource
 from asusrouter.tools.identifiers import MacAddress
+from tests.helpers import make_identity
 
 _MAC = "12:34:56:78:9A:BC"
 
@@ -41,10 +42,7 @@ _ETHERNET = {"portSpeed": {"LAN 1": "G"}}
 def _identity(mac: str | None = _MAC) -> ARDeviceIdentity:
     """Build an identity with the given MAC."""
 
-    identity = ARDeviceIdentity()
-    if mac is not None:
-        identity._mac = MacAddress(mac)
-    return identity
+    return make_identity(mac=mac)
 
 
 class TestARPortsSource:

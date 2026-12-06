@@ -14,6 +14,16 @@ _kib_to_bytes = read_data(UnitOfData.KIBIBYTE)
 # Sentinel the device uses for unavailable string fields
 _UNAVAILABLE = "-1"
 
+# Fields of a raw `devices` entry
+_KEY_DEV_NAME = "dev_name"
+_KEY_MANU = "manu"
+_KEY_PRODUCT = "product"
+_KEY_SERIAL = "serial"
+_KEY_SIZE_KB = "size_kb"
+_KEY_SPEED = "speed"
+_KEY_TYPE = "type"
+_KEY_USED_KB = "used_kb"
+
 
 def _clean_str(value: Any) -> str | None:
     """Read a string field, mapping the `-1` sentinel to None."""
@@ -54,15 +64,15 @@ class ARUSBDevice:
         """Build a device from a raw `devices` entry."""
 
         return cls(
-            serial=_clean_str(raw.get("serial")),
-            manufacturer_raw=_clean_str(raw.get("manu")),
-            type=ARUSBDeviceType.from_value(raw.get("type")),
-            product=_clean_str(raw.get("product")),
-            name=_clean_str(raw.get("dev_name")),
-            speed=ARUSBSpeed.from_value(raw_to_int(raw.get("speed"))),
+            serial=_clean_str(raw.get(_KEY_SERIAL)),
+            manufacturer_raw=_clean_str(raw.get(_KEY_MANU)),
+            type=ARUSBDeviceType.from_value(raw.get(_KEY_TYPE)),
+            product=_clean_str(raw.get(_KEY_PRODUCT)),
+            name=_clean_str(raw.get(_KEY_DEV_NAME)),
+            speed=ARUSBSpeed.from_value(raw_to_int(raw.get(_KEY_SPEED))),
             position=position,
-            size=_kib_to_bytes(raw.get("size_kb")),
-            used=_kib_to_bytes(raw.get("used_kb")),
+            size=_kib_to_bytes(raw.get(_KEY_SIZE_KB)),
+            used=_kib_to_bytes(raw.get(_KEY_USED_KB)),
         )
 
 

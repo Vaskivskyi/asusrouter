@@ -57,6 +57,11 @@ _KEY_LEVEL = "level"
 _KEY_MESSAGE = "message"
 KEY_EVENT_TYPE = "type"
 
+# Fields of the run and start-time requests (`id` shared with servers)
+_KEY_EXE_TYPE = "type"
+_KEY_IFACE = "iface"
+_KEY_START_TIME = "ookla_start_time"
+
 # Ping field -> metric; `low`/`high` bound the latency samples over the run
 _PING_METRICS: tuple[tuple[str, ARMetricType], ...] = (
     (_KEY_LATENCY, ARMetricType.LATENCY),
@@ -131,9 +136,9 @@ def build_run_request(
     """Build the `ookla_speedtest_exe.cgi` request body."""
 
     # Pass id through so a `0` is not dropped; None becomes an empty field
-    data: dict[str, Any] = {"type": exe_type, "id": server_id}
+    data: dict[str, Any] = {_KEY_EXE_TYPE: exe_type, _KEY_ID: server_id}
     if iface:
-        data["iface"] = iface
+        data[_KEY_IFACE] = iface
     return dict_to_request(data, request_type=RequestType.GET)
 
 
@@ -141,7 +146,7 @@ def build_start_time_request(timestamp_ms: int) -> str:
     """Build the `set_ookla_speedtest_start_time.cgi` request body."""
 
     return dict_to_request(
-        {"ookla_start_time": timestamp_ms}, request_type=RequestType.GET
+        {_KEY_START_TIME: timestamp_ms}, request_type=RequestType.GET
     )
 
 

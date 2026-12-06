@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.ports.base import (
+    KEY_PORT_SPEED,
     ARPortsData,
     read_port_kind,
     warn_unknown_port,
@@ -72,7 +73,7 @@ def translate_ethernet_ports(
 ) -> dict[MacAddress, ARPortsData]:
     """Translate an ajax_ethernet_ports.asp payload to the unified format."""
 
-    port_speed = data.get("portSpeed")
+    port_speed = data.get(KEY_PORT_SPEED)
     if not port_speed:
         return {}
 

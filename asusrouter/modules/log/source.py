@@ -21,7 +21,6 @@ from asusrouter.modules.log.query import filter_log
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_str
-from asusrouter.tools.identifiers import Serial
 from asusrouter.tools.security import ARSecurityLevel
 from asusrouter.tools.security.text import SensitiveText, remove_secrets
 from asusrouter.tools.types import ARCallbackType
@@ -110,7 +109,7 @@ def _without_secrets(
         for secret in (
             identity.mac,
             identity.username,
-            Serial.from_value_safe(identity.serial),
+            identity.serial,
         )
         if secret is not None
     ]

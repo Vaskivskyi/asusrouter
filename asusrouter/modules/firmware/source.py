@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.endpoint import AREndpoint
@@ -107,6 +108,16 @@ _INFO = "webs_state_info"
 _INFO_BETA = "webs_state_info_beta"
 _INFO_REQUIRED = "webs_state_REQinfo"
 
+
+# Module organisation, not a data structure. No mixin
+class _FetchKey(Enum):
+    """Keys `fetch_state` hands to `translate_state`."""
+
+    AVAILABLE = "available"
+    NOTE = "note"
+    UPDATE = "update"
+
+
 # Raw key -> ARFirmwareWeb field
 _WEB: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
     ("webs_state_error", "error", ARFirmwareWebError.from_value),
@@ -165,7 +176,7 @@ async def fetch_state(
     identity: ARDeviceIdentity,
     fetch_raw_callback: ARCallbackType | None = None,
     **kwargs: Any,
-) -> dict[str, Any]:
+) -> dict[_FetchKey, Any]:
     """Fetch the firmware state and release note when available."""
 
     update = await callback(endpoint=AREndpoint.FETCH_FIRMWARE_UPDATE)
@@ -178,7 +189,11 @@ async def fetch_state(
     if fetch_raw_callback is not None and is_newer(current, available):
         note = await _fetch_note(fetch_raw_callback)
 
-    return {"update": update, "note": note, "available": available}
+    return {
+        _FetchKey.UPDATE: update,
+        _FetchKey.NOTE: note,
+        _FetchKey.AVAILABLE: available,
+    }
 
 
 def translate_state(
@@ -192,11 +207,11 @@ def translate_state(
     if not isinstance(data, dict):
         return ARFirmwareState()
 
-    update: dict[str, Any] = data.get("update") or {}
+    update: dict[str, Any] = data.get(_FetchKey.UPDATE) or {}
     current = identity.firmware
 
     # Reuse the available firmware parsed by `fetch_state` when present
-    available = data.get("available")
+    available = data.get(_FetchKey.AVAILABLE)
     if available is None:
         available = _available(update.get(_INFO))
     available_beta = _available(update.get(_INFO_BETA))
@@ -211,7 +226,7 @@ def translate_state(
         required=_available(update.get(_INFO_REQUIRED)),
         state=state,
         state_beta=state_beta,
-        release_note=data.get("note"),
+        release_note=data.get(_FetchKey.NOTE),
     )
     signature = ARFirmwareSignature(**read_table(update, _SIGNATURE))
     sync = ARFirmwareSync(**read_table(update, _SYNC))

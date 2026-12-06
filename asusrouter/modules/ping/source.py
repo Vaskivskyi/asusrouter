@@ -9,8 +9,11 @@ from typing import Any
 
 from asusrouter.modules.action import async_start_run
 from asusrouter.modules.common.metrics import ARMetricType
-from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
-from asusrouter.modules.endpoint.diagnostics import read_diag_contents
+from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.endpoint.diagnostics import (
+    diag_request,
+    read_diag_contents,
+)
 from asusrouter.modules.nvram import ARNvramType, async_get_value
 from asusrouter.modules.ping.action import ARPingAction
 from asusrouter.modules.ping.enums import ARPingStatus
@@ -25,7 +28,6 @@ from asusrouter.tools.converters.raw import (
 from asusrouter.tools.identifiers.ip import IpAddress
 from asusrouter.tools.poll import async_poll_until
 from asusrouter.tools.types import ARCallbackType
-from asusrouter.tools.writers import dict_to_request
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,9 +60,6 @@ ARPingSourceUniversal: ARPingSource = ARPingSource()
 
 # Diagnostics db holding the last ping run results
 _DIAG_DB = "dns_ping"
-_DIAG_REQUEST_TYPE = get_endpoint_request_type(
-    AREndpoint.FETCH_DIAGNOSTICS_DATA
-)
 
 # Poll dns_ping_state until the run finishes before reading results,
 # otherwise the router may return empty or partial rows
@@ -95,15 +94,6 @@ _METRIC_COLUMNS: tuple[tuple[str, ARMetricType, Any], ...] = (
     ("pkt_recv", ARMetricType.PACKETS_RECEIVED, raw_to_int),
     ("pkt_loss_rate", ARMetricType.PACKET_LOSS, raw_to_float),
 )
-
-
-def _build_request() -> str:
-    """Build the diagnostics request for ping results."""
-
-    return dict_to_request(
-        {"db": _DIAG_DB, "content": _DIAG_CONTENT},
-        request_type=_DIAG_REQUEST_TYPE,
-    )
 
 
 async def _async_wait_finished(fetch_data_callback: ARCallbackType) -> bool:
@@ -158,7 +148,12 @@ async def fetch_state(
 
     data = await callback(
         endpoint=AREndpoint.FETCH_DIAGNOSTICS_DATA,
-        request=_build_request(),
+        request=diag_request(
+            AREndpoint.FETCH_DIAGNOSTICS_DATA,
+            db=_DIAG_DB,
+            content=_DIAG_CONTENT,
+            window=False,
+        ),
     )
     contents = read_diag_contents(data)
     if not contents:

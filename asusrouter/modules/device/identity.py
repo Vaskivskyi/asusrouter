@@ -25,7 +25,7 @@ from asusrouter.modules.wifi import (
     ARWiFiCapability,
 )
 from asusrouter.tools.converters.raw import raw_to_int, raw_to_str
-from asusrouter.tools.identifiers import MacAddress, Username
+from asusrouter.tools.identifiers import MacAddress, Serial, Username
 from asusrouter.tools.readers import split_rows
 
 IdentityData = Mapping[Any, Any]
@@ -127,14 +127,14 @@ def _translate_operation_mode(data: IdentityData) -> AROperationMode:
 
 def _translate_identity_base(
     data: IdentityData,
-) -> tuple[MacAddress | None, str | None, str | None, str | None]:
+) -> tuple[MacAddress | None, str | None, str | None, Serial | None]:
     """Parse the base identity information from the raw payload."""
 
     return (
         _translate_mac(data),
         raw_to_str(data.get(ARNvramType.MODEL)),
         raw_to_str(data.get(ARNvramType.MODEL_ORIGINAL)),
-        raw_to_str(data.get(ARNvramType.SERIAL)),
+        Serial.from_value_safe(raw_to_str(data.get(ARNvramType.SERIAL))),
     )
 
 
@@ -150,7 +150,7 @@ class ARDeviceIdentity:
         self._model: str | None = None
         self._model_original: str | None = None
         self._operation_mode: AROperationMode = AROperationMode.UNKNOWN
-        self._serial: str | None = None
+        self._serial: Serial | None = None
         self._support: dict[ARSupportType, Any] = {}
         # Login name used to reach the device - injected
         self._username: Username | None = None
@@ -205,7 +205,7 @@ class ARDeviceIdentity:
         return self._operation_mode
 
     @property
-    def serial(self) -> str | None:
+    def serial(self) -> Serial | None:
         """Get the serial number."""
 
         return self._serial

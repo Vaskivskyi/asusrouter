@@ -21,7 +21,11 @@ from asusrouter.modules.aura.enums import (
 from asusrouter.modules.aura.source import AURA_REQUEST, ARAuraSourceUniversal
 from asusrouter.modules.aura.support import aura_supported
 from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
-from asusrouter.modules.nvram import ARNvramType, async_expire_state
+from asusrouter.modules.nvram import (
+    ARNvramType,
+    async_expire_state,
+    nvram_arguments,
+)
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.modules.source import async_fetch_source
 from asusrouter.registry import ARCallableRegistry as ARCallReg
@@ -101,9 +105,7 @@ def _build_color_payload(
     colors = apply_brightness(colors, action.brightness, action.zone)
 
     return {
-        ARNvramType.AURA_RGB.value: dump_colors(
-            colors, scale=COLOR_SCALE_ASUS_DAY
-        )
+        ARNvramType.AURA_RGB: dump_colors(colors, scale=COLOR_SCALE_ASUS_DAY)
     }
 
 
@@ -142,12 +144,14 @@ async def run_action(
         return ARServiceResult(success=False)
 
     scheme = _resolve_scheme(action, current)
-    payload: dict[str, Any] = {ARNvramType.AURA_SCHEME.value: int(scheme)}
+    payload: dict[ARNvramType | str, Any] = {
+        ARNvramType.AURA_SCHEME: int(scheme)
+    }
 
     # If night mode is supported
     if action.night_mode is not None:
         if ARAuraField.NIGHT_MODE in current:
-            payload[ARNvramType.AURA_NIGHT_MODE.value] = action.night_mode
+            payload[ARNvramType.AURA_NIGHT_MODE] = action.night_mode
         else:
             _LOGGER.debug("Night mode unsupported; ignoring night_mode change")
 
@@ -156,7 +160,8 @@ async def run_action(
         payload.update(_build_color_payload(action, current, scheme))
 
     request = dict_to_request(
-        payload, request_type=get_endpoint_request_type(AREndpoint.SET_AURA)
+        nvram_arguments(payload),
+        request_type=get_endpoint_request_type(AREndpoint.SET_AURA),
     )
 
     # Post raw: async_fetch returns None on failure and the (ignored) body on

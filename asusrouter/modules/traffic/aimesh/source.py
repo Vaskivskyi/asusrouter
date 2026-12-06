@@ -36,17 +36,17 @@ _OK_STATUS = 200
 _WIRELESS_BACKHAUL = (ARAiMeshMedium.WIRELESS, ARAiMeshMedium.MLO)
 
 # Raw (flattened) key -> (output metric, value reader)
-_TRANSLATION_TABLE: dict[str, tuple[ARMetricType, ARCallableType]] = {
-    "data_rx": (ARMetricType.RX_SPEED, _read_kibps),
-    "data_tx": (ARMetricType.TX_SPEED, _read_kibps),
-    "data_avg_rx": (ARMetricType.RX_SPEED_AVG, _read_kibps),
-    "data_avg_tx": (ARMetricType.TX_SPEED_AVG, _read_kibps),
-    "phy_rx": (ARMetricType.PHY_RX_SPEED, _read_mibps),
-    "phy_tx": (ARMetricType.PHY_TX_SPEED, _read_mibps),
-}
+_TRANSLATION_TABLE: tuple[tuple[str, ARMetricType, ARCallableType], ...] = (
+    ("data_rx", ARMetricType.RX_SPEED, _read_kibps),
+    ("data_tx", ARMetricType.TX_SPEED, _read_kibps),
+    ("data_avg_rx", ARMetricType.RX_SPEED_AVG, _read_kibps),
+    ("data_avg_tx", ARMetricType.TX_SPEED_AVG, _read_kibps),
+    ("phy_rx", ARMetricType.PHY_RX_SPEED, _read_mibps),
+    ("phy_tx", ARMetricType.PHY_TX_SPEED, _read_mibps),
+)
 
 AIMESH_METRICS: frozenset[ARMetricType] = frozenset(
-    metric for metric, _ in _TRANSLATION_TABLE.values()
+    metric for _, metric, _ in _TRANSLATION_TABLE
 )
 
 
@@ -223,7 +223,7 @@ def _to_metrics(raw: Any) -> dict[ARMetricType, Any]:
 
     return {
         metric: reader(flat[key])
-        for key, (metric, reader) in _TRANSLATION_TABLE.items()
+        for key, metric, reader in _TRANSLATION_TABLE
         if key in flat
     }
 

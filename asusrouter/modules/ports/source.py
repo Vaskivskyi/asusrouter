@@ -9,7 +9,11 @@ from asusrouter.modules.endpoint import (
     AREndpoint,
     get_endpoint_request_type,
 )
-from asusrouter.modules.ports.base import ARPortsData
+from asusrouter.modules.ports.base import (
+    KEY_PORT_INFO,
+    KEY_PORT_SPEED,
+    ARPortsData,
+)
 from asusrouter.modules.ports.legacy import translate_ethernet_ports
 from asusrouter.modules.ports.status import translate_port_status
 from asusrouter.modules.source import ARDataSource
@@ -66,9 +70,9 @@ def translate_state(
     if not isinstance(data, dict) or not data:
         return {}
 
-    if "port_info" in data:
+    if KEY_PORT_INFO in data:
         return translate_port_status(data)
-    if "portSpeed" in data:
+    if KEY_PORT_SPEED in data:
         return translate_ethernet_ports(data, identity)
 
     return {}

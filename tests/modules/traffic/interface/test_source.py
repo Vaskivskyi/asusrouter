@@ -17,19 +17,21 @@ from asusrouter.modules.traffic.interface import (
     source as interface,
     translate_state,
 )
+from asusrouter.modules.traffic.interface.source import _FetchKey
 from asusrouter.modules.wifi import ARWiFiBand
+from tests.helpers import make_identity
 
 
 def _identity() -> ARDeviceIdentity:
     """Identity mapping wireless units 0/1/2 to bands."""
 
-    identity = ARDeviceIdentity()
-    identity._wifi = {
-        ARWiFiBand.BAND_2G1: 0,
-        ARWiFiBand.BAND_5G1: 1,
-        ARWiFiBand.BAND_6G1: 2,
-    }
-    return identity
+    return make_identity(
+        wifi={
+            ARWiFiBand.BAND_2G1: 0,
+            ARWiFiBand.BAND_5G1: 1,
+            ARWiFiBand.BAND_6G1: 2,
+        }
+    )
 
 
 class TestSource:
@@ -133,14 +135,14 @@ class TestGetState:
         callback = AsyncMock(return_value={"WIRED": {"rx": 1, "tx": 2}})
 
         first = await fetch_state(callback, source, identity=None)
-        assert first["now"] == {"WIRED": {"rx": 1, "tx": 2}}
-        assert first["prev"] is None
-        assert first["delta_time"] is None
+        assert first[_FetchKey.NOW] == {"WIRED": {"rx": 1, "tx": 2}}
+        assert first[_FetchKey.PREV] is None
+        assert first[_FetchKey.DELTA_TIME] is None
 
         second = await fetch_state(callback, source, identity=None)
-        assert second["prev"] == {"WIRED": {"rx": 1, "tx": 2}}
-        assert isinstance(second["delta_time"], float)
-        assert second["delta_time"] >= 0
+        assert second[_FetchKey.PREV] == {"WIRED": {"rx": 1, "tx": 2}}
+        assert isinstance(second[_FetchKey.DELTA_TIME], float)
+        assert second[_FetchKey.DELTA_TIME] >= 0
 
 
 class TestTranslateState:
@@ -154,7 +156,10 @@ class TestTranslateState:
     def test_counters_with_zero_speeds_without_history(self) -> None:
         """With no previous sample counters carry zero speeds."""
 
-        data = {"now": {"WIRED": {"rx": 100, "tx": 200}}, "prev": None}
+        data = {
+            _FetchKey.NOW: {"WIRED": {"rx": 100, "tx": 200}},
+            _FetchKey.PREV: None,
+        }
 
         assert translate_state(data, identity=None) == {
             T.WIRED: {M.RX: 100, M.TX: 200, M.RX_SPEED: 0.0, M.TX_SPEED: 0.0}
@@ -164,7 +169,7 @@ class TestTranslateState:
         """All interfaces map to links with counters and speeds."""
 
         data = {
-            "now": {
+            _FetchKey.NOW: {
                 "WIRED": {"rx": 100, "tx": 200},
                 "INTERNET": {"rx": 50, "tx": 60},
                 "INTERNET1": {"rx": 8, "tx": 8},
@@ -174,7 +179,7 @@ class TestTranslateState:
                 "LACP2": {"rx": 3, "tx": 4},
                 "WIRELESS9": {"rx": 1, "tx": 1},
             },
-            "prev": {
+            _FetchKey.PREV: {
                 "WIRED": {"rx": 20, "tx": 40},
                 "INTERNET": {"rx": 10, "tx": 12},
                 "INTERNET1": {"rx": 0, "tx": 0},
@@ -183,7 +188,7 @@ class TestTranslateState:
                 "LACP1": {"rx": 1, "tx": 1},
                 "LACP2": {"rx": 1, "tx": 1},
             },
-            "delta_time": 2.0,
+            _FetchKey.DELTA_TIME: 2.0,
         }
 
         result = translate_state(data, identity=_identity())
@@ -232,9 +237,9 @@ class TestTranslateState:
         """A negative counter delta (wrap/reset) zeroes only that speed."""
 
         data = {
-            "now": {"WIRED": {"rx": 5, "tx": 200}},
-            "prev": {"WIRED": {"rx": 100, "tx": 40}},
-            "delta_time": 2.0,
+            _FetchKey.NOW: {"WIRED": {"rx": 5, "tx": 200}},
+            _FetchKey.PREV: {"WIRED": {"rx": 100, "tx": 40}},
+            _FetchKey.DELTA_TIME: 2.0,
         }
 
         assert translate_state(data, identity=None)[T.WIRED] == {
@@ -248,7 +253,10 @@ class TestTranslateState:
     def test_wireless_skipped_without_identity(self) -> None:
         """Wireless interfaces are skipped when no band map is available."""
 
-        data = {"now": {"WIRELESS0": {"rx": 1, "tx": 2}}, "prev": None}
+        data = {
+            _FetchKey.NOW: {"WIRELESS0": {"rx": 1, "tx": 2}},
+            _FetchKey.PREV: None,
+        }
 
         assert translate_state(data, identity=None) == {}
 
@@ -261,9 +269,9 @@ class TestTranslateState:
         """Intervals under a second (or absent) yield zero speeds."""
 
         data = {
-            "now": {"WIRED": {"rx": 5, "tx": 6}},
-            "prev": {"WIRED": {"rx": 1, "tx": 2}},
-            "delta_time": delta_time,
+            _FetchKey.NOW: {"WIRED": {"rx": 5, "tx": 6}},
+            _FetchKey.PREV: {"WIRED": {"rx": 1, "tx": 2}},
+            _FetchKey.DELTA_TIME: delta_time,
         }
 
         assert translate_state(data, identity=None)[T.WIRED] == {
@@ -276,7 +284,10 @@ class TestTranslateState:
     def test_partial_counters(self) -> None:
         """Interfaces with only one counter still map, with a zero speed."""
 
-        data = {"now": {"WIRED": {"rx": 5}}, "prev": None}
+        data = {
+            _FetchKey.NOW: {"WIRED": {"rx": 5}},
+            _FetchKey.PREV: None,
+        }
 
         assert translate_state(data, identity=None) == {
             T.WIRED: {M.RX: 5, M.RX_SPEED: 0.0}
@@ -286,12 +297,12 @@ class TestTranslateState:
         """Unknown interfaces drop; a missing prev kind zeroes that speed."""
 
         data = {
-            "now": {
+            _FetchKey.NOW: {
                 "FOO": {"rx": 1, "tx": 2},
                 "WIRED": {"rx": 100, "tx": 200},
             },
-            "prev": {"WIRED": {"rx": 20}},
-            "delta_time": 2.0,
+            _FetchKey.PREV: {"WIRED": {"rx": 20}},
+            _FetchKey.DELTA_TIME: 2.0,
         }
 
         result = translate_state(data, identity=None)

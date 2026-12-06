@@ -16,22 +16,16 @@ from asusrouter.modules.clients import (
     translate_state,
 )
 from asusrouter.modules.common.parental_control import ARParentalControlType
-from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.source import ARDataSource
 from asusrouter.tools.identifiers import MacAddress
+from tests.helpers import make_identity
 
 _ROUTER = "AA:BB:CC:00:00:01"
 _C1 = "AA:BB:CC:00:00:11"
 _C2 = "AA:BB:CC:00:00:22"
 _C3 = "AA:BB:CC:00:00:33"
 _RAW = {"get_clientlist": {_C1: {"mac": _C1, "isOnline": "1", "isWL": "0"}}}
-
-
-def _identity() -> ARDeviceIdentity:
-    identity = ARDeviceIdentity()
-    identity._mac = MacAddress(_ROUTER)
-    return identity
 
 
 class TestSource:
@@ -82,7 +76,7 @@ class TestTranslateState:
     def test_builds_clients(self) -> None:
         """The raw reply is built into clients."""
 
-        result = translate_state(_RAW, identity=_identity())
+        result = translate_state(_RAW, identity=make_identity(mac=_ROUTER))
 
         assert result[MacAddress(_C1)].online is True
 
@@ -138,7 +132,7 @@ class TestTranslateState:
             "MULTIFILTER_ENABLE": "2&#620",
         }
 
-        result = translate_state(raw, identity=_identity())
+        result = translate_state(raw, identity=make_identity(mac=_ROUTER))
 
         assert result[MacAddress(_C1)].parental_control is (
             ARParentalControlType.BLOCK

@@ -32,6 +32,11 @@ _V = TypeVar("_V")
 # Merlin reports memory and JFFS in decimal MB; NVRAM in bytes
 _mb_to_bytes = read_data(UnitOfData.MEGABYTE)
 
+# Raw arrays of the reply
+_KEY_CONN_STATS = "conn_stats_arr"
+_KEY_CPU_STATS = "cpu_stats_arr"
+_KEY_MEM_STATS = "mem_stats_arr"
+
 # Load average windows in minutes, in `cpu_stats_arr` order
 _LOAD_AVERAGE_WINDOWS: tuple[int, ...] = (1, 5, 15)
 
@@ -116,7 +121,7 @@ def _translate_wlan(
 def _translate_connections(data: dict[str, Any]) -> dict[ARMetricType, int]:
     """Translate total and active connection counts."""
 
-    raw = data.get("conn_stats_arr") or ()
+    raw = data.get(_KEY_CONN_STATS) or ()
     return _map_positional(raw, enumerate(_CONNECTION_ORDER), raw_to_int)
 
 
@@ -151,7 +156,7 @@ def _translate_jffs(raw: Any) -> dict[ARMemoryType, int]:
 def _translate_memory(data: dict[str, Any]) -> dict[ARMemoryType, int]:
     """Translate memory values into bytes."""
 
-    raw = data.get("mem_stats_arr") or ()
+    raw = data.get(_KEY_MEM_STATS) or ()
     memory = _map_positional(raw, _MEMORY_MB_FIELDS.items(), _mb_to_bytes)
 
     if len(raw) > _MEMORY_NVRAM_INDEX:
@@ -168,7 +173,7 @@ def _translate_memory(data: dict[str, Any]) -> dict[ARMemoryType, int]:
 def _translate_load_average(data: dict[str, Any]) -> dict[int, float]:
     """Translate the 1/5/15-minute load averages."""
 
-    raw = data.get("cpu_stats_arr") or ()
+    raw = data.get(_KEY_CPU_STATS) or ()
     return _map_positional(raw, enumerate(_LOAD_AVERAGE_WINDOWS), raw_to_float)
 
 

@@ -19,9 +19,11 @@ from asusrouter.modules.credentials.action import (
     run_action,
 )
 from asusrouter.modules.credentials.enums import ARCredentialsCapability
+from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.registry import ARCallableRegistry as ARCallReg
+from tests.helpers import make_identity
 from tests.modules.credentials.helpers import (
     CUR_PASS,
     CUR_USER,
@@ -60,7 +62,7 @@ def _identity(
     password_max: int = 32,
     strict: bool = False,
     chpass: bool = True,
-) -> Mock:
+) -> ARDeviceIdentity:
     """Identity advertising the given login capabilities, as translated."""
 
     capabilities: dict[ARCredentialsCapability, bool | int] = {}
@@ -77,7 +79,9 @@ def _identity(
     if chpass:
         capabilities[ARCredentialsCapability.CHPASS] = True
 
-    return Mock(support={ARSupportType.CREDENTIALS_CAPABILITIES: capabilities})
+    return make_identity(
+        support={ARSupportType.CREDENTIALS_CAPABILITIES: capabilities}
+    )
 
 
 @pytest.mark.parametrize(

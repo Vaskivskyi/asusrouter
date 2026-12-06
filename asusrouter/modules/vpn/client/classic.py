@@ -13,6 +13,7 @@ from asusrouter.modules.nvram import (
     ARNvramIndexType,
     ARNvramItem,
     ARNvramType,
+    nvram_arguments,
 )
 from asusrouter.modules.service.action import (
     ID_KEY,
@@ -287,11 +288,13 @@ def build_toggle_payload(
             if state
             else ARService.WIREGUARD_CLIENT_STOP
         )
-        arguments: dict[str, Any] = {
-            ARNvramType.WGC_ENABLE.value: int(state),
-            ARNvramType.WGC_UNIT.value: unit,
-            ID_KEY: unit,
-        }
+        arguments = nvram_arguments(
+            {
+                ARNvramType.WGC_ENABLE: state,
+                ARNvramType.WGC_UNIT: unit,
+                ID_KEY: unit,
+            }
+        )
         return [service_with_arg(service, unit)], arguments
 
     return None

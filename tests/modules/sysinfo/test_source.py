@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from asusrouter.modules.common.metrics import ARMetricType
-from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.sysinfo import (
@@ -21,20 +20,12 @@ from asusrouter.modules.sysinfo import (
     translate_state,
 )
 from asusrouter.modules.wifi import ARWiFiBand
+from tests.helpers import make_identity
 
 M = ARMemoryType
 S = ARSysInfoType
 C = ARWlanClientCount
 B = ARWiFiBand
-
-
-def _identity(wifi: dict[ARWiFiBand, int] | None = None) -> ARDeviceIdentity:
-    """Build a device identity with the given WiFi band map."""
-
-    identity = ARDeviceIdentity()
-    if wifi is not None:
-        identity._wifi = wifi
-    return identity
 
 
 class TestARSysInfoSource:
@@ -225,7 +216,7 @@ class TestTranslateState:
             "wlc_3_arr": ["4", "4", "4"],
         }
 
-        wlan = translate_state(data, identity=_identity(wifi))[S.WLAN]
+        wlan = translate_state(data, identity=make_identity(wifi=wifi))[S.WLAN]
         assert wlan[B.BAND_5G1][C.ASSOCIATED] == 1
         assert wlan[B.BAND_5G2][C.ASSOCIATED] == 2
         assert wlan[B.BAND_6G1][C.ASSOCIATED] == 3
@@ -235,7 +226,7 @@ class TestTranslateState:
         """An identity with no WiFi map falls back to standard ordering."""
 
         data = {"wlc_0_arr": ["7", "7", "7"]}
-        wlan = translate_state(data, identity=_identity())[S.WLAN]
+        wlan = translate_state(data, identity=make_identity())[S.WLAN]
         assert wlan == {
             B.BAND_2G1: {C.ASSOCIATED: 7, C.AUTHORIZED: 7, C.AUTHENTICATED: 7}
         }

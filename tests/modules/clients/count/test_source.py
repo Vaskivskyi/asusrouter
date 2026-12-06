@@ -23,6 +23,7 @@ from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.source import ARDataSource
 from asusrouter.tools.identifiers import MacAddress
+from tests.helpers import make_identity
 
 _ROUTER = "AA:BB:CC:00:00:01"
 _NODE = "AA:BB:CC:00:00:02"
@@ -32,8 +33,7 @@ _AIBOARD = "AA:BB:CC:00:00:33"
 
 
 def _identity(*, nodes: tuple[str, ...] = ()) -> ARDeviceIdentity:
-    identity = ARDeviceIdentity()
-    identity._mac = MacAddress(_ROUTER)
+    identity = make_identity(mac=_ROUTER)
     if nodes:
         identity.update_aimesh(
             ARAiMeshTopology(

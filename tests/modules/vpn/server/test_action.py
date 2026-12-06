@@ -16,14 +16,15 @@ from asusrouter.modules.vpn.enums import ARVpnProtocol
 from asusrouter.modules.vpn.server.action import ARVpnServerAction, run_action
 from asusrouter.modules.vpn.server.source import ARVpnServerSourceUniversal
 from asusrouter.registry import ARCallableRegistry as ARCallReg
+from tests.helpers import make_identity
 
 
 def _modern_identity() -> ARDeviceIdentity:
     """Build an identity on modern stock firmware (388)."""
 
-    identity = ARDeviceIdentity()
-    identity._firmware = ARFirmware(major=(3, 0, 0, 4), minor=388, build=0)
-    return identity
+    return make_identity(
+        firmware=ARFirmware(major=(3, 0, 0, 4), minor=388, build=0)
+    )
 
 
 class TestARVpnServerAction:

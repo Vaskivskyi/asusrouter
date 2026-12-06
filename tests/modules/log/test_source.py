@@ -24,9 +24,10 @@ from asusrouter.modules.log.source import (
     fetch_state,
     translate_state,
 )
-from asusrouter.tools.identifiers import MacAddress, Username
+from asusrouter.tools.identifiers import Username
 from asusrouter.tools.security import ARSecurityLevel
 from asusrouter.tools.security.text import SensitiveText
+from tests.helpers import make_identity
 
 _RAW = '{"nvram_dump-syslog.log":Jul 21 15:08:01 kernel: boot}'
 # A cleared log: the wrapper is served, it just holds no records
@@ -406,8 +407,7 @@ class TestSecretRemoval:
     def test_device_mac_removed(self) -> None:
         """The device's own MAC is a value we know, so it is cleaned too."""
 
-        identity = ARDeviceIdentity()
-        identity._mac = MacAddress("C8:7F:54:00:00:01")
+        identity = make_identity(mac="C8:7F:54:00:00:01")
         config = ARInstanceConfig(
             defaults={ARConfKey.SECURITY_LEVEL_DATA: ARSecurityLevel.STRICT}
         )
@@ -425,8 +425,7 @@ class TestSecretRemoval:
     def test_serial_removed(self) -> None:
         """The serial rides in the same banner and is cleaned with it."""
 
-        identity = ARDeviceIdentity()
-        identity._serial = "R2FAKE000000ABC"
+        identity = make_identity(serial="R2FAKE000000ABC")
         config = ARInstanceConfig(
             defaults={ARConfKey.SECURITY_LEVEL_DATA: ARSecurityLevel.STRICT}
         )

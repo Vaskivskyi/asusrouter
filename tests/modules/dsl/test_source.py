@@ -20,14 +20,7 @@ from asusrouter.modules.dsl.source import _read_rate
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.support.flag import ARSupportType
-
-
-def _identity(*, dsl_support: bool) -> ARDeviceIdentity:
-    """Build an identity with the DSL support flag set as given."""
-
-    identity = ARDeviceIdentity()
-    identity._support = {ARSupportType.DSL: dsl_support}
-    return identity
+from tests.helpers import make_identity
 
 
 class TestReadRate:
@@ -89,7 +82,7 @@ class TestGetState:
             callback,
             ARDSLSource(),
             fetch_data_callback=get_data,
-            identity=_identity(dsl_support=True),
+            identity=make_identity(support={ARSupportType.DSL: True}),
         )
 
         assert result == values
@@ -108,7 +101,7 @@ class TestGetState:
             AsyncMock(),
             ARDSLSource(),
             fetch_data_callback=get_data,
-            identity=_identity(dsl_support=True),
+            identity=make_identity(support={ARSupportType.DSL: True}),
         )
 
         assert result == {}
@@ -119,7 +112,9 @@ class TestGetState:
         callback = AsyncMock()
 
         result = await fetch_state(
-            callback, ARDSLSource(), identity=_identity(dsl_support=True)
+            callback,
+            ARDSLSource(),
+            identity=make_identity(support={ARSupportType.DSL: True}),
         )
 
         assert result == {}
@@ -127,7 +122,7 @@ class TestGetState:
 
     @pytest.mark.parametrize(
         "identity",
-        [None, _identity(dsl_support=False)],
+        [None, make_identity(support={ARSupportType.DSL: False})],
         ids=["no_identity", "unsupported"],
     )
     async def test_skips_without_support(

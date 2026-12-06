@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.firmware import ARFirmware
 from asusrouter.modules.vpn.enums import (
     ARVpnPeerField,
@@ -16,15 +15,7 @@ from asusrouter.modules.vpn.enums import (
 )
 from asusrouter.modules.vpn.server import openvpn as ovpn
 from asusrouter.tools.identifiers import IpAddress, IpInterface, Password
-
-
-def _identity(firmware: ARFirmware) -> ARDeviceIdentity:
-    """Build an identity carrying the given firmware."""
-
-    identity = ARDeviceIdentity()
-    identity._firmware = firmware
-    return identity
-
+from tests.helpers import make_identity
 
 # Server settings + one account, mirroring the real nvram shape
 _DATA: dict[str, Any] = {
@@ -282,7 +273,7 @@ _MODERN = ARFirmware(major=(3, 0, 0, 4), minor=388, build=0)
 def test_is_legacy(firmware: ARFirmware | None, expected: bool) -> None:
     """Non-stock or pre-388 firmware uses the legacy per-unit services."""
 
-    identity = None if firmware is None else _identity(firmware)
+    identity = None if firmware is None else make_identity(firmware=firmware)
     assert ovpn._is_legacy(identity) is expected
 
 
@@ -331,7 +322,7 @@ def test_build_toggle_payload(
 ) -> None:
     """Legacy firmware toggles per unit; modern chains restarts + the flag."""
 
-    identity = None if firmware is None else _identity(firmware)
+    identity = None if firmware is None else make_identity(firmware=firmware)
     assert ovpn.build_toggle_payload(unit, state, identity) == (
         services,
         arguments,

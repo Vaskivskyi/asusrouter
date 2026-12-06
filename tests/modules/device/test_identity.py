@@ -26,7 +26,7 @@ from asusrouter.modules.nvram import (
 from asusrouter.modules.support import ARSupportSourceUniversal
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.wifi import ARWiFiBand, ARWiFiCapability
-from asusrouter.tools.identifiers import Username
+from asusrouter.tools.identifiers import Serial, Username
 
 
 class TestTranslateFirmware:
@@ -422,7 +422,8 @@ class TestARDeviceIdentityBuild:
         assert identity.mac.as_asus() == "AA:BB:CC:11:22:33"
         assert identity.model == "RT-AX88U"
         assert identity.model_original == "RT-AX88U_V2"
-        assert identity.serial == "ABC123XYZ"
+        assert identity.serial == Serial("ABC123XYZ")
+        assert isinstance(identity.serial, Serial)
         assert identity.wifi == {
             ARWiFiBand.BAND_2G1: 0,
             ARWiFiBand.BAND_5G1: 1,

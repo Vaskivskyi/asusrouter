@@ -13,6 +13,7 @@ from asusrouter.modules.nvram import (
     ARNvramIndexType,
     ARNvramItem,
     ARNvramType,
+    nvram_arguments,
 )
 from asusrouter.modules.service.action import (
     ID_KEY,
@@ -210,10 +211,12 @@ def build_toggle_payload(
             ARService.DNS_RESTART,
         ]
     )
-    arguments: dict[str, Any] = {
-        ARNvramType.VPN_SERVER_ENABLE.value: int(state),
-        ID_KEY: unit,
-    }
+    arguments = nvram_arguments(
+        {
+            ARNvramType.VPN_SERVER_ENABLE: state,
+            ID_KEY: unit,
+        }
+    )
     return services, arguments
 
 

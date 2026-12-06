@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from asusrouter.modules.nvram import ARNvramType, async_fetch_values
+from asusrouter.modules.nvram import (
+    ARNvramType,
+    async_fetch_values,
+    nvram_arguments,
+)
 from asusrouter.modules.parental_control.enums import (
     ARParentalControlField,
     ARParentalControlScheduleMode,
@@ -171,12 +175,14 @@ def serialize_rules(
     """Serialize rule dicts into the parallel `>`-joined nvram lists."""
 
     columns = [_rule_field(rule) for rule in rules]
-    return {
-        KEY_MAC.value: ">".join(column[0] for column in columns),
-        KEY_NAME.value: ">".join(column[1] for column in columns),
-        KEY_TYPE.value: ">".join(column[2] for column in columns),
-        KEY_TIMEMAP.value: ">".join(column[3] for column in columns),
-    }
+    return nvram_arguments(
+        {
+            KEY_MAC: ">".join(column[0] for column in columns),
+            KEY_NAME: ">".join(column[1] for column in columns),
+            KEY_TYPE: ">".join(column[2] for column in columns),
+            KEY_TIMEMAP: ">".join(column[3] for column in columns),
+        }
+    )
 
 
 def translate_state(

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -17,14 +16,9 @@ from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.modules.wifi.action import ARWiFiAction, run_action
 from asusrouter.modules.wifi.source import ARWiFiSourceUniversal
 from asusrouter.registry import ARCallableRegistry as ARCallReg
+from tests.helpers import make_identity
 
 _WIFI = {ARWiFiBand.BAND_2G1: 0, ARWiFiBand.BAND_5G1: 1}
-
-
-def _identity(wifi: dict[ARWiFiBand, int] | None) -> Any:
-    """Build a stub identity carrying a wifi map."""
-
-    return SimpleNamespace(wifi=wifi)
 
 
 class TestARWiFiAction:
@@ -72,7 +66,7 @@ class TestRunAction:
             callback,
             action,
             fetch_raw_callback=fetch_raw_callback,
-            identity=_identity(_WIFI),
+            identity=make_identity(wifi=_WIFI),
         )
 
         assert result.success is True
@@ -88,7 +82,9 @@ class TestRunAction:
         callback = AsyncMock(return_value={"run_service": "restart_wireless"})
         action = ARWiFiAction(ARWiFiBand.BAND_2G1, False)
 
-        result = await run_action(callback, action, identity=_identity(_WIFI))
+        result = await run_action(
+            callback, action, identity=make_identity(wifi=_WIFI)
+        )
 
         assert result.success is True
         call = callback.await_args.kwargs
@@ -98,7 +94,7 @@ class TestRunAction:
     @pytest.mark.parametrize(
         ("band", "identity"),
         [
-            (ARWiFiBand.BAND_6G1, _identity(_WIFI)),
+            (ARWiFiBand.BAND_6G1, make_identity(wifi=_WIFI)),
             (ARWiFiBand.BAND_2G1, None),
         ],
         ids=["band_not_in_wifi", "no_identity"],
@@ -146,7 +142,7 @@ class TestRunActionExpire:
             ARWiFiAction(ARWiFiBand.BAND_5G1, True),
             fetch_raw_callback=AsyncMock(return_value=reply),
             expire_callback=expire,
-            identity=_identity(_WIFI),
+            identity=make_identity(wifi=_WIFI),
         )
 
         assert [call.args[0] for call in expire.await_args_list] == expected

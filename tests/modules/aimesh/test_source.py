@@ -21,6 +21,7 @@ from asusrouter.modules.endpoint import AREndpoint, get_endpoint_reader
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.tools.readers import read_js_variables
+from tests.helpers import make_identity
 
 _RAW = (
     'get_cfg_clientlist = [[{"mac":"AA:00:00:00:00:00","online":"1",'
@@ -31,9 +32,7 @@ _RAW = (
 def _identity(*, aimesh: bool = True) -> ARDeviceIdentity:
     """Build an identity with the AiMesh support flag set."""
 
-    identity = ARDeviceIdentity()
-    identity._support[ARSupportType.AIMESH] = aimesh
-    return identity
+    return make_identity(support={ARSupportType.AIMESH: aimesh})
 
 
 class TestARAiMeshSource:

@@ -7,14 +7,13 @@ import pytest
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.speedtest.support import speedtest_supported
 from asusrouter.modules.support.flag import ARSupportType
+from tests.helpers import make_identity
 
 
 def _identity(flag: object) -> ARDeviceIdentity:
     """Build an identity with the given SpeedTest support value."""
 
-    identity = ARDeviceIdentity()
-    identity._support[ARSupportType.SPEEDTEST] = flag
-    return identity
+    return make_identity(support={ARSupportType.SPEEDTEST: flag})
 
 
 @pytest.mark.parametrize(

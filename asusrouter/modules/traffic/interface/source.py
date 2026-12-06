@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from enum import Enum
 from typing import Any
 
 from asusrouter.modules.common.metrics import ARMetricType
@@ -42,6 +43,16 @@ _WIRELESS_PREFIX = "WIRELESS"
 
 # Interfaces summed into the cumulative LACP link
 _LACP_PARTS = ("LACP1", "LACP2")
+
+
+# Module organisation, not a data structure. No mixin
+class _FetchKey(Enum):
+    """Keys `fetch_state` hands to `translate_state`."""
+
+    DELTA_TIME = "delta_time"
+    NOW = "now"
+    PREV = "prev"
+
 
 _Counters = dict[str, dict[str, int]]
 
@@ -121,7 +132,7 @@ async def fetch_state(
     identity: ARDeviceIdentity | None = None,
     fetch_raw_callback: ARCallbackType | None = None,
     **kwargs: Any,
-) -> dict[str, Any]:
+) -> dict[_FetchKey, Any]:
     """Fetch interface counters and stash them for the next speed delta."""
 
     now = await _fetch(callback, fetch_raw_callback)
@@ -130,7 +141,11 @@ async def fetch_state(
     delta_time = (
         (now_ts - prev_ts).total_seconds() if prev_ts is not None else None
     )
-    return {"now": now, "prev": prev, "delta_time": delta_time}
+    return {
+        _FetchKey.NOW: now,
+        _FetchKey.PREV: prev,
+        _FetchKey.DELTA_TIME: delta_time,
+    }
 
 
 def _map_iface(
@@ -209,9 +224,9 @@ def translate_state(
     if not isinstance(data, dict):
         return {}
 
-    now: _Counters = data.get("now") or {}
-    prev: _Counters | None = data.get("prev")
-    delta_time: float | None = data.get("delta_time")
+    now: _Counters = data.get(_FetchKey.NOW) or {}
+    prev: _Counters | None = data.get(_FetchKey.PREV)
+    delta_time: float | None = data.get(_FetchKey.DELTA_TIME)
     wifi = identity.wifi_by_unit if identity is not None else {}
 
     result: dict[ARTrafficLink, Any] = {}

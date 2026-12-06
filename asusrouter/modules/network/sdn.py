@@ -24,6 +24,7 @@ from asusrouter.modules.nvram import (
     ARNvramType,
     async_fetch_values,
     async_get_value,
+    nvram_arguments,
 )
 from asusrouter.modules.service.action import ARServiceInput, service_with_arg
 from asusrouter.modules.wifi.enums import ARWiFiAuthMode, ARWiFiBand
@@ -329,12 +330,14 @@ def build_toggle_payload(
         ARService.WIRELESS_RESTART,
         service_with_arg(ARService.SDN_RESTART, handle.sdn_idx),
     ]
-    arguments: dict[str, Any] = {
-        ARNvramType.SDN_RL.value: "".join("<" + ">".join(c) for c in rows),
-        ARNvramIndexType.AP_ENABLE.key(
-            _ap_index(handle.ap_prefix, handle.ap_idx)
-        ): int(state),
-    }
+    arguments = nvram_arguments(
+        {
+            ARNvramType.SDN_RL: "".join("<" + ">".join(c) for c in rows),
+            ARNvramIndexType.AP_ENABLE.key(
+                _ap_index(handle.ap_prefix, handle.ap_idx)
+            ): state,
+        }
+    )
     return services, arguments
 
 

@@ -11,7 +11,11 @@ from asusrouter.modules.common.command import ARService
 from asusrouter.modules.firmware import AR_FW_MERLIN_LIKE
 from asusrouter.modules.led.enums import ARLedField
 from asusrouter.modules.led.source import LED_REQUEST, ARLedSourceUniversal
-from asusrouter.modules.nvram import ARNvramType, async_expire_state
+from asusrouter.modules.nvram import (
+    ARNvramType,
+    async_expire_state,
+    nvram_arguments,
+)
 from asusrouter.modules.service.action import (
     ARServiceResult,
     async_run_service,
@@ -74,7 +78,7 @@ async def run_action(
 ) -> ARServiceResult:
     """Apply the LED action."""
 
-    arguments = {ARNvramType.LED.value: int(action.state)}
+    arguments = nvram_arguments({ARNvramType.LED: action.state})
     result = await async_run_service(
         callback,
         ARService.LED_CONTROL,

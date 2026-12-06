@@ -9,25 +9,16 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from asusrouter.modules.common.metrics import ARMetricType as M
-from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.traffic import fetch_state, source as traffic_source
 from asusrouter.modules.traffic.aimesh import ARTrafficAiMeshSource
 from asusrouter.modules.traffic.base import ARTrafficSource, ARTrafficType as T
 from asusrouter.modules.traffic.enums import ARTrafficPath
 from asusrouter.modules.traffic.interface import ARTrafficInterfaceSource
 from asusrouter.modules.wifi import ARWiFiBand
-from asusrouter.tools.identifiers import MacAddress
+from tests.helpers import make_identity
 
 _ROUTER = "AA:BB:CC:00:00:01"
 _REMOTE = "AA:BB:CC:00:00:02"
-
-
-def _identity() -> ARDeviceIdentity:
-    """Identity whose MAC is the connected router."""
-
-    identity = ARDeviceIdentity()
-    identity._mac = MacAddress(_ROUTER)
-    return identity
 
 
 def _callback(
@@ -80,7 +71,7 @@ class TestGetState:
         result = await fetch_state(
             AsyncMock(),
             ARTrafficSource(),
-            identity=_identity(),
+            identity=make_identity(mac=_ROUTER),
             fetch_data_callback=callback,
         )
 
@@ -103,7 +94,7 @@ class TestGetState:
         result = await fetch_state(
             AsyncMock(),
             ARTrafficSource(link=T.WAN, target=_ROUTER),
-            identity=_identity(),
+            identity=make_identity(mac=_ROUTER),
             fetch_data_callback=callback,
         )
 
@@ -121,7 +112,7 @@ class TestGetState:
         result = await fetch_state(
             AsyncMock(),
             ARTrafficSource(target=_REMOTE),
-            identity=_identity(),
+            identity=make_identity(mac=_ROUTER),
             fetch_data_callback=callback,
         )
 
@@ -143,7 +134,7 @@ class TestGetState:
         result = await fetch_state(
             AsyncMock(),
             ARTrafficSource(link=T.WAN, target=_ROUTER),
-            identity=_identity(),
+            identity=make_identity(mac=_ROUTER),
             fetch_data_callback=callback,
         )
 
@@ -159,7 +150,7 @@ class TestGetState:
         result = await fetch_state(
             AsyncMock(),
             ARTrafficSource(link=T.WAN, target=_REMOTE),
-            identity=_identity(),
+            identity=make_identity(mac=_ROUTER),
             fetch_data_callback=callback,
         )
 
@@ -177,7 +168,7 @@ class TestGetState:
         result = await fetch_state(
             AsyncMock(),
             ARTrafficSource(link=T.BACKHAUL, target=_ROUTER),
-            identity=_identity(),
+            identity=make_identity(mac=_ROUTER),
             fetch_data_callback=callback,
         )
 
@@ -200,7 +191,7 @@ class TestGetState:
         result = await fetch_state(
             AsyncMock(),
             ARTrafficSource(link=T.WIRED, target=_ROUTER),
-            identity=_identity(),
+            identity=make_identity(mac=_ROUTER),
             fetch_data_callback=callback,
         )
 
@@ -217,7 +208,7 @@ class TestGetState:
         result = await fetch_state(
             AsyncMock(),
             ARTrafficSource(link=ARWiFiBand.BAND_6G1, target=_ROUTER),
-            identity=_identity(),
+            identity=make_identity(mac=_ROUTER),
             fetch_data_callback=callback,
         )
 
@@ -237,7 +228,7 @@ class TestGetState:
         result = await fetch_state(
             AsyncMock(),
             ARTrafficSource(target=_REMOTE),
-            identity=_identity(),
+            identity=make_identity(mac=_ROUTER),
             fetch_data_callback=callback,
         )
 
