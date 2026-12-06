@@ -13,6 +13,7 @@ from asusrouter.modules.clients.models import (
     ARClientsSummary,
 )
 from asusrouter.modules.common.connection import ARConnectionType
+from asusrouter.modules.common.parental_control import ARParentalControlType
 from asusrouter.tools.identifiers import MacAddress
 
 
@@ -52,8 +53,11 @@ def summarize_client_group(
 
     state = ARClientGroupState()
     best: tuple[bool, bool, float] | None = None
+    types: set[ARParentalControlType | None] = set()
     for mac in macs:
         client = clients.get(mac)
+        if client is not None:
+            types.add(client.parental_control)
         connection = client.connection if client is not None else None
         if client is None or not client.online or connection is None:
             continue
@@ -64,6 +68,9 @@ def summarize_client_group(
                 client=client, link=active_link(connection)
             )
             best = rank
+    # One write of every client brings differing rules in line again
+    if len(types) == 1:
+        state.parental_control = types.pop()
     return state
 
 

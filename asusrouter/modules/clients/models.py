@@ -72,6 +72,11 @@ class ARClientGroupState:
 
     client: ARClient | None = None
     link: ARClientLink | None = None
+    # Rule type every reported client shares, None without a rule,
+    # UNKNOWN when they differ or none is reported
+    parental_control: ARParentalControlType | None = (
+        ARParentalControlType.UNKNOWN
+    )
 
     @property
     def online(self) -> bool:
