@@ -52,8 +52,6 @@ from asusrouter.modules.log.translate.wireless_client_daemon import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from asusrouter.modules.log.entry import ARLogEntry
 
 _CACHE_SIZE: Final[int] = 4096
@@ -114,11 +112,3 @@ def translate_entry(
         program = resolve_program(entry)
 
     return dict(_translate_content(program, entry.content.value))
-
-
-def translate_entries(
-    entries: Iterable[ARLogEntry],
-) -> list[dict[Any, Any]]:
-    """Translate every entry (unmapped ones marked explicitly unknown)."""
-
-    return [translate_entry(entry) for entry in entries]

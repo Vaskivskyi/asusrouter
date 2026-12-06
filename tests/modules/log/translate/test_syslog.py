@@ -4,39 +4,45 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from asusrouter.modules.log.enums import AREventKey
 from asusrouter.modules.log.translate.syslog import PATTERNS, AREventSyslog
 from tests.modules.log.translate import unread
 
 _KEY = AREventKey
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw syslog daemon message."""
-
-    return PATTERNS.translate(content)
+_STARTED = "syslogd started: BusyBox v1.25.1"
+_UNRECOGNIZED = "some future syslogd message we do not handle yet"
 
 
 class TestTranslateSyslog:
     """The per-program dispatcher."""
 
-    def test_started(self) -> None:
-        """The BusyBox version is extracted."""
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(
+                _STARTED,
+                {
+                    _KEY.EVENT_TYPE: AREventSyslog.STARTED,
+                    _KEY.RAW: _STARTED,
+                    _KEY.VERSION: "1.25.1",
+                },
+                id="started",
+            ),
+            pytest.param(
+                _UNRECOGNIZED,
+                {
+                    _KEY.EVENT_TYPE: AREventSyslog.UNKNOWN,
+                    _KEY.RAW: unread(_UNRECOGNIZED),
+                },
+                id="unrecognized",
+            ),
+        ],
+    )
+    def test_translate(
+        self, content: str, expected: dict[AREventKey, Any]
+    ) -> None:
+        """Each message maps to its typed event."""
 
-        content = "syslogd started: BusyBox v1.25.1"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventSyslog.STARTED,
-            _KEY.RAW: content,
-            _KEY.VERSION: "1.25.1",
-        }
-
-    def test_unrecognized(self) -> None:
-        """An unhandled message becomes an UNKNOWN event keeping the raw."""
-
-        content = "some future syslogd message we do not handle yet"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventSyslog.UNKNOWN,
-            _KEY.RAW: unread(content),
-        }
+        assert PATTERNS.translate(content) == expected

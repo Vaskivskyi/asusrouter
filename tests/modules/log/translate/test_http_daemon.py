@@ -20,46 +20,80 @@ from tests.modules.log.translate import IDENTIFIER, classified, unread
 
 _KEY = AREventKey
 _IP = "192.168.1.100"
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw HTTP daemon message."""
-
-    return PATTERNS.translate(content)
+_GENERATE = "Generating SSL certificate...8443"
+_INFO = (
+    "S:RT-AX88U-6D90 Server Certificate, "
+    "I:GT-BE19000AI-53A0 Root Certificate 20240101000111, "
+    "2018/5/5 ~ 2045/12/29"
+)
+_INIT = "Succeed to init SSL certificate...8443"
+_RELOAD = "reload cert and clean all files"
+_RESTORE = "Restore saved SSL certificate...8443"
 
 
 class TestCertificate:
     """SSL certificate message translation."""
 
-    def test_generate(self) -> None:
-        """Generate extracts the port."""
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(
+                _GENERATE,
+                {
+                    _KEY.EVENT_TYPE: AREventHttpDaemon.CERTIFICATE_GENERATE,
+                    _KEY.RAW: _GENERATE,
+                    _KEY.PORT: 8443,
+                },
+                id="generate",
+            ),
+            pytest.param(
+                _INFO,
+                {
+                    _KEY.EVENT_TYPE: AREventHttpDaemon.CERTIFICATE_INFO,
+                    _KEY.RAW: _INFO,
+                    _KEY.SUBJECT: "RT-AX88U-6D90",
+                    _KEY.ISSUER: "GT-BE19000AI-53A0",
+                    _KEY.SERIAL: "20240101000111",
+                    _KEY.VALID_FROM: date(2018, 5, 5),
+                    _KEY.VALID_TO: date(2045, 12, 29),
+                },
+                id="info",
+            ),
+            pytest.param(
+                _INIT,
+                {
+                    _KEY.EVENT_TYPE: AREventHttpDaemon.CERTIFICATE_INIT,
+                    _KEY.RAW: _INIT,
+                    _KEY.STATUS: ARStatusCode.SUCCESS,
+                    _KEY.PORT: 8443,
+                },
+                id="init_success",
+            ),
+            pytest.param(
+                _RELOAD,
+                {
+                    _KEY.EVENT_TYPE: AREventHttpDaemon.CERTIFICATE_RELOAD,
+                    _KEY.RAW: _RELOAD,
+                },
+                id="reload",
+            ),
+            pytest.param(
+                _RESTORE,
+                {
+                    _KEY.EVENT_TYPE: AREventHttpDaemon.CERTIFICATE_RESTORE,
+                    _KEY.RAW: _RESTORE,
+                    _KEY.PORT: 8443,
+                },
+                id="restore",
+            ),
+        ],
+    )
+    def test_translate(
+        self, content: str, expected: dict[AREventKey, Any]
+    ) -> None:
+        """Each certificate message keeps the fields it names."""
 
-        content = "Generating SSL certificate...8443"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventHttpDaemon.CERTIFICATE_GENERATE,
-            _KEY.RAW: content,
-            _KEY.PORT: 8443,
-        }
-
-    def test_info(self) -> None:
-        """Info extracts subject, issuer, serial and validity dates."""
-
-        content = (
-            "S:RT-AX88U-6D90 Server Certificate, "
-            "I:GT-BE19000AI-53A0 Root Certificate 20240101000111, "
-            "2018/5/5 ~ 2045/12/29"
-        )
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventHttpDaemon.CERTIFICATE_INFO,
-            _KEY.RAW: content,
-            _KEY.SUBJECT: "RT-AX88U-6D90",
-            _KEY.ISSUER: "GT-BE19000AI-53A0",
-            _KEY.SERIAL: "20240101000111",
-            _KEY.VALID_FROM: date(2018, 5, 5),
-            _KEY.VALID_TO: date(2045, 12, 29),
-        }
+        assert PATTERNS.translate(content) == expected
 
     @pytest.mark.parametrize("bad", ["2018/13/40", "2018/12"])
     def test_info_bad_date_omitted(self, bad: str) -> None:
@@ -70,43 +104,10 @@ class TestCertificate:
             f"{bad} ~ 2045/12/29"
         )
 
-        event = _translate(content)
+        event = PATTERNS.translate(content)
 
         assert _KEY.VALID_FROM not in event
         assert event[_KEY.VALID_TO] == date(2045, 12, 29)
-
-    def test_init_success(self) -> None:
-        """Init carries port and a success status (`Succeed` word)."""
-
-        content = "Succeed to init SSL certificate...8443"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventHttpDaemon.CERTIFICATE_INIT,
-            _KEY.RAW: content,
-            _KEY.STATUS: ARStatusCode.SUCCESS,
-            _KEY.PORT: 8443,
-        }
-
-    def test_reload(self) -> None:
-        """Reload has no port or status."""
-
-        content = "reload cert and clean all files"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventHttpDaemon.CERTIFICATE_RELOAD,
-            _KEY.RAW: content,
-        }
-
-    def test_restore(self) -> None:
-        """Restore extracts the port after the literal `...`."""
-
-        content = "Restore saved SSL certificate...8443"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventHttpDaemon.CERTIFICATE_RESTORE,
-            _KEY.RAW: content,
-            _KEY.PORT: 8443,
-        }
 
 
 class TestLogin:
@@ -117,7 +118,7 @@ class TestLogin:
 
         content = f"[LOGIN][http][APP] successed ({_IP})"
 
-        assert _translate(content) == {
+        assert PATTERNS.translate(content) == {
             _KEY.EVENT_TYPE: AREventHttpDaemon.LOGIN,
             _KEY.RAW: classified(content, IDENTIFIER),
             _KEY.CONNECTION: ARConnection.HTTP,
@@ -129,7 +130,7 @@ class TestLogin:
     def test_failed_web_https(self) -> None:
         """A failed web login over https maps status and client correctly."""
 
-        event = _translate(f"[LOGIN][https][Web] failed ({_IP})")
+        event = PATTERNS.translate(f"[LOGIN][https][Web] failed ({_IP})")
 
         assert event[_KEY.CONNECTION] is ARConnection.HTTPS
         assert event[_KEY.API_CLIENT] is ARApiClient.WEB
@@ -140,7 +141,7 @@ class TestLogin:
 
         content = f"[LOGIN][http][APP] pending ({_IP})"
 
-        assert _translate(content)[_KEY.STATUS] is ARStatusCode.UNKNOWN
+        assert PATTERNS.translate(content)[_KEY.STATUS] is ARStatusCode.UNKNOWN
 
 
 class TestTranslateHttpDaemon:
@@ -151,7 +152,7 @@ class TestTranslateHttpDaemon:
 
         content = "some future httpd message"
 
-        assert _translate(content) == {
+        assert PATTERNS.translate(content) == {
             _KEY.EVENT_TYPE: AREventHttpDaemon.UNKNOWN,
             _KEY.RAW: unread(content),
         }

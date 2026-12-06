@@ -7,14 +7,16 @@ from typing import TYPE_CHECKING, Any
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.modules.log.enums import AREventKey
-from asusrouter.modules.log.translate.common import RADIO_PATTERN
+from asusrouter.modules.log.translate.common import (
+    RADIO_CONVERT,
+    RADIO_PATTERN,
+)
 from asusrouter.modules.log.translate.pattern import (
     ARLogPattern,
     ARLogPatternSet,
 )
 from asusrouter.modules.wifi import ARWiFiBandwidth, ARWiFiFrequency
 from asusrouter.tools.enum import FromStrMixin
-from asusrouter.tools.identifiers import WiFiInterface
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -39,23 +41,19 @@ class AREventAutoChannelDaemon(FromStrMixin, StrEnum):
 def _bandwidth(value: str) -> ARWiFiBandwidth | None:
     """Read a channel width, dropping one the enum does not know."""
 
-    bandwidth = ARWiFiBandwidth.from_value(value)
-
-    return bandwidth if bandwidth is not ARWiFiBandwidth.UNKNOWN else None
+    return ARWiFiBandwidth.from_value_known(value)
 
 
 def _frequency(value: str) -> ARWiFiFrequency | None:
     """Read a frequency band, dropping one the enum does not know."""
 
-    frequency = ARWiFiFrequency.from_value(value)
-
-    return frequency if frequency is not ARWiFiFrequency.UNKNOWN else None
+    return ARWiFiFrequency.from_value_known(value)
 
 
 _CONVERT: dict[AREventKey, Callable[[str], Any]] = {
     AREventKey.BANDWIDTH: _bandwidth,
     AREventKey.CHANNEL: int,
-    AREventKey.WL_ID: WiFiInterface.from_value_safe,
+    **RADIO_CONVERT,
 }
 
 
@@ -85,7 +83,7 @@ PATTERNS = ARLogPatternSet(
             rf"{RADIO_PATTERN}: Selecting (?P<frequency>\d+g\d*) band",
             convert={
                 AREventKey.FREQUENCY: _frequency,
-                AREventKey.WL_ID: WiFiInterface.from_value_safe,
+                **RADIO_CONVERT,
             },
             marker="band ACS policy",
         ),

@@ -4,46 +4,52 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from asusrouter.modules.log.enums import AREventKey
 from asusrouter.modules.log.translate.cron import PATTERNS, AREventCron
 from tests.modules.log.translate import unread
 
 _KEY = AREventKey
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw cron message."""
-
-    return PATTERNS.translate(content)
+_DISPARITY = "time disparity of 1191748 minutes detected"
+_UNRECOGNIZED = "some future crond message we do not handle yet"
 
 
 class TestTranslateCron:
     """The per-program dispatcher."""
 
-    def test_time_disparity(self) -> None:
-        """The disparity in minutes is extracted."""
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(
+                _DISPARITY,
+                {
+                    _KEY.EVENT_TYPE: AREventCron.TIME_DISPARITY,
+                    _KEY.RAW: _DISPARITY,
+                    _KEY.MINUTES: 1191748,
+                },
+                id="time_disparity",
+            ),
+            pytest.param(
+                _UNRECOGNIZED,
+                {
+                    _KEY.EVENT_TYPE: AREventCron.UNKNOWN,
+                    _KEY.RAW: unread(_UNRECOGNIZED),
+                },
+                id="unrecognized",
+            ),
+        ],
+    )
+    def test_translate(
+        self, content: str, expected: dict[AREventKey, Any]
+    ) -> None:
+        """Each message maps to its typed event."""
 
-        content = "time disparity of 1191748 minutes detected"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventCron.TIME_DISPARITY,
-            _KEY.RAW: content,
-            _KEY.MINUTES: 1191748,
-        }
+        assert PATTERNS.translate(content) == expected
 
     def test_negative_disparity(self) -> None:
         """A backwards clock jump keeps the sign."""
 
         content = "time disparity of -42 minutes detected"
 
-        assert _translate(content)[_KEY.MINUTES] == -42
-
-    def test_unrecognized(self) -> None:
-        """An unhandled message becomes an UNKNOWN event keeping the raw."""
-
-        content = "some future crond message we do not handle yet"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventCron.UNKNOWN,
-            _KEY.RAW: unread(content),
-        }
+        assert PATTERNS.translate(content)[_KEY.MINUTES] == -42

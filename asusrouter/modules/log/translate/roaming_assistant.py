@@ -6,13 +6,18 @@ from enum import StrEnum
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.modules.log.enums import AREventKey
-from asusrouter.modules.log.translate.common import MAC_PATTERN, WL_PATTERN
+from asusrouter.modules.log.translate.common import (
+    CLIENT_CONVERT,
+    MAC_PATTERN,
+    RADIO_CONVERT,
+    WL_PATTERN,
+)
 from asusrouter.modules.log.translate.pattern import (
     ARLogPattern,
     ARLogPatternSet,
 )
 from asusrouter.tools.enum import FromStrMixin
-from asusrouter.tools.identifiers import MacAddress, WiFiInterface
+from asusrouter.tools.identifiers import MacAddress
 
 
 class AREventRoamingAssistant(FromStrMixin, StrEnum):
@@ -31,8 +36,8 @@ class AREventRoamingAssistant(FromStrMixin, StrEnum):
 
 # A client seen on a monitored radio
 _CLIENT = {
-    AREventKey.CLIENT_MAC: MacAddress.from_value_safe,
-    AREventKey.WL_ID: WiFiInterface.from_value_safe,
+    **CLIENT_CONVERT,
+    **RADIO_CONVERT,
 }
 
 PATTERNS = ARLogPatternSet(
@@ -48,7 +53,7 @@ PATTERNS = ARLogPatternSet(
             r"\s*from ap)?\)",
             convert={
                 AREventKey.AP_RSSI: int,
-                AREventKey.CLIENT_MAC: MacAddress.from_value_safe,
+                **CLIENT_CONVERT,
                 AREventKey.CLIENT_RSSI: int,
                 AREventKey.NODE_MAC: MacAddress.from_value_safe,
                 AREventKey.NODE_RSSI: int,
@@ -60,7 +65,7 @@ PATTERNS = ARLogPatternSet(
             rf"Roam a client \[(?P<client_mac>{MAC_PATTERN})\],"
             r"\s*status \[(?P<status>-?\d+)\]",
             convert={
-                AREventKey.CLIENT_MAC: MacAddress.from_value_safe,
+                **CLIENT_CONVERT,
                 AREventKey.STATUS: int,
             },
             marker="Roam a client",

@@ -38,13 +38,13 @@ def filter_log(
         )
 
     # Bound once: the lookup would otherwise repeat per entry
-    prescreen = getattr(predicate, "prescreen", None)
+    prescreen = predicate.prescreen
 
     # The entries themselves are only needed to group the programs
     matched: list[ARLogEntry] = []
     events: list[ARLogEvent] = []
     for entry in entries:
-        if prescreen is not None and not prescreen(entry):
+        if not prescreen(entry):
             continue
         event = build_event(entry)
         if not predicate.matches(event):

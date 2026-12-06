@@ -5,14 +5,18 @@ from __future__ import annotations
 from functools import lru_cache
 import re
 
+from asusrouter.modules.endpoint.hooks import ARHook
 from asusrouter.modules.log.entry import ARLogEntry, ARLogProgram
 from asusrouter.modules.log.enums import ARProgram
 from asusrouter.tools.converters.raw import raw_to_str
 from asusrouter.tools.security.text import SensitiveText
 
+# The dumped syslog file
+SYSLOG_FILE = "syslog.log"
+
 # The reply is a broken-JSON object whose value is the raw, unquoted,
-# multi-line syslog text: {"nvram_dump-syslog.log":<log>}
-_ENVELOPE_KEY = '"nvram_dump-syslog.log":'
+# multi-line syslog text: {"<NVRAM_DUMP>-<SYSLOG_FILE>":<log>}
+_ENVELOPE_KEY = f'"{ARHook.NVRAM_DUMP.value}-{SYSLOG_FILE}":'
 
 # Split log by BusyBox syslog timestamp
 _RECORD_HEAD = re.compile(r"([A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+")

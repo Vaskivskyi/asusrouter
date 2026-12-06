@@ -7,13 +7,18 @@ from typing import TYPE_CHECKING, Any
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.modules.log.enums import AREventKey
-from asusrouter.modules.log.translate.common import MAC_PATTERN, WL_PATTERN
+from asusrouter.modules.log.translate.common import (
+    CLIENT_CONVERT,
+    MAC_PATTERN,
+    RADIO_CONVERT,
+    WL_PATTERN,
+)
 from asusrouter.modules.log.translate.pattern import (
     ARLogPattern,
     ARLogPatternSet,
 )
 from asusrouter.tools.enum import FromStrMixin
-from asusrouter.tools.identifiers import MacAddress, WiFiInterface
+from asusrouter.tools.identifiers import WiFiInterface
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -31,10 +36,10 @@ class AREventBandSteeringDaemon(FromStrMixin, StrEnum):
 
 
 _CLIENT: dict[AREventKey, Callable[[str], Any]] = {
-    AREventKey.CLIENT_MAC: MacAddress.from_value_safe,
+    **CLIENT_CONVERT,
 }
 _RADIO: dict[AREventKey, Callable[[str], Any]] = {
-    AREventKey.WL_ID: WiFiInterface.from_value_safe,
+    **RADIO_CONVERT,
 }
 
 PATTERNS = ARLogPatternSet(

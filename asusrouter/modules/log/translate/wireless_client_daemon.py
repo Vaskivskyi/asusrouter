@@ -8,13 +8,17 @@ from typing import TYPE_CHECKING, Any
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.modules.log.enums import AREventKey
-from asusrouter.modules.log.translate.common import MAC_PATTERN, WL_PATTERN
+from asusrouter.modules.log.translate.common import (
+    CLIENT_CONVERT,
+    MAC_PATTERN,
+    RADIO_CONVERT,
+    WL_PATTERN,
+)
 from asusrouter.modules.log.translate.pattern import (
     ARLogPattern,
     ARLogPatternSet,
 )
 from asusrouter.tools.enum import FromStrMixin
-from asusrouter.tools.identifiers import MacAddress, WiFiInterface
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,9 +39,9 @@ class AREventWirelessClientDaemon(FromStrMixin, StrEnum):
 
 # Shared by both station messages
 _STATION: dict[AREventKey, Callable[[str], Any]] = {
-    AREventKey.CLIENT_MAC: MacAddress.from_value_safe,
+    **CLIENT_CONVERT,
     AREventKey.RSSI: int,
-    AREventKey.WL_ID: WiFiInterface.from_value_safe,
+    **RADIO_CONVERT,
 }
 
 PATTERNS = ARLogPatternSet(

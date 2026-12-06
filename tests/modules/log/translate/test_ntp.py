@@ -4,37 +4,44 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from asusrouter.modules.log.enums import AREventKey
 from asusrouter.modules.log.translate.ntp import PATTERNS, AREventNtp
 from tests.modules.log.translate import unread
 
 _KEY = AREventKey
 _START = "start NTP update"
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw NTP message."""
-
-    return PATTERNS.translate(content)
+_UNRECOGNIZED = "some future ntp message"
 
 
 class TestTranslateNtp:
     """The per-program dispatcher."""
 
-    def test_start_update(self) -> None:
-        """The known message maps to START_UPDATE, no data keys."""
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(
+                _START,
+                {
+                    _KEY.EVENT_TYPE: AREventNtp.START_UPDATE,
+                    _KEY.RAW: _START,
+                },
+                id="start_update",
+            ),
+            pytest.param(
+                _UNRECOGNIZED,
+                {
+                    _KEY.EVENT_TYPE: AREventNtp.UNKNOWN,
+                    _KEY.RAW: unread(_UNRECOGNIZED),
+                },
+                id="unrecognized",
+            ),
+        ],
+    )
+    def test_translate(
+        self, content: str, expected: dict[AREventKey, Any]
+    ) -> None:
+        """Each message maps to its typed event."""
 
-        assert _translate(_START) == {
-            _KEY.EVENT_TYPE: AREventNtp.START_UPDATE,
-            _KEY.RAW: _START,
-        }
-
-    def test_unrecognized(self) -> None:
-        """An unhandled message becomes an UNKNOWN event keeping the raw."""
-
-        content = "some future ntp message"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventNtp.UNKNOWN,
-            _KEY.RAW: unread(content),
-        }
+        assert PATTERNS.translate(content) == expected

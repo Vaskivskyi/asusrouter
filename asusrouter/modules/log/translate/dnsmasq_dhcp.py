@@ -6,13 +6,13 @@ from enum import StrEnum
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.modules.log.enums import AREventKey
-from asusrouter.modules.log.translate.common import MAC_PATTERN
+from asusrouter.modules.log.translate.common import CLIENT_CONVERT, MAC_PATTERN
 from asusrouter.modules.log.translate.pattern import (
     ARLogPattern,
     ARLogPatternSet,
 )
 from asusrouter.tools.enum import FromStrMixin
-from asusrouter.tools.identifiers import Hostname, IpAddress, MacAddress
+from asusrouter.tools.identifiers import Hostname, IpAddress
 
 
 class AREventDnsmasqDhcp(FromStrMixin, StrEnum):
@@ -27,7 +27,8 @@ class AREventDnsmasqDhcp(FromStrMixin, StrEnum):
 PATTERNS = ARLogPatternSet(
     AREventDnsmasqDhcp.UNKNOWN,
     (
-        # `DHCP<VERB>(<iface>) <ip> <mac> [hostname]`; only ACK is named
+        # `DHCP<VERB>(<iface>) <ip> <mac> [hostname]`; only ACK and
+        # REQUEST are named
         ARLogPattern(
             {
                 "DHCPACK": AREventDnsmasqDhcp.ACK,
@@ -38,7 +39,7 @@ PATTERNS = ARLogPatternSet(
             rf"(?P<client_mac>{MAC_PATTERN})(?:\s+(?P<hostname>\S+))?",
             convert={
                 AREventKey.CLIENT_IP: IpAddress.from_value_safe,
-                AREventKey.CLIENT_MAC: MacAddress.from_value_safe,
+                **CLIENT_CONVERT,
                 # The name the client asked for - a plain str here would
                 # leave it out of the raw message's classification
                 AREventKey.HOSTNAME: Hostname.from_value_safe,

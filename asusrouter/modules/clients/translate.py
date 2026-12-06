@@ -146,8 +146,7 @@ def _tag_to_band(tag: str) -> ARWiFiBand | None:
     if match is None:
         return None
     freq, index = match.group(1), match.group(2) or "1"
-    band = ARWiFiBand.from_value(f"{freq}g{index}")
-    return band if band is not ARWiFiBand.UNKNOWN else None
+    return ARWiFiBand.from_value_known(f"{freq}g{index}")
 
 
 def _is_mesh_node(entry: dict[str, Any]) -> bool:

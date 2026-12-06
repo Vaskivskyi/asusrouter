@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.config import ARConfig, ARConfigKey as ARConfKey
-from asusrouter.modules.clock import async_ensure_clock
+from asusrouter.modules.clock import async_ensure_clock, device_clock
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook, ARHookCall, hook_request
 from asusrouter.modules.log.clock import resolve_datetimes
 from asusrouter.modules.log.enums import ARLogField
-from asusrouter.modules.log.parser import anchor_of, parse_text, strip_envelope
+from asusrouter.modules.log.parser import (
+    SYSLOG_FILE,
+    anchor_of,
+    find_continuation,
+    parse_text,
+    strip_envelope,
+)
 from asusrouter.modules.log.query import filter_log
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
@@ -27,7 +32,7 @@ if TYPE_CHECKING:
 
 _LOG_HOOK: ARHookCall = (
     ARHook.NVRAM_DUMP,
-    '"syslog.log","syslog.sh"',
+    f'"{SYSLOG_FILE}","syslog.sh"',
 )
 
 
@@ -81,12 +86,6 @@ def _history(previous: Any) -> tuple[list[ARLogEntry], str | None]:
     )
 
 
-def _clock_anchor(identity: ARDeviceIdentity | None) -> datetime | None:
-    """Read the device's own clock - the year and offset a stamp lacks."""
-
-    return identity.device_time if identity is not None else None
-
-
 def _unchanged(
     kept: list[ARLogEntry], anchor: str | None
 ) -> dict[ARLogField, Any]:
@@ -130,27 +129,23 @@ def translate_state(
 
     kept, anchor = _history(previous)
     config = kwargs.get("config", ARConfig)
-    # Before parsing, so the anchor kept for the next read and the text
-    # that read searches are cleaned the same way
-    text = (
-        _without_secrets(
-            strip_envelope(data),
-            identity,
-            config.get(ARConfKey.SECURITY_LEVEL_DATA),
-        )
-        if isinstance(data, str)
-        else ""
-    )
+    text = strip_envelope(data) if isinstance(data, str) else ""
     # A reply with no text says nothing about the log, so the previous
     # result stands rather than being overwritten by an empty one
     if not text:
         return _unchanged(kept, anchor)
 
     # Reading only what is new keeps a poll off the whole buffer, and
-    # an anchor that no longer matches simply reads all of it again
-    entries = resolve_datetimes(
-        parse_text(text, after=anchor), _clock_anchor(identity)
+    # an anchor that no longer matches simply reads all of it again.
+    # The anchor matches the uncleaned text, so a change in what gets
+    # cleaned cannot break it and re-read records already kept
+    offset = find_continuation(text, anchor) if anchor else None
+    new_text = _without_secrets(
+        text if offset is None else text[offset:],
+        identity,
+        config.get(ARConfKey.SECURITY_LEVEL_DATA),
     )
+    entries = resolve_datetimes(parse_text(new_text), device_clock(identity))
     if kept:
         entries = kept + entries
 

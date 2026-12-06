@@ -16,7 +16,6 @@ from asusrouter.modules.log.translate.dhcp_client import AREventDhcpClient
 from asusrouter.modules.log.translate.disk_monitor import AREventDiskMonitor
 from asusrouter.modules.log.translate.dispatch import (
     resolve_program,
-    translate_entries,
     translate_entry,
 )
 from asusrouter.modules.log.translate.dnsmasq_dhcp import AREventDnsmasqDhcp
@@ -64,6 +63,5 @@ __all__ = [
     "AREventWifiScheduler",
     "AREventWirelessClientDaemon",
     "resolve_program",
-    "translate_entries",
     "translate_entry",
 ]

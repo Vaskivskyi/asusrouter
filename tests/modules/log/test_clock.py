@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from asusrouter.modules.log.clock import resolve_datetimes
 from asusrouter.modules.log.entry import ARLogEntry
@@ -10,13 +10,20 @@ from asusrouter.tools.security.text import SensitiveText
 
 # The device states the offset it wrote the stamps in
 _CEST = timezone(timedelta(hours=2))
-_ANCHOR = datetime(2026, 1, 1, tzinfo=_CEST)
+_ANCHOR = datetime(2026, 8, 2, 12, tzinfo=_CEST)
 
 
 def _entry(timestamp_str: str) -> ARLogEntry:
     """Build a bare entry with only a timestamp string."""
 
     return ARLogEntry(timestamp_str=timestamp_str, content=SensitiveText("x"))
+
+
+def _yesterday() -> tuple[datetime, str]:
+    """Return a host time a day ago and its stamp, for host-clock tests."""
+
+    past = datetime.now().astimezone() - timedelta(days=1)
+    return past, past.strftime("%b %d %H:%M:%S")
 
 
 class TestResolveDatetimes:
@@ -48,13 +55,48 @@ class TestResolveDatetimes:
             2026, 7, 21, 15, 8, 1, tzinfo=_CEST
         )
 
-    def test_default_anchor_is_current_year(self) -> None:
-        """Without an anchor the current year is used."""
+    def test_default_anchor_is_host_year(self) -> None:
+        """Without an anchor the host clock decides the year."""
 
-        result = resolve_datetimes([_entry("Jul 21 15:08:01")])
+        past, stamp = _yesterday()
+        result = resolve_datetimes([_entry(stamp)])
 
         assert result[0].timestamp is not None
-        assert result[0].timestamp.year == datetime.now().year
+        assert result[0].timestamp.year == past.year
+
+    def test_stale_anchor_takes_the_next_year(self) -> None:
+        """An anchor a few hours before New Year still dates January ahead."""
+
+        anchor = datetime(2026, 12, 31, 12, tzinfo=UTC)
+        result = resolve_datetimes([_entry("Jan  1 00:30:00")], anchor=anchor)
+
+        assert result[0].timestamp == datetime(2027, 1, 1, 0, 30, tzinfo=UTC)
+
+    def test_new_year_anchor_keeps_december_behind(self) -> None:
+        """Just after New Year a December stamp is last year's."""
+
+        anchor = datetime(2027, 1, 1, 0, 5, tzinfo=UTC)
+        result = resolve_datetimes([_entry("Dec 31 23:59:00")], anchor=anchor)
+
+        assert result[0].timestamp == datetime(
+            2026, 12, 31, 23, 59, tzinfo=UTC
+        )
+
+    def test_leap_day_skips_years_without_it(self) -> None:
+        """A Feb 29 stamp lands on the leap year, not a year lacking it."""
+
+        anchor = datetime(2028, 3, 1, tzinfo=UTC)
+        result = resolve_datetimes([_entry("Feb 29 10:00:00")], anchor=anchor)
+
+        assert result[0].timestamp == datetime(2028, 2, 29, 10, tzinfo=UTC)
+
+    def test_leap_day_without_leap_year_stays_none(self) -> None:
+        """A Feb 29 no candidate year can hold resolves to None."""
+
+        anchor = datetime(2027, 3, 1, tzinfo=UTC)
+        result = resolve_datetimes([_entry("Feb 29 10:00:00")], anchor=anchor)
+
+        assert result[0].timestamp is None
 
     def test_year_wrap_backwards(self) -> None:
         """Going back across Jan->Dec drops the year for older entries."""
@@ -151,12 +193,11 @@ class TestHostFallback:
     def test_unparseable_newest_falls_back_to_host_year(self) -> None:
         """A newest stamp that will not parse leaves the year as it is."""
 
-        result = resolve_datetimes(
-            [_entry("Jul 21 15:08:01"), _entry("not a stamp")]
-        )
+        past, stamp = _yesterday()
+        result = resolve_datetimes([_entry(stamp), _entry("not a stamp")])
 
         assert result[0].timestamp is not None
-        assert result[0].timestamp.year == datetime.now().year
+        assert result[0].timestamp.year == past.year
 
     def test_invalid_newest_stamp_is_skipped(self) -> None:
         """A calendar-invalid newest stamp does not decide the year."""
@@ -172,11 +213,10 @@ class TestHostFallback:
     def test_naive_anchor_falls_back_to_the_host(self) -> None:
         """An anchor with no offset settles nothing; the host stands in."""
 
-        result = resolve_datetimes(
-            [_entry("Jul 21 15:08:01")], datetime(2019, 1, 1)
-        )
+        past, stamp = _yesterday()
+        result = resolve_datetimes([_entry(stamp)], datetime(2019, 1, 1))
 
         timestamp = result[0].timestamp
         assert timestamp is not None
         assert timestamp.tzinfo is not None
-        assert timestamp.year == datetime.now().year
+        assert timestamp.year == past.year

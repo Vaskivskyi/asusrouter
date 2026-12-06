@@ -15,38 +15,51 @@ from asusrouter.tools.identifiers import WiFiInterface
 from tests.modules.log.translate import unread
 
 _KEY = AREventKey
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw wifi scheduler message."""
-
-    return PATTERNS.translate(content)
+_RADIO_ON = "Turn radio [band_index=0, subunit=2] on."
+_RADIO_OFF = "Turn radio [band_index=1, subunit=4] off."
+_UNRECOGNIZED = "some future scheduler message we do not handle yet"
 
 
 class TestTranslateWifiScheduler:
     """The per-program dispatcher."""
 
-    def test_radio_on(self) -> None:
-        """The two indices name the interface they belong to."""
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(
+                _RADIO_ON,
+                {
+                    _KEY.EVENT_TYPE: AREventWifiScheduler.RADIO_ON,
+                    _KEY.RAW: _RADIO_ON,
+                    _KEY.WL_ID: WiFiInterface(0, 2),
+                },
+                id="radio_on",
+            ),
+            pytest.param(
+                _RADIO_OFF,
+                {
+                    _KEY.EVENT_TYPE: AREventWifiScheduler.RADIO_OFF,
+                    _KEY.RAW: _RADIO_OFF,
+                    _KEY.WL_ID: WiFiInterface(1, 4),
+                },
+                id="radio_off",
+            ),
+            pytest.param(
+                _UNRECOGNIZED,
+                {
+                    _KEY.EVENT_TYPE: AREventWifiScheduler.UNKNOWN,
+                    _KEY.RAW: unread(_UNRECOGNIZED),
+                },
+                id="unrecognized",
+            ),
+        ],
+    )
+    def test_translate(
+        self, content: str, expected: dict[AREventKey, Any]
+    ) -> None:
+        """Each message maps to its typed event."""
 
-        content = "Turn radio [band_index=0, subunit=2] on."
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventWifiScheduler.RADIO_ON,
-            _KEY.RAW: content,
-            _KEY.WL_ID: WiFiInterface(0, 2),
-        }
-
-    def test_radio_off(self) -> None:
-        """The opposite wording is its own event."""
-
-        content = "Turn radio [band_index=1, subunit=4] off."
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventWifiScheduler.RADIO_OFF,
-            _KEY.RAW: content,
-            _KEY.WL_ID: WiFiInterface(1, 4),
-        }
+        assert PATTERNS.translate(content) == expected
 
     @pytest.mark.parametrize(
         ("band", "subunit"), [(0, 2), (0, 3), (0, 4), (1, 2), (1, 3), (1, 4)]
@@ -56,14 +69,6 @@ class TestTranslateWifiScheduler:
 
         content = f"Turn radio [band_index={band}, subunit={subunit}] on."
 
-        assert _translate(content)[_KEY.WL_ID] == WiFiInterface(band, subunit)
-
-    def test_unrecognized(self) -> None:
-        """An unhandled message becomes an UNKNOWN event keeping the raw."""
-
-        content = "some future scheduler message we do not handle yet"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventWifiScheduler.UNKNOWN,
-            _KEY.RAW: unread(content),
-        }
+        assert PATTERNS.translate(content)[_KEY.WL_ID] == WiFiInterface(
+            band, subunit
+        )

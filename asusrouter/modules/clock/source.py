@@ -189,6 +189,12 @@ async def fetch_state(
     return state
 
 
+def device_clock(identity: ARDeviceIdentity | None) -> datetime | None:
+    """Read the device's own clock from the identity, if known."""
+
+    return identity.device_time if identity is not None else None
+
+
 async def async_ensure_clock(
     identity: ARDeviceIdentity | None,
     fetch_data_callback: ARCallbackType | None,
@@ -218,6 +224,7 @@ __all__ = [
     "ARClockSource",
     "ARClockSourceUniversal",
     "async_ensure_clock",
+    "device_clock",
     "fetch_state",
     "read_uptime",
     "stabilize",
