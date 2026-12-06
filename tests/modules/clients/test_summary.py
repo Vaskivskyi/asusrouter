@@ -17,6 +17,7 @@ from asusrouter.modules.clients.summary import (
     summarize_clients,
 )
 from asusrouter.modules.common.connection import ARConnectionType
+from asusrouter.modules.common.parental_control import ARParentalControlType
 from asusrouter.tools.identifiers import MacAddress
 
 _C1 = MacAddress.from_value("AA:BB:CC:00:00:11")
@@ -243,3 +244,37 @@ class TestSummarizeClients:
         }
 
         assert summarize_clients(clients).latest is clients[_C3]
+
+
+_BLOCK = ARParentalControlType.BLOCK
+_TIME = ARParentalControlType.TIME
+_UNKNOWN = ARParentalControlType.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("types", "expected"),
+    [
+        # Offline or online, every reported client counts
+        ({_C1: _BLOCK, _C2: _BLOCK}, _BLOCK),
+        ({_C1: None, _C2: None}, None),
+        # A client not reported does not count
+        ({_C1: _TIME}, _TIME),
+        ({_C1: _BLOCK, _C2: None}, _UNKNOWN),
+        ({_C1: _BLOCK, _C2: _TIME}, _UNKNOWN),
+        ({}, _UNKNOWN),
+    ],
+)
+def test_summarize_client_group_parental_control(
+    types: dict[MacAddress, ARParentalControlType | None],
+    expected: ARParentalControlType | None,
+) -> None:
+    """The group has the rule type its clients share, UNKNOWN otherwise."""
+
+    clients = {
+        mac: ARClient(mac=mac, online=mac == _C1, parental_control=type_)
+        for mac, type_ in types.items()
+    }
+
+    state = summarize_client_group(clients, [_C1, _C2])
+
+    assert state.parental_control is expected
