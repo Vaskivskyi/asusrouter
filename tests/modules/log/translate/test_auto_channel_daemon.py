@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
 from asusrouter.modules.log.enums import AREventKey
@@ -16,12 +14,6 @@ from asusrouter.tools.identifiers import WiFiInterface
 from tests.modules.log.translate import unread
 
 _KEY = AREventKey
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw acsd message."""
-
-    return PATTERNS.translate(content)
 
 
 class TestChannelSpec:
@@ -50,7 +42,7 @@ class TestChannelSpec:
     def test_verbs(self, content: str, event: str) -> None:
         """Each wording is its own event, named after the verb used."""
 
-        assert _translate(content) == {
+        assert PATTERNS.translate(content) == {
             _KEY.EVENT_TYPE: event,
             _KEY.RAW: content,
             _KEY.WL_ID: WiFiInterface(1, 1),
@@ -63,7 +55,7 @@ class TestChannelSpec:
 
         content = "eth7: selected channel spec: 0xe06a (100/80)"
 
-        assert _translate(content) == {
+        assert PATTERNS.translate(content) == {
             _KEY.EVENT_TYPE: AREventAutoChannelDaemon.CHANNEL_SELECTED,
             _KEY.RAW: content,
             _KEY.INTERFACE: "eth7",
@@ -77,7 +69,7 @@ class TestChannelSpec:
     def test_width_left_out(self, spec: str) -> None:
         """A spec naming a sideband instead of a width reports no width."""
 
-        event = _translate(f"wl0.1: selected channel spec: {spec}")
+        event = PATTERNS.translate(f"wl0.1: selected channel spec: {spec}")
 
         assert _KEY.CHANNEL in event
         assert _KEY.BANDWIDTH not in event
@@ -87,7 +79,7 @@ class TestChannelSpec:
 
         content = "wl0.1: selected channel spec: 0x1007 (7/33)"
 
-        assert _KEY.BANDWIDTH not in _translate(content)
+        assert _KEY.BANDWIDTH not in PATTERNS.translate(content)
 
 
 class TestPolicy:
@@ -98,7 +90,7 @@ class TestPolicy:
 
         content = "wl0.1: Selecting 2g band ACS policy"
 
-        assert _translate(content) == {
+        assert PATTERNS.translate(content) == {
             _KEY.EVENT_TYPE: AREventAutoChannelDaemon.POLICY_SELECTED,
             _KEY.RAW: content,
             _KEY.WL_ID: WiFiInterface(0, 1),
@@ -109,7 +101,7 @@ class TestPolicy:
         """The other observed band resolves as well."""
 
         content = "eth7: Selecting 5g band ACS policy"
-        event = _translate(content)
+        event = PATTERNS.translate(content)
 
         assert event[_KEY.FREQUENCY] is ARWiFiFrequency.FREQ_5G
         assert event[_KEY.INTERFACE] == "eth7"
@@ -119,7 +111,7 @@ class TestPolicy:
 
         content = "wl0.1: Selecting 9g band ACS policy"
 
-        assert _KEY.FREQUENCY not in _translate(content)
+        assert _KEY.FREQUENCY not in PATTERNS.translate(content)
 
 
 class TestUnhandled:
@@ -137,7 +129,7 @@ class TestUnhandled:
     def test_internal_traces(self, content: str) -> None:
         """A driver trace stays unknown rather than being guessed at."""
 
-        assert _translate(content) == {
+        assert PATTERNS.translate(content) == {
             _KEY.EVENT_TYPE: AREventAutoChannelDaemon.UNKNOWN,
             _KEY.RAW: unread(content),
         }

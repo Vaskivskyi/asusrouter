@@ -5,25 +5,13 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.log.entry import ARLogEntry, ARLogProgram
 from asusrouter.modules.log.enums import AREventKey, ARProgram
 from asusrouter.modules.log.query.event import build_event, build_events
 from asusrouter.modules.log.translate.ntp import AREventNtp
 from asusrouter.modules.log.translate.rc_service import AREventRcService
 from asusrouter.modules.log.translate.unknown import AREventUnknown
 from asusrouter.tools.security.text import SensitiveText
-
-
-def _entry(name: str | None, content: str) -> ARLogEntry:
-    """Build an entry with a resolved program tag."""
-
-    program = ARLogProgram(name) if name is not None else None
-
-    return ARLogEntry(
-        "Jul 22 08:43:21",
-        program=program,
-        content=SensitiveText(content),
-    )
+from tests.modules.log import log_entry
 
 
 class TestBuildEvent:
@@ -32,7 +20,7 @@ class TestBuildEvent:
     def test_metadata_lifted(self) -> None:
         """Program, event type and raw move onto the envelope."""
 
-        event = build_event(_entry("ntp", "start NTP update"))
+        event = build_event(log_entry("ntp", "start NTP update"))
 
         assert event.program is ARProgram.NTP
         assert event.program_name == "ntp"
@@ -45,7 +33,7 @@ class TestBuildEvent:
         """The envelope hashes despite carrying a mutable data payload."""
 
         content = "udhcpc_wan 1657:notify_rc restart_wan"
-        entry = _entry("rc_service", content)
+        entry = log_entry("rc_service", content)
 
         assert build_event(entry).data
         assert hash(build_event(entry)) == hash(build_event(entry))
@@ -55,7 +43,7 @@ class TestBuildEvent:
         """The data payload drops EVENT_TYPE/RAW, keeping only fields."""
 
         content = "udhcpc_wan 1657:notify_rc restart_wan;restart_firewall"
-        event = build_event(_entry("rc_service", content))
+        event = build_event(log_entry("rc_service", content))
 
         assert event.event_type is AREventRcService.NOTIFY
         assert AREventKey.EVENT_TYPE not in event.data
@@ -66,7 +54,7 @@ class TestBuildEvent:
         """Facets are derived from the payload (SERVICES -> SERVICE axis)."""
 
         content = "udhcpc_wan 1657:notify_rc restart_wan;restart_firewall"
-        event = build_event(_entry("rc_service", content))
+        event = build_event(log_entry("rc_service", content))
 
         assert event.facets == frozenset(
             {
@@ -79,7 +67,7 @@ class TestBuildEvent:
     def test_tagless_is_unknown(self) -> None:
         """A tag-less entry resolves to UNKNOWN program, empty data."""
 
-        event = build_event(_entry(None, "bare line"))
+        event = build_event(log_entry(None, "bare line"))
 
         assert event.program is ARProgram.UNKNOWN
         assert event.program_name is None
@@ -89,7 +77,7 @@ class TestBuildEvent:
     def test_untyped_program_keeps_its_tag(self) -> None:
         """A program with no typed member is still named on the envelope."""
 
-        event = build_event(_entry("ARK", "ARK is blocked, reason=3!!"))
+        event = build_event(log_entry("ARK", "ARK is blocked, reason=3!!"))
 
         assert event.program is ARProgram.UNKNOWN
         assert event.program_name == "ARK"
@@ -126,7 +114,7 @@ class TestRawText:
     def test_classified_raw_reaches_its_value(self) -> None:
         """A classified message hands over its text, not the redaction."""
 
-        event = build_event(_entry("dnsmasq", "reading /etc/hosts"))
+        event = build_event(log_entry("dnsmasq", "reading /etc/hosts"))
 
         assert isinstance(event.raw, SensitiveText)
         assert str(event.raw) != "reading /etc/hosts"
@@ -135,7 +123,7 @@ class TestRawText:
     def test_plain_raw_passes_through(self) -> None:
         """A message a translator read in full is already plain text."""
 
-        event = build_event(_entry("ntp", "start NTP update"))
+        event = build_event(log_entry("ntp", "start NTP update"))
 
         assert event.raw == "start NTP update"
         assert event.raw_text == "start NTP update"

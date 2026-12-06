@@ -4,46 +4,52 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from asusrouter.modules.log.enums import AREventKey
 from asusrouter.modules.log.translate.modprobe import PATTERNS, AREventModprobe
 from tests.modules.log.translate import unread
 
 _KEY = AREventKey
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw modprobe message."""
-
-    return PATTERNS.translate(content)
+_NOT_FOUND = "module scsi_wait_scan not found in modules.dep"
+_UNRECOGNIZED = "some future modprobe message we do not handle yet"
 
 
 class TestTranslateModprobe:
     """The per-program dispatcher."""
 
-    def test_module_not_found(self) -> None:
-        """The module the loader could not find is extracted."""
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(
+                _NOT_FOUND,
+                {
+                    _KEY.EVENT_TYPE: AREventModprobe.MODULE_NOT_FOUND,
+                    _KEY.RAW: _NOT_FOUND,
+                    _KEY.MODULE: "scsi_wait_scan",
+                },
+                id="module_not_found",
+            ),
+            pytest.param(
+                _UNRECOGNIZED,
+                {
+                    _KEY.EVENT_TYPE: AREventModprobe.UNKNOWN,
+                    _KEY.RAW: unread(_UNRECOGNIZED),
+                },
+                id="unrecognized",
+            ),
+        ],
+    )
+    def test_translate(
+        self, content: str, expected: dict[AREventKey, Any]
+    ) -> None:
+        """Each message maps to its typed event."""
 
-        content = "module scsi_wait_scan not found in modules.dep"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventModprobe.MODULE_NOT_FOUND,
-            _KEY.RAW: content,
-            _KEY.MODULE: "scsi_wait_scan",
-        }
+        assert PATTERNS.translate(content) == expected
 
     def test_dashed_module(self) -> None:
         """A module name holding a dash is read whole."""
 
         content = "module ledtrig-usbdev not found in modules.dep"
 
-        assert _translate(content)[_KEY.MODULE] == "ledtrig-usbdev"
-
-    def test_unrecognized(self) -> None:
-        """An unhandled message becomes an UNKNOWN event keeping the raw."""
-
-        content = "some future modprobe message we do not handle yet"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventModprobe.UNKNOWN,
-            _KEY.RAW: unread(content),
-        }
+        assert PATTERNS.translate(content)[_KEY.MODULE] == "ledtrig-usbdev"

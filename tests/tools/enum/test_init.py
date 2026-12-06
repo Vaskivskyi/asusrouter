@@ -244,3 +244,19 @@ def test_unknown_sentinel(enum_cls: Any) -> None:
         UNKNOWN_MEMBER if issubclass(enum_cls, IntEnum) else UNKNOWN_MEMBER_STR
     )
     assert enum_cls.UNKNOWN.value == sentinel
+
+
+@pytest.mark.parametrize(
+    ("enum_cls", "value", "expected"),
+    [
+        pytest.param(FakeStrEnum, "foo_value", FakeStrEnum.FOO, id="str"),
+        pytest.param(FakeStrEnum, "zzz", None, id="str_unknown"),
+        pytest.param(FakeStrEnum, None, None, id="str_none"),
+        pytest.param(FakeIntEnum, 2, FakeIntEnum.TWO, id="int"),
+        pytest.param(FakeIntEnum, 77, None, id="int_unknown"),
+    ],
+)
+def test_from_value_known(enum_cls: Any, value: Any, expected: Any) -> None:
+    """A known member resolves; the UNKNOWN fallback becomes None."""
+
+    assert enum_cls.from_value_known(value) is expected

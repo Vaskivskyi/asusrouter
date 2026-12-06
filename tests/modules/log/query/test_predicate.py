@@ -18,7 +18,6 @@ from asusrouter.modules.log.query.predicate import (
     ARLogEverything,
     ARLogMatch,
     ARLogNot,
-    may_match,
 )
 from asusrouter.modules.log.translate.ntp import AREventNtp
 from asusrouter.tools.identifiers import MacAddress
@@ -221,10 +220,10 @@ class TestCombinators:
 class TestPrescreen:
     """Rejecting an entry before it is translated."""
 
-    def test_may_match_without_prescreen(self) -> None:
-        """A predicate not offering a prescreen keeps every entry."""
+    def test_not_keeps_every_entry(self) -> None:
+        """A negation cannot rule an entry out before translation."""
 
-        assert may_match(ARLogNot(ARLogContains("x")), _entry()) is True
+        assert ARLogNot(ARLogContains("x")).prescreen(_entry()) is True
 
     def test_match_on_program(self) -> None:
         """PROGRAM is decided on the entry's own tag."""
@@ -290,4 +289,3 @@ class TestEverything:
         """Every entry stays in play, so nothing is skipped."""
 
         assert ARLogEverything().prescreen(_entry())
-        assert may_match(ARLogEverything(), _entry()) is True

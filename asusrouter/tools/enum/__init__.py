@@ -20,6 +20,12 @@ def _unknown_or_raise(cls: type, value: Any) -> Any:
     )
 
 
+def _known(cls: type, member: Any) -> Any:
+    """Return the member, or None when it is the `UNKNOWN` fallback."""
+
+    return None if member is getattr(cls, "UNKNOWN", None) else member
+
+
 class FromIntMixin:
     """Mixin providing a `from_value` classmethod for int-based enums.
 
@@ -52,6 +58,12 @@ class FromIntMixin:
         # Fallback to UNKNOWN member if defined on the enum class
         return cast(Self, _unknown_or_raise(cls, value))
 
+    @classmethod
+    def from_value_known(cls, value: Any) -> Self | None:
+        """Resolve an enum member, None when it falls back to UNKNOWN."""
+
+        return cast("Self | None", _known(cls, cls.from_value(value)))
+
 
 class FromStrMixin:
     """Mixin providing a `from_value` classmethod for string-based enums.
@@ -82,6 +94,12 @@ class FromStrMixin:
 
         # Fallback to UNKNOWN member if defined on the enum class
         return cast(Self, _unknown_or_raise(cls, value))
+
+    @classmethod
+    def from_value_known(cls, value: Any) -> Self | None:
+        """Resolve an enum member, None when it falls back to UNKNOWN."""
+
+        return cast("Self | None", _known(cls, cls.from_value(value)))
 
 
 __all__ = [

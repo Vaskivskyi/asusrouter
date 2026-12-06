@@ -4,48 +4,53 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from asusrouter.modules.log.enums import AREventKey
 from asusrouter.modules.log.translate.ahs import PATTERNS, AREventAhs
 from tests.modules.log.translate import unread
 
 _KEY = AREventKey
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw ahs message."""
-
-    return PATTERNS.translate(content)
+_JSON_UPDATE = "[read_json]Update ahs JSON file."
+_TERMINATE = "===Terminate ahs daemon==="
+_UNRECOGNIZED = "some future ahs message we do not handle yet"
 
 
 class TestTranslateAhs:
     """The per-program dispatcher."""
 
-    def test_json_update(self) -> None:
-        """The periodic JSON write is recognized."""
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(
+                _JSON_UPDATE,
+                {
+                    _KEY.EVENT_TYPE: AREventAhs.JSON_UPDATE,
+                    _KEY.RAW: _JSON_UPDATE,
+                },
+                id="json_update",
+            ),
+            pytest.param(
+                _TERMINATE,
+                {
+                    _KEY.EVENT_TYPE: AREventAhs.TERMINATE,
+                    _KEY.RAW: _TERMINATE,
+                },
+                id="terminate",
+            ),
+            pytest.param(
+                _UNRECOGNIZED,
+                {
+                    _KEY.EVENT_TYPE: AREventAhs.UNKNOWN,
+                    _KEY.RAW: unread(_UNRECOGNIZED),
+                },
+                id="unrecognized",
+            ),
+        ],
+    )
+    def test_translate(
+        self, content: str, expected: dict[AREventKey, Any]
+    ) -> None:
+        """Each message maps to its typed event."""
 
-        content = "[read_json]Update ahs JSON file."
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventAhs.JSON_UPDATE,
-            _KEY.RAW: content,
-        }
-
-    def test_terminate(self) -> None:
-        """The shutdown line is recognized."""
-
-        content = "===Terminate ahs daemon==="
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventAhs.TERMINATE,
-            _KEY.RAW: content,
-        }
-
-    def test_unrecognized(self) -> None:
-        """An unhandled message becomes an UNKNOWN event keeping the raw."""
-
-        content = "some future ahs message we do not handle yet"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventAhs.UNKNOWN,
-            _KEY.RAW: unread(content),
-        }
+        assert PATTERNS.translate(content) == expected

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from asusrouter.modules.log.enums import AREventKey
 from asusrouter.modules.log.translate.miniupnp import PATTERNS, AREventMiniupnp
 from asusrouter.tools.identifiers import IpAddress
@@ -16,161 +18,157 @@ _SUBSCRIBER = (
     "uuid:3ddcd1d3-2380-45f5-b069-cc28aaf405c3 after an ERROR cb: "
     "http://192.168.0.2:2869/upnp/eventing/fyumvcmqvt"
 )
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw MiniUPnP daemon message."""
-
-    return PATTERNS.translate(content)
+_CHAIN = "chain VUPNP not found"
+_RECV_TIMEOUT = "upnp_event_recv: recv(): Connection timed out"
+_IP_FAILED = "Failed to get ip address for interface"
+_NOTIFY_FAILED = (
+    "upnp_event_process_notify: connect(192.168.0.2:2869): "
+    "Connection timed out"
+)
+_HTTP_LISTENING = "HTTP listening on port 39733"
+_NAT_PMP_LISTENING = "Listening for NAT-PMP/PCP traffic on port 5351"
+_IP_FAILED_LEGACY = "Cannot get IP address for ext interface . Network is down"
+_NAME_ADVISED = (
+    "it is advised to use network interface name instead of "
+    "192.168.1.1/255.255.255.0"
+)
+_PUBLIC_FAILED = (
+    "SendNATPMPPublicAddressChangeNotification: cannot get public "
+    "IP address, stopping"
+)
+_SHUTDOWN = "shutting down MiniUPnPd"
+_UNRECOGNIZED = "some future miniupnpd message we do not handle yet"
 
 
 class TestTranslateMiniupnp:
     """The per-program dispatcher."""
 
-    def test_chain_not_found(self) -> None:
-        """The chain name is extracted."""
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(
+                _CHAIN,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.CHAIN_NOT_FOUND,
+                    _KEY.RAW: _CHAIN,
+                    _KEY.CHAIN: "VUPNP",
+                },
+                id="chain_not_found",
+            ),
+            pytest.param(
+                _RECV_TIMEOUT,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.EVENT_RECV_TIMEOUT,
+                    _KEY.RAW: _RECV_TIMEOUT,
+                },
+                id="event_recv_timeout",
+            ),
+            pytest.param(
+                _IP_FAILED,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.INTERFACE_IP_FAILED,
+                    _KEY.RAW: _IP_FAILED,
+                },
+                id="interface_ip_failed",
+            ),
+            pytest.param(
+                _PEER,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.PEER_NOT_LAN,
+                    _KEY.RAW: classified(_PEER, IDENTIFIER),
+                    _KEY.CLIENT_IP: IpAddress.from_value("10.1.0.2"),
+                    _KEY.PORT: 46167,
+                },
+                id="peer_not_lan",
+            ),
+            pytest.param(
+                _SUBSCRIBER,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.SUBSCRIBER_REMOVED,
+                    _KEY.RAW: classified(_SUBSCRIBER, IDENTIFIER),
+                    _KEY.UUID: "3ddcd1d3-2380-45f5-b069-cc28aaf405c3",
+                    _KEY.CLIENT_IP: IpAddress.from_value("192.168.0.2"),
+                    _KEY.PORT: 2869,
+                    _KEY.PATH: "/upnp/eventing/fyumvcmqvt",
+                },
+                id="subscriber_removed",
+            ),
+            pytest.param(
+                _NOTIFY_FAILED,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.EVENT_NOTIFY_FAILED,
+                    _KEY.RAW: classified(_NOTIFY_FAILED, IDENTIFIER),
+                    _KEY.CLIENT_IP: IpAddress.from_value("192.168.0.2"),
+                    _KEY.PORT: 2869,
+                },
+                id="event_notify_failed",
+            ),
+            pytest.param(
+                _HTTP_LISTENING,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.HTTP_LISTENING,
+                    _KEY.RAW: _HTTP_LISTENING,
+                    _KEY.PORT: 39733,
+                },
+                id="http_listening",
+            ),
+            pytest.param(
+                _NAT_PMP_LISTENING,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.NAT_PMP_LISTENING,
+                    _KEY.RAW: _NAT_PMP_LISTENING,
+                    _KEY.PORT: 5351,
+                },
+                id="nat_pmp_listening",
+            ),
+            # Older firmware words the same failure differently
+            pytest.param(
+                _IP_FAILED_LEGACY,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.INTERFACE_IP_FAILED,
+                    _KEY.RAW: _IP_FAILED_LEGACY,
+                },
+                id="interface_ip_failed_legacy_wording",
+            ),
+            pytest.param(
+                _NAME_ADVISED,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.INTERFACE_NAME_ADVISED,
+                    _KEY.RAW: classified(_NAME_ADVISED, IDENTIFIER),
+                    _KEY.LOCAL_IP: IpAddress.from_value("192.168.1.1"),
+                    _KEY.NETMASK: IpAddress.from_value("255.255.255.0"),
+                },
+                id="interface_name_advised",
+            ),
+            pytest.param(
+                _PUBLIC_FAILED,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.PUBLIC_ADDRESS_FAILED,
+                    _KEY.RAW: _PUBLIC_FAILED,
+                },
+                id="public_address_failed",
+            ),
+            pytest.param(
+                _SHUTDOWN,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.SHUTDOWN,
+                    _KEY.RAW: _SHUTDOWN,
+                },
+                id="shutdown",
+            ),
+            pytest.param(
+                _UNRECOGNIZED,
+                {
+                    _KEY.EVENT_TYPE: AREventMiniupnp.UNKNOWN,
+                    _KEY.RAW: unread(_UNRECOGNIZED),
+                },
+                id="unrecognized",
+            ),
+        ],
+    )
+    def test_translate(
+        self, content: str, expected: dict[AREventKey, Any]
+    ) -> None:
+        """Each message maps to its typed event."""
 
-        content = "chain VUPNP not found"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.CHAIN_NOT_FOUND,
-            _KEY.RAW: content,
-            _KEY.CHAIN: "VUPNP",
-        }
-
-    def test_event_recv_timeout(self) -> None:
-        """The timeout marker maps to EVENT_RECV_TIMEOUT, no data keys."""
-
-        content = "upnp_event_recv: recv(): Connection timed out"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.EVENT_RECV_TIMEOUT,
-            _KEY.RAW: content,
-        }
-
-    def test_interface_ip_failed(self) -> None:
-        """The failure marker maps to INTERFACE_IP_FAILED, no data keys."""
-
-        content = "Failed to get ip address for interface"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.INTERFACE_IP_FAILED,
-            _KEY.RAW: content,
-        }
-
-    def test_peer_not_lan(self) -> None:
-        """The peer address and port are extracted."""
-
-        assert _translate(_PEER) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.PEER_NOT_LAN,
-            _KEY.RAW: classified(_PEER, IDENTIFIER),
-            _KEY.CLIENT_IP: IpAddress.from_value("10.1.0.2"),
-            _KEY.PORT: 46167,
-        }
-
-    def test_subscriber_removed(self) -> None:
-        """The uuid, callback address, port and path are extracted."""
-
-        assert _translate(_SUBSCRIBER) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.SUBSCRIBER_REMOVED,
-            _KEY.RAW: classified(_SUBSCRIBER, IDENTIFIER),
-            _KEY.UUID: "3ddcd1d3-2380-45f5-b069-cc28aaf405c3",
-            _KEY.CLIENT_IP: IpAddress.from_value("192.168.0.2"),
-            _KEY.PORT: 2869,
-            _KEY.PATH: "/upnp/eventing/fyumvcmqvt",
-        }
-
-    def test_event_notify_failed(self) -> None:
-        """The notify callback failure keeps the peer it could not reach."""
-
-        content = (
-            "upnp_event_process_notify: connect(192.168.0.2:2869): "
-            "Connection timed out"
-        )
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.EVENT_NOTIFY_FAILED,
-            _KEY.RAW: classified(content, IDENTIFIER),
-            _KEY.CLIENT_IP: IpAddress.from_value("192.168.0.2"),
-            _KEY.PORT: 2869,
-        }
-
-    def test_http_listening(self) -> None:
-        """The HTTP listener reports its port."""
-
-        content = "HTTP listening on port 39733"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.HTTP_LISTENING,
-            _KEY.RAW: content,
-            _KEY.PORT: 39733,
-        }
-
-    def test_nat_pmp_listening(self) -> None:
-        """The NAT-PMP listener reports its port."""
-
-        content = "Listening for NAT-PMP/PCP traffic on port 5351"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.NAT_PMP_LISTENING,
-            _KEY.RAW: content,
-            _KEY.PORT: 5351,
-        }
-
-    def test_interface_ip_failed_legacy_wording(self) -> None:
-        """Older firmware words the same failure differently."""
-
-        content = "Cannot get IP address for ext interface . Network is down"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.INTERFACE_IP_FAILED,
-            _KEY.RAW: content,
-        }
-
-    def test_interface_name_advised(self) -> None:
-        """The advisory keeps the address it was configured with."""
-
-        content = (
-            "it is advised to use network interface name instead of "
-            "192.168.1.1/255.255.255.0"
-        )
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.INTERFACE_NAME_ADVISED,
-            _KEY.RAW: classified(content, IDENTIFIER),
-            _KEY.LOCAL_IP: IpAddress.from_value("192.168.1.1"),
-            _KEY.NETMASK: IpAddress.from_value("255.255.255.0"),
-        }
-
-    def test_public_address_failed(self) -> None:
-        """The NAT-PMP public address failure carries no fields."""
-
-        content = (
-            "SendNATPMPPublicAddressChangeNotification: cannot get public "
-            "IP address, stopping"
-        )
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.PUBLIC_ADDRESS_FAILED,
-            _KEY.RAW: content,
-        }
-
-    def test_shutdown(self) -> None:
-        """The shutdown marker carries no fields."""
-
-        content = "shutting down MiniUPnPd"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.SHUTDOWN,
-            _KEY.RAW: content,
-        }
-
-    def test_unrecognized(self) -> None:
-        """An unhandled message becomes an UNKNOWN event keeping the raw."""
-
-        content = "some future miniupnpd message we do not handle yet"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventMiniupnp.UNKNOWN,
-            _KEY.RAW: unread(content),
-        }
+        assert PATTERNS.translate(content) == expected

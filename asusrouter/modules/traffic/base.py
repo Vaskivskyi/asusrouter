@@ -19,11 +19,9 @@ def _coerce_link(value: Any) -> ARTrafficLink | None:
         return None
     if isinstance(value, (ARTrafficType, ARWiFiBand)):
         return value
-    band = ARWiFiBand.from_value(value)
-    if band is not ARWiFiBand.UNKNOWN:
-        return band
-    traffic_type = ARTrafficType.from_value(value)
-    return traffic_type if traffic_type is not ARTrafficType.UNKNOWN else None
+    return ARWiFiBand.from_value_known(
+        value
+    ) or ARTrafficType.from_value_known(value)
 
 
 class ARTrafficSource(ARTargetedSource):

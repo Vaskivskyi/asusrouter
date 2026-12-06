@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from asusrouter.modules.clock import async_ensure_clock
+from asusrouter.modules.clock import async_ensure_clock, device_clock
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import hook_request
 from asusrouter.modules.nvram import ARNvramType
@@ -77,10 +77,8 @@ def translate_state(
 
     if _is_fusion(data):
         return fusion.translate(data)
-    device_time = identity.device_time if identity is not None else None
-    return classic.translate(
-        data, device_time.tzinfo if device_time is not None else None
-    )
+    clock = device_clock(identity)
+    return classic.translate(data, clock.tzinfo if clock is not None else None)
 
 
 ARCallReg.register_source(

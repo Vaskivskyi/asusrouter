@@ -221,6 +221,26 @@ class TestContinuedRead:
         assert entries[0].content.value == "line 0"
         assert entries[-1].content.value == "line 539"
 
+    def test_cleaning_change_keeps_continuation(self) -> None:
+        """A secret cleaned only from the second read duplicates nothing."""
+
+        records = _records(0, 40)
+        records[-1] += " user fakeadmin"
+        identity = ARDeviceIdentity()
+        first = translate_state(_log(*records), identity=identity)
+
+        # The login name becomes known: the same text now cleans differently
+        identity.update_username(Username("fakeadmin"))
+        second = translate_state(
+            _log(*records, *_records(40, 41)),
+            identity=identity,
+            previous=first,
+        )
+
+        entries = second[ARLogField.ENTRY_LIST]
+        assert len(entries) == 41
+        assert entries[-1].content.value == "line 40"
+
     def test_anchor_carried_for_the_next_read(self) -> None:
         """Every read leaves the tail its successor continues from."""
 

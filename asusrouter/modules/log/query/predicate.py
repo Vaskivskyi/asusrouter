@@ -30,14 +30,6 @@ class ARLogPredicate(Protocol):
         ...
 
 
-def may_match(predicate: ARLogPredicate, entry: ARLogEntry) -> bool:
-    """Whether a predicate keeps an entry in play before translation."""
-
-    check = getattr(predicate, "prescreen", None)
-
-    return True if check is None else check(entry)
-
-
 @dataclass(frozen=True)
 class ARLogMatch:
     """Match a dimension against a value (equality on the query axis)."""
@@ -140,13 +132,16 @@ class ARLogEverything:
         return True
 
 
+@dataclass(frozen=True, init=False)
 class ARLogAll:
     """Match events satisfying every sub-predicate (AND)."""
+
+    predicates: tuple[ARLogPredicate, ...]
 
     def __init__(self, *predicates: ARLogPredicate) -> None:
         """Store the sub-predicates to AND together."""
 
-        self.predicates = predicates
+        object.__setattr__(self, "predicates", predicates)
 
     def matches(self, event: ARLogEvent) -> bool:
         """Whether every sub-predicate matches."""
@@ -156,18 +151,19 @@ class ARLogAll:
     def prescreen(self, entry: ARLogEntry) -> bool:
         """Whether every sub-predicate keeps the entry in play."""
 
-        return all(
-            may_match(predicate, entry) for predicate in self.predicates
-        )
+        return all(predicate.prescreen(entry) for predicate in self.predicates)
 
 
+@dataclass(frozen=True, init=False)
 class ARLogAny:
     """Match events satisfying any sub-predicate (OR)."""
+
+    predicates: tuple[ARLogPredicate, ...]
 
     def __init__(self, *predicates: ARLogPredicate) -> None:
         """Store the sub-predicates to OR together."""
 
-        self.predicates = predicates
+        object.__setattr__(self, "predicates", predicates)
 
     def matches(self, event: ARLogEvent) -> bool:
         """Whether at least one sub-predicate matches."""
@@ -177,20 +173,21 @@ class ARLogAny:
     def prescreen(self, entry: ARLogEntry) -> bool:
         """Whether any sub-predicate keeps the entry in play."""
 
-        return any(
-            may_match(predicate, entry) for predicate in self.predicates
-        )
+        return any(predicate.prescreen(entry) for predicate in self.predicates)
 
 
+@dataclass(frozen=True)
 class ARLogNot:
     """Match events failing the wrapped predicate (negation)."""
 
-    def __init__(self, predicate: ARLogPredicate) -> None:
-        """Store the predicate to negate."""
-
-        self.predicate = predicate
+    predicate: ARLogPredicate
 
     def matches(self, event: ARLogEvent) -> bool:
         """Whether the wrapped predicate does not match."""
 
         return not self.predicate.matches(event)
+
+    def prescreen(self, entry: ARLogEntry) -> bool:
+        """Keep every entry: a negation cannot rule one out untranslated."""
+
+        return True

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
 from asusrouter.modules.log.enums import AREventKey
@@ -11,12 +9,6 @@ from asusrouter.modules.log.translate.daemon import PATTERNS, AREventDaemon
 from tests.modules.log.translate import unread
 
 _KEY = AREventKey
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw daemon lifecycle message."""
-
-    return PATTERNS.translate(content)
 
 
 class TestTranslateDaemon:
@@ -35,7 +27,7 @@ class TestTranslateDaemon:
     def test_lifecycle(self, content: str, event: str) -> None:
         """Every observed wording maps to the state it reports."""
 
-        assert _translate(content) == {
+        assert PATTERNS.translate(content) == {
             _KEY.EVENT_TYPE: event,
             _KEY.RAW: content,
         }
@@ -45,7 +37,7 @@ class TestTranslateDaemon:
 
         content = "some future daemon message we do not handle yet"
 
-        assert _translate(content) == {
+        assert PATTERNS.translate(content) == {
             _KEY.EVENT_TYPE: AREventDaemon.UNKNOWN,
             _KEY.RAW: unread(content),
         }

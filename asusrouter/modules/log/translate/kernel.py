@@ -7,13 +7,14 @@ from functools import partial
 
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.modules.log.enums import AREventKey
-from asusrouter.modules.log.translate.common import MAC_PATTERN
+from asusrouter.modules.log.translate.common import CLIENT_CONVERT, MAC_PATTERN
 from asusrouter.modules.log.translate.pattern import (
     ARLogPattern,
     ARLogPatternSet,
 )
+from asusrouter.modules.ports.enums import ARPortSpeed
+from asusrouter.tools.converters.raw import raw_to_bool
 from asusrouter.tools.enum import FromStrMixin
-from asusrouter.tools.identifiers import MacAddress
 
 
 class AREventKernel(FromStrMixin, StrEnum):
@@ -53,18 +54,6 @@ def _entered(value: str) -> bool:
     return value == "entered"
 
 
-def _on(value: str) -> bool:
-    """Whether the driver reports the feature as on."""
-
-    return value == "On"
-
-
-def _one(value: str) -> bool:
-    """Whether the driver flag is set."""
-
-    return value == "1"
-
-
 PATTERNS = ARLogPatternSet(
     AREventKernel.UNKNOWN,
     (
@@ -92,8 +81,8 @@ PATTERNS = ARLogPatternSet(
             r"(?P<duplex>\w+) duplex(?:\s+AN:\s*(?P<autoneg>\w+))?",
             convert={
                 **_ETH_PORT_FIELDS,
-                AREventKey.AUTONEG: _on,
-                AREventKey.SPEED: int,
+                AREventKey.AUTONEG: raw_to_bool,
+                AREventKey.SPEED: ARPortSpeed.from_value,
             },
             marker="Link",
         ),
@@ -118,7 +107,7 @@ PATTERNS = ARLogPatternSet(
         ARLogPattern(
             AREventKernel.SBF_INIT,
             rf"SBF:\s*\w+:\s*INIT\s*\[(?P<client_mac>{MAC_PATTERN})\]",
-            convert={AREventKey.CLIENT_MAC: MacAddress.from_value_safe},
+            convert=CLIENT_CONVERT,
             marker="SBF:",
         ),
         # Both driver ioctls fail with -30 (BCME_NOTFOUND) once the
@@ -135,7 +124,7 @@ PATTERNS = ARLogPatternSet(
             AREventKernel.PROMISCUOUS_MODE,
             r"(?P<interface>[a-z0-9.]+): "
             r"dev_set_promiscuity\(master, (?P<enabled>[01])\)",
-            convert={AREventKey.ENABLED: _one},
+            convert={AREventKey.ENABLED: raw_to_bool},
             marker="dev_set_promiscuity",
         ),
         ARLogPattern(

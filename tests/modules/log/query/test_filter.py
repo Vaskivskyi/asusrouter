@@ -11,7 +11,12 @@ from asusrouter.modules.log.parser import parse_log
 from asusrouter.modules.log.query import filter as filter_module
 from asusrouter.modules.log.query.event import ARLogEvent, build_event
 from asusrouter.modules.log.query.filter import filter_log
-from asusrouter.modules.log.query.predicate import ARLogContains, ARLogMatch
+from asusrouter.modules.log.query.predicate import (
+    ARLogContains,
+    ARLogEverything,
+    ARLogMatch,
+    ARLogNot,
+)
 
 _RAW = (
     "Jul 22 08:43:21 ntp: start NTP update\n"
@@ -127,20 +132,12 @@ class TestWithPredicate:
 
         assert result[ARLogField.LAST_ENTRY] is not None
 
-    def test_predicate_without_prescreen(self) -> None:
-        """A predicate judging only events still filters every entry."""
+    def test_prescreened_entry_can_still_fail(self) -> None:
+        """An entry kept by the prescreen is still judged on its event."""
 
-        class OnlyMatches:
-            """A predicate offering no prescreen."""
+        result = filter_log(_ENTRIES, predicate=ARLogNot(ARLogEverything()))
 
-            def matches(self, event: ARLogEvent) -> bool:
-                """Keep the NTP events."""
-
-                return event.program is ARProgram.NTP
-
-        result = filter_log(_ENTRIES, predicate=OnlyMatches())
-
-        assert len(result[ARLogField.EVENT_LIST]) == 2
+        assert result[ARLogField.EVENT_LIST] == []
 
     def test_prescreen_skips_translation(
         self, monkeypatch: pytest.MonkeyPatch

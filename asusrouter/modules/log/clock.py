@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, tzinfo
+from datetime import datetime, timedelta
 
 from asusrouter.modules.log.entry import ARLogEntry
 
@@ -65,25 +65,26 @@ def _parse_stamp(timestamp_str: str) -> tuple[int, int, int, int, int] | None:
         return None
 
 
-def _host_fallback(entries: list[ARLogEntry]) -> tuple[int, tzinfo | None]:
-    """Use host clock data if no device clock is available."""
+def _newest_year(entries: list[ARLogEntry], now: datetime) -> int:
+    """Pick the latest year that does not put the newest entry in the future.
 
-    now = datetime.now().astimezone()
-    year = now.year
+    `now` may be a day stale, so the year after it is a candidate too.
+    """
 
     for entry in reversed(entries):
         parts = _parse_stamp(entry.timestamp_str)
         if parts is None:
             continue
-        try:
-            newest = datetime(year, *parts, tzinfo=now.tzinfo)
-        except ValueError:
-            continue
-        if newest > now + _FUTURE_GRACE:
-            year -= 1
+        for year in (now.year + 1, now.year, now.year - 1):
+            try:
+                newest = datetime(year, *parts, tzinfo=now.tzinfo)
+            except ValueError:
+                continue
+            if newest <= now + _FUTURE_GRACE:
+                return year
         break
 
-    return year, now.tzinfo
+    return now.year
 
 
 def resolve_datetimes(
@@ -94,13 +95,14 @@ def resolve_datetimes(
     if not entries:
         return entries
 
-    year: int
-    zone: tzinfo | None
     # Use device anchor, or fall back to the host
-    if anchor is not None and anchor.tzinfo is not None:
-        year, zone = anchor.year, anchor.tzinfo
-    else:
-        year, zone = _host_fallback(entries)
+    now = (
+        anchor
+        if anchor is not None and anchor.tzinfo is not None
+        else datetime.now().astimezone()
+    )
+    year = _newest_year(entries, now)
+    zone = now.tzinfo
     newer_month: int | None = None
 
     # Newest entry is last; walk back to oldest

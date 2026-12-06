@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from asusrouter.modules.log.enums import AREventKey
 from asusrouter.modules.log.translate.avahi_daemon import (
     PATTERNS,
@@ -12,47 +14,49 @@ from asusrouter.modules.log.translate.avahi_daemon import (
 from tests.modules.log.translate import unread
 
 _KEY = AREventKey
-
-
-def _translate(content: str) -> dict[AREventKey, Any]:
-    """Translate a raw avahi-daemon message."""
-
-    return PATTERNS.translate(content)
+_ALIAS = 'Alias name "RT-FAKE1" successfully established.'
+_NSS = (
+    "WARNING: No NSS support for mDNS detected, consider installing nss-mdns!"
+)
+_UNRECOGNIZED = "some future avahi message we do not handle yet"
 
 
 class TestTranslateAvahiDaemon:
     """The per-program dispatcher."""
 
-    def test_alias_established(self) -> None:
-        """The announced mDNS alias is extracted."""
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(
+                _ALIAS,
+                {
+                    _KEY.EVENT_TYPE: AREventAvahiDaemon.ALIAS_ESTABLISHED,
+                    _KEY.RAW: _ALIAS,
+                    _KEY.ALIAS: "RT-FAKE1",
+                },
+                id="alias_established",
+            ),
+            pytest.param(
+                _NSS,
+                {
+                    _KEY.EVENT_TYPE: AREventAvahiDaemon.NSS_UNSUPPORTED,
+                    _KEY.RAW: _NSS,
+                },
+                id="nss_unsupported",
+            ),
+            pytest.param(
+                _UNRECOGNIZED,
+                {
+                    _KEY.EVENT_TYPE: AREventAvahiDaemon.UNKNOWN,
+                    _KEY.RAW: unread(_UNRECOGNIZED),
+                },
+                id="unrecognized",
+            ),
+        ],
+    )
+    def test_translate(
+        self, content: str, expected: dict[AREventKey, Any]
+    ) -> None:
+        """Each message maps to its typed event."""
 
-        content = 'Alias name "RT-FAKE1" successfully established.'
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventAvahiDaemon.ALIAS_ESTABLISHED,
-            _KEY.RAW: content,
-            _KEY.ALIAS: "RT-FAKE1",
-        }
-
-    def test_nss_unsupported(self) -> None:
-        """The startup warning is recognized."""
-
-        content = (
-            "WARNING: No NSS support for mDNS detected, "
-            "consider installing nss-mdns!"
-        )
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventAvahiDaemon.NSS_UNSUPPORTED,
-            _KEY.RAW: content,
-        }
-
-    def test_unrecognized(self) -> None:
-        """An unhandled message becomes an UNKNOWN event keeping the raw."""
-
-        content = "some future avahi message we do not handle yet"
-
-        assert _translate(content) == {
-            _KEY.EVENT_TYPE: AREventAvahiDaemon.UNKNOWN,
-            _KEY.RAW: unread(content),
-        }
+        assert PATTERNS.translate(content) == expected
