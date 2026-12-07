@@ -60,6 +60,10 @@ from .hook_const import (
 REQUIRE_HISTORY = True
 REQUIRE_WLAN = True
 
+# Fields of a port forwarding rule: name, external port, IP, port, protocol,
+# source IP
+PF_RULE_FIELDS = 6
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -382,7 +386,9 @@ def process_port_forwarding(data: dict[str, Any]) -> dict[str, Any]:
         for rule in rule_list:
             if rule == "":
                 continue
+            # Older FW omit trailing empty fields (e.g. source IP)
             part = rule.split("&#62")
+            part += [""] * (PF_RULE_FIELDS - len(part))
             rules.append(
                 PortForwardingRule(
                     name=safe_return(part[0]),
