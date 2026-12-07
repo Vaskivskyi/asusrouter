@@ -2,12 +2,17 @@
 
 import pytest
 
-from asusrouter.modules.endpoint.hook import process_port_forwarding, read
+from asusrouter.modules.endpoint.hook import (
+    process_port_forwarding,
+    process_vpnc,
+    read,
+)
 from asusrouter.modules.port_forwarding import (
     KEY_PORT_FORWARDING_LIST,
     KEY_PORT_FORWARDING_STATE,
     PortForwardingRule,
 )
+from asusrouter.modules.vpnc import AsusVPNC, AsusVPNType
 
 from ._test_default import _test_read
 
@@ -53,3 +58,26 @@ def test_process_port_forwarding_rules(
     )
 
     assert result["rules"] == [expected]
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        # Status of a client missing from the client list
+        "2>0>3",
+        # Short row
+        "2>0",
+    ],
+)
+def test_process_vpnc_skips_unknown_status(status: str) -> None:
+    """Test that a status without a matching client is skipped."""
+
+    vpn, _ = process_vpnc(
+        {
+            "vpnc_clientlist": "test&#62OpenVPN&#621&#62&#62&#621&#621",
+            "get_vpnc_status": f"2>0>1<{status}",
+        }
+    )
+
+    assert vpn[AsusVPNType.OPENVPN][1]["state"] == AsusVPNC.CONNECTED
+    assert vpn[AsusVPNType.OPENVPN][1]["vpnc_id"] == 1

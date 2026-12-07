@@ -492,7 +492,7 @@ def process_speedtest_last_step(
     return last_step
 
 
-def process_vpnc(  # noqa: C901
+def process_vpnc(  # noqa: C901, PLR0912
     data: dict[str, Any],
 ) -> tuple[dict[AsusVPNType, dict[int, Any]], str]:
     """Process VPNC data."""
@@ -540,7 +540,11 @@ def process_vpnc(  # noqa: C901
             if client == "":
                 continue
             part = client.split(">")
-            vpnc_id = safe_int(part[2])
+            # Format: state, error, vpnc_id
+            # Skip the status of a client missing from the client list
+            vpnc_id = safe_int(part[2]) if len(part) > 2 else None  # noqa: PLR2004
+            if vpnc_id not in vpnc:
+                continue
             state_code = safe_int(part[0])
             error_code = safe_int(part[1])
             vpnc[vpnc_id].update(
