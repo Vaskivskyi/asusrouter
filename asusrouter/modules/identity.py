@@ -27,6 +27,7 @@ from asusrouter.modules.endpoint.onboarding import (
     process as process_onboarding,
     read as read_onboarding,
 )
+from asusrouter.modules.endpoint.update_clients import is_hook_stub
 from asusrouter.modules.firmware import Firmware
 from asusrouter.modules.wlan import WLAN_TYPE, Wlan
 from asusrouter.tools import writers
@@ -85,6 +86,7 @@ class AsusDevice:  # pylint: disable=too-many-instance-attributes
     # Flags for device features
     aura: bool = False
     aura_zone: int = 0
+    client_list_hook: bool = False
     dsl: bool = False
     led: bool = False
     ookla: bool = False
@@ -123,8 +125,9 @@ async def collect_identity(
     identity["aimesh"] = "amas" in identity["services"]
 
     # Check endpoints
-    endpoints, onboarding = await _check_endpoints(api_query)
+    endpoints, onboarding, client_list_hook = await _check_endpoints(api_query)
     identity["endpoints"] = endpoints
+    identity["client_list_hook"] = client_list_hook
     _LOGGER.debug("Endpoints checked")
     # Manually assign Aura endpoint value
     identity["endpoints"][EndpointTools.AURA] = identity.get("aura", False)
@@ -212,7 +215,7 @@ def _read_nvram(data: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0912
 
 async def _check_endpoints(
     api_hook: Callable[..., Awaitable[Any]],
-) -> tuple[dict[EndpointType, bool], dict[str, Any]]:
+) -> tuple[dict[EndpointType, bool], dict[str, Any], bool]:
     """Check which endpoints are available."""
 
     endpoints: dict[EndpointType, bool] = {}
@@ -225,10 +228,18 @@ async def _check_endpoints(
         endpoints[endpoint] = result
         contents[endpoint] = content
 
+    # Newer FW have no client data in update_clients.asp,
+    # the client list is loaded via hook instead
+    client_list_hook = endpoints[Endpoint.UPDATE_CLIENTS] is True and (
+        is_hook_stub(contents[Endpoint.UPDATE_CLIENTS])
+    )
+    if client_list_hook:
+        endpoints[Endpoint.UPDATE_CLIENTS] = False
+
     onboarding = {}
     if endpoints[Endpoint.ONBOARDING] is True:
         onboarding = process_onboarding(
             read_onboarding(contents[Endpoint.ONBOARDING])
         ).get(AsusData.AIMESH, {})
 
-    return (endpoints, onboarding)
+    return (endpoints, onboarding, client_list_hook)

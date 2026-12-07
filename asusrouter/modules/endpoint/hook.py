@@ -56,6 +56,7 @@ from .hook_const import (
     MAP_WIREGUARD_CLIENT,
     MAP_WIREGUARD_SERVER,
 )
+from .update_clients import process_hook as process_clients_hook
 
 REQUIRE_HISTORY = True
 REQUIRE_WLAN = True
@@ -83,6 +84,10 @@ def process(data: dict[str, Any]) -> dict[AsusData, Any]:  # noqa: C901, PLR0912
     # Aura
     if "ledg_scheme" in data:
         state[AsusData.AURA] = process_aura(data)
+
+    # Clients, when update_clients.asp has no data
+    if "get_clientlist" in data:
+        state.update(process_clients_hook(data))
 
     # CPU
     if "cpu_usage" in data:

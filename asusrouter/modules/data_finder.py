@@ -67,9 +67,10 @@ class AsusDataFinder:
 
 
 # A constant list of requests for fetching data
-ASUSDATA_REQUEST = {
+ASUSDATA_REQUEST: dict[str, list[tuple[str, ...]]] = {
     "devices": [
         ("get_clientlist", ""),
+        ("get_clientlist_from_json_database", ""),
     ],
     "main": [
         ("cpu_usage", "appobj"),
