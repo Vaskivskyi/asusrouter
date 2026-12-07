@@ -48,8 +48,9 @@ def process(data: dict[str, Any]) -> dict[AsusData, Any]:
     }
 
     # Client list
-    clients = {}
+    clients: dict[str, dict[str, Any]] = {}
     client_list = data.get("get_allclientlist", [{}])[0]
+    depth = _wired_depth(client_list)
     for node in client_list:
         for connection in client_list[node]:
             convert = process_connection(connection)
@@ -67,11 +68,69 @@ def process(data: dict[str, Any]) -> dict[AsusData, Any]:
                         "rssi", None
                     ),
                 }
+                # A client can be listed by more than one unit.
+                # Keep the entry of the unit it is connected to
+                existing = clients.get(mac)
+                if existing and _rank(existing, depth) > _rank(
+                    description, depth
+                ):
+                    continue
                 clients[mac] = description
 
     state[AsusData.CLIENTS] = clients
 
     return state
+
+
+def _wired_depth(client_list: dict[str, Any]) -> dict[str, int]:
+    """Get the depth of each unit in the wired AiMesh tree.
+
+    A unit on a cable is listed in `wired_mac` of every unit above it,
+    so its depth is the longest chain of units listing it.
+    The router and units without a wired parent are at 0.
+    """
+
+    units = {str(node).upper() for node in client_list}
+    listed_by: dict[str, set[str]] = {}
+    for node, connections in client_list.items():
+        wired = (
+            connections.get("wired_mac")
+            if isinstance(connections, dict)
+            else None
+        )
+        if not isinstance(wired, dict):
+            continue
+        for mac in wired:
+            unit = str(mac).upper()
+            if unit in units and unit != str(node).upper():
+                listed_by.setdefault(unit, set()).add(str(node).upper())
+
+    def depth_of(unit: str, seen: frozenset[str]) -> int:
+        # `seen` stops the walk on a loop
+        return max(
+            (
+                1 + depth_of(parent, seen | {unit})
+                for parent in listed_by.get(unit, set()) - seen
+            ),
+            default=0,
+        )
+
+    return {unit: depth_of(unit, frozenset()) for unit in units}
+
+
+def _rank(
+    description: dict[str, Any], depth: dict[str, int]
+) -> tuple[bool, int]:
+    """Rank an entry of a client listed by more than one unit.
+
+    A unit also lists the clients of the units wired behind it as its own
+    wired clients. So a Wi-Fi entry wins over a wired one, and of two wired
+    entries the one of the unit further down the tree wins.
+    """
+
+    if description.get("connection_type"):
+        return (True, 0)
+    return (False, depth.get(str(description.get("node")).upper(), 0))
 
 
 def process_aimesh_node(data: dict[str, Any]) -> AiMeshDevice:
