@@ -56,9 +56,14 @@ from .hook_const import (
     MAP_WIREGUARD_CLIENT,
     MAP_WIREGUARD_SERVER,
 )
+from .update_clients import process_hook as process_clients_hook
 
 REQUIRE_HISTORY = True
 REQUIRE_WLAN = True
+
+# Fields of a port forwarding rule: name, external port, IP, port, protocol,
+# source IP
+PF_RULE_FIELDS = 6
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -79,6 +84,10 @@ def process(data: dict[str, Any]) -> dict[AsusData, Any]:  # noqa: C901, PLR0912
     # Aura
     if "ledg_scheme" in data:
         state[AsusData.AURA] = process_aura(data)
+
+    # Clients, when update_clients.asp has no data
+    if "get_clientlist" in data:
+        state.update(process_clients_hook(data))
 
     # CPU
     if "cpu_usage" in data:
@@ -382,7 +391,9 @@ def process_port_forwarding(data: dict[str, Any]) -> dict[str, Any]:
         for rule in rule_list:
             if rule == "":
                 continue
+            # Older FW omit trailing empty fields (e.g. source IP)
             part = rule.split("&#62")
+            part += [""] * (PF_RULE_FIELDS - len(part))
             rules.append(
                 PortForwardingRule(
                     name=safe_return(part[0]),
@@ -486,7 +497,7 @@ def process_speedtest_last_step(
     return last_step
 
 
-def process_vpnc(  # noqa: C901
+def process_vpnc(  # noqa: C901, PLR0912
     data: dict[str, Any],
 ) -> tuple[dict[AsusVPNType, dict[int, Any]], str]:
     """Process VPNC data."""
@@ -534,7 +545,11 @@ def process_vpnc(  # noqa: C901
             if client == "":
                 continue
             part = client.split(">")
-            vpnc_id = safe_int(part[2])
+            # Format: state, error, vpnc_id
+            # Skip the status of a client missing from the client list
+            vpnc_id = safe_int(part[2]) if len(part) > 2 else None  # noqa: PLR2004
+            if vpnc_id not in vpnc:
+                continue
             state_code = safe_int(part[0])
             error_code = safe_int(part[1])
             vpnc[vpnc_id].update(

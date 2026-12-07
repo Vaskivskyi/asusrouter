@@ -25,11 +25,37 @@ LEGACY_WLAN: dict[str, int] = {
     "5g_2": 3,
 }
 
+# Newer FW serve a stub here, the page loads the client list via hook
+HOOK_STUB = "httpApi.hookGet"
+
+
+def is_hook_stub(content: Any) -> bool:
+    """Check whether the page has no data and loads it via hook."""
+
+    return isinstance(content, str) and HOOK_STUB in content
+
+
+def process_hook(data: dict[str, Any]) -> dict[AsusData, Any]:
+    """Process the client list received via hook."""
+
+    live = data.get("get_clientlist")
+    historic = data.get("get_clientlist_from_json_database")
+    return process(
+        {
+            "fromNetworkmapd": [live if isinstance(live, dict) else {}],
+            "nmpClient": [historic if isinstance(historic, dict) else {}],
+        }
+    )
+
 
 def read(content: str, **kwargs: Any) -> dict[str, Any]:
     """Read update clients data."""
 
     update_clients: dict[str, Any] = {}
+
+    if is_hook_stub(content):
+        _LOGGER.debug("No client data in the page, it loads via hook")
+        return update_clients
 
     # Our JSON data is between `originData =` and `networkmap_fullscan = `
     regex = re.compile(r"originData = (.*)networkmap_fullscan = ")

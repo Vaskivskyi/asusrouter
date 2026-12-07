@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools==80.9.0"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name            = "asusrouter"
-version         = "1.21.3"
+version         = "1.21.4"
 license         = "Apache-2.0"
 requires-python = ">=3.11.0"
 readme          = "README.md"
@@ -19,6 +19,7 @@ classifiers     = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Libraries",
 ]
 dependencies    = [
