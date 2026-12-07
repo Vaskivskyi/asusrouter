@@ -34,6 +34,20 @@ CONST_FREQ = [
     "6g",
 ]
 
+# Backhaul of a node by `re_path`
+RE_PATH_WIRED = {1, 16, 32, 64}
+RE_PATH_WIRELESS = {
+    2: "2g",
+    4: "5g",
+    6: "5g",
+    8: "5g",
+    10: "5g",
+    128: "6g",
+}
+# On tri-band devices re_path 8 is the second 5 GHz radio
+RE_PATH_5G_SECONDARY = 8
+BAND_NUM_TRI = "3"
+
 
 def process(data: dict[str, Any]) -> dict[AsusData, Any]:
     """Process the onboarding data."""
@@ -144,9 +158,25 @@ def process_aimesh_node(data: dict[str, Any]) -> AiMeshDevice:
 
     # Get the parent data
     parent = {}
-    for el in CONST_FREQ:
+    # `re_path` is the backhaul in use. `pap*` can be set for other bands too
+    re_path = safe_int(data.get("re_path"))
+    band = RE_PATH_WIRELESS.get(re_path) if re_path is not None else None
+    if re_path in RE_PATH_WIRED:
+        # Wired backhaul has no parent AP
+        bands = []
+    elif band:
+        # Fall back to the first set band if the backhaul one is empty
+        bands = [band, *CONST_FREQ]
+    else:
+        bands = CONST_FREQ
+    for el in bands:
         if f"pap{el}" in data and data[f"pap{el}"] != "":
             parent["connection"] = CONST_AP[el]
+            if (
+                re_path == RE_PATH_5G_SECONDARY
+                and str(data.get("band_num")) == BAND_NUM_TRI
+            ):
+                parent["connection"] = CONST_AP["5g1"]
             parent["mac"] = data[f"pap{el}"]
             parent["rssi"] = safe_return(data.get(f"rssi{el}"))
             parent["ssid"] = safe_return(data.get(f"pap{el}_ssid"))
