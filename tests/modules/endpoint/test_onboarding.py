@@ -315,3 +315,41 @@ def test_process_connection(
 
     result = process_connection(data)
     assert result == expected
+
+
+# Node with a parent AP recorded on every band
+DATA_NODE_PAP = {
+    "pap2g": "00:00:00:00:00:21",
+    "pap5g": "00:00:00:00:00:51",
+    "pap6g": "00:00:00:00:00:61",
+}
+
+
+@pytest.mark.parametrize(
+    ("extra", "connection"),
+    [
+        # No re_path: first set band
+        ({}, "2ghz"),
+        ({"re_path": "0"}, "2ghz"),
+        # Wireless backhaul
+        ({"re_path": "2"}, "2ghz"),
+        ({"re_path": "4"}, "5ghz"),
+        ({"re_path": "8"}, "5ghz"),
+        ({"re_path": "8", "band_num": "3"}, "5ghz2"),
+        ({"re_path": "128"}, "6ghz"),
+        # Backhaul band without a parent AP: first set band
+        ({"re_path": "128", "pap6g": ""}, "2ghz"),
+        # Wired backhaul
+        ({"re_path": "1"}, None),
+        ({"re_path": "64"}, None),
+    ],
+)
+def test_process_aimesh_node_backhaul(
+    extra: dict[str, str], connection: str | None
+) -> None:
+    """Test the parent connection follows the backhaul in use."""
+
+    result = process_aimesh_node({**DATA_NODE_PAP, **extra})
+
+    assert result.parent is not None
+    assert result.parent.get("connection") == connection
