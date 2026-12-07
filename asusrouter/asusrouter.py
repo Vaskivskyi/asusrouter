@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from copy import copy
 from datetime import UTC, datetime, timedelta
 import json
 import logging
@@ -88,6 +89,14 @@ from asusrouter.tools.readers import merge_dicts
 from asusrouter.tools.types import ARCallbackType
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _resolve_alias(datatype: AsusData) -> AsusData:
+    """Follow the data map aliases to the datatype that is fetched."""
+
+    while isinstance(target := ASUSDATA_MAP.get(datatype), AsusData):
+        datatype = target
+    return datatype
 
 
 class AsusRouter:
@@ -526,26 +535,22 @@ class AsusRouter:
             return None
 
         # Get the map
-        data_map = ASUSDATA_MAP.get(datatype)
-        # Consider aliases
-        while isinstance(data_map, AsusData):
-            data_map = ASUSDATA_MAP.get(data_map)
+        data_map = ASUSDATA_MAP.get(_resolve_alias(datatype))
         # Check if we have a map
         if not isinstance(data_map, AsusDataFinder):
             _LOGGER.debug("No map found for %s", datatype)
             return None
 
-        # Check if endpoints are available
-        for endpoint in data_map.endpoint:
-            # Check endpoint availability in identity
-            if self._identity.endpoints and self._identity.endpoints.get(
+        # Keep only the endpoints available in identity.
+        # Work on a copy, the map is shared by all instances
+        endpoints = self._identity.endpoints
+        if endpoints:
+            data_map = copy(data_map)
+            data_map.endpoint = [
                 endpoint
-            ) in (
-                False,
-                None,
-            ):
-                # Remove the endpoint from the map
-                data_map.endpoint.remove(endpoint)
+                for endpoint in data_map.endpoint
+                if endpoints.get(endpoint) not in (False, None)
+            ]
 
         _LOGGER.debug("Endpoints to check: %s", data_map.endpoint)
 
@@ -814,6 +819,13 @@ class AsusRouter:
         # Check if we have a state object for this data
         self._check_state(datatype)
 
+        # Aliases share one request with their target. Fetch via the target,
+        # so parallel calls wait for one request instead of sending another
+        target = _resolve_alias(datatype)
+        if target != datatype:
+            await self.async_get_data(target, force=force, **kwargs)
+            return self._return_state(datatype, **kwargs)
+
         # If state object is active, wait for it to finish and return the data
         if self._state[datatype].active:
             try:
@@ -847,100 +859,104 @@ class AsusRouter:
         # Mark the data as active
         self._state[datatype].start()
 
-        # Check prerequisites
-        await self._check_prerequisites(datatype)
-
-        # Get the data finder
-        data_finder = self._where_to_get_data(datatype)
-
-        # Check if we have a data finder
-        if not data_finder:
-            _LOGGER.debug("No data finder for %s", datatype)
-            return {}
-
-        # The data we are looking for
-        data = {}
-        result: dict[AsusData, Any] = {}
-
         try:
-            for endpoint in data_finder.endpoint:
-                # Get the data from the endpoint
-                request = "hook=" if endpoint == Endpoint.HOOK else ""
-                for item in data_finder.request:
-                    key, value = item
-                    request += f"{key}({value});"
-                if data_finder.method:
-                    argument = self._get_attribute(data_finder.arguments)
-                    request += (
-                        data_finder.method(argument)
-                        if argument
-                        else data_finder.method()
+            # Check prerequisites
+            await self._check_prerequisites(datatype)
+
+            # Get the data finder
+            data_finder = self._where_to_get_data(datatype)
+
+            # Check if we have a data finder
+            if not data_finder:
+                _LOGGER.debug("No data finder for %s", datatype)
+                return {}
+
+            # The data we are looking for
+            data = {}
+            result: dict[AsusData, Any] = {}
+
+            try:
+                for endpoint in data_finder.endpoint:
+                    # Get the data from the endpoint
+                    request = "hook=" if endpoint == Endpoint.HOOK else ""
+                    for item in data_finder.request:
+                        key, value = item
+                        request += f"{key}({value});"
+                    if data_finder.method:
+                        argument = self._get_attribute(data_finder.arguments)
+                        request += (
+                            data_finder.method(argument)
+                            if argument
+                            else data_finder.method()
+                        )
+                    # Check that we are not fetching this data already
+
+                    # Add the request from kwargs
+                    kw_request = kwargs.get("request", {})
+                    if isinstance(kw_request, dict):
+                        for key, value in kw_request.items():
+                            request += f"{key}={value};"
+                        # Remove trailing symbol
+                        request = request[:-1]
+
+                    # Fetch the data
+                    data = await self.async_api_load(endpoint, request)
+
+                    # Make sure, identity is available
+                    if not self._identity:
+                        self._identity = await self.async_get_identity()
+
+                    processed = process(
+                        endpoint,
+                        data,
+                        self._state,
+                        self._identity.firmware,
+                        self._identity.wlan,
                     )
-                # Check that we are not fetching this data already
 
-                # Add the request from kwargs
-                kw_request = kwargs.get("request", {})
-                if isinstance(kw_request, dict):
-                    for key, value in kw_request.items():
-                        request += f"{key}={value};"
-                    # Remove trailing symbol
-                    request = request[:-1]
+                    # Check whether data should be dropped
+                    to_drop = []
+                    for key, value in processed.items():
+                        if self._drop_data(key, endpoint):
+                            to_drop.append(key)
+                    for key in to_drop:
+                        processed.pop(key, None)
 
-                # Fetch the data
-                data = await self.async_api_load(endpoint, request)
+                    result = merge_dicts(result, processed)
 
-                # Make sure, identity is available
-                if not self._identity:
-                    self._identity = await self.async_get_identity()
+                    # Check if we have data and data finder merge is ANY
+                    if result and data_finder.merge == AsusDataMerge.ANY:
+                        break
 
-                processed = process(
-                    endpoint,
-                    data,
-                    self._state,
-                    self._identity.firmware,
-                    self._identity.wlan,
-                )
+                # Save the data state
+                for key, value in result.items():
+                    # Transform data if needed
+                    transformed_value = self._transform_data(key, value)
+                    # Save the data
+                    result[key] = transformed_value
+                    # Update the state
+                    if key not in self._state:
+                        self._state[key] = AsusDataState()
+                    self._state[key].update(transformed_value)
+            except (AsusRouterConnectionError, AsusRouterDataError):
+                return self._return_state(datatype, **kwargs)
 
-                # Check whether data should be dropped
-                to_drop = []
-                for key, value in processed.items():
-                    if self._drop_data(key, endpoint):
-                        to_drop.append(key)
-                for key in to_drop:
-                    processed.pop(key, None)
+            # Check flags
+            await self._check_flags()
 
-                result = merge_dicts(result, processed)
+            # Check postrequisites
+            await self._check_postrequisites(datatype)
 
-                # Check if we have data and data finder merge is ANY
-                if result and data_finder.merge == AsusDataMerge.ANY:
-                    break
-
-            # Save the data state
-            for key, value in result.items():
-                # Transform data if needed
-                transformed_value = self._transform_data(key, value)
-                # Save the data
-                result[key] = transformed_value
-                # Update the state
-                if key not in self._state:
-                    self._state[key] = AsusDataState()
-                self._state[key].update(transformed_value)
-        except (AsusRouterConnectionError, AsusRouterDataError):
+            # Return the data we were looking for
+            _LOGGER.debug(
+                "Returning data for `%s` with object type `%s`",
+                datatype,
+                type(self._state[datatype].data),
+            )
             return self._return_state(datatype, **kwargs)
-
-        # Check flags
-        await self._check_flags()
-
-        # Check postrequisites
-        await self._check_postrequisites(datatype)
-
-        # Return the data we were looking for
-        _LOGGER.debug(
-            "Returning data for `%s` with object type `%s`",
-            datatype,
-            type(self._state[datatype].data),
-        )
-        return self._return_state(datatype, **kwargs)
+        finally:
+            # Never leave the state active, or later calls wait for it
+            self._state[datatype].stop()
 
     # ---------------------------
     # Service-related methods -->
