@@ -2,7 +2,9 @@
 
 import pytest
 
+from asusrouter.modules.data import AsusData
 from asusrouter.modules.endpoint.hook import (
+    process,
     process_port_forwarding,
     process_vpnc,
     read,
@@ -81,3 +83,17 @@ def test_process_vpnc_skips_unknown_status(status: str) -> None:
 
     assert vpn[AsusVPNType.OPENVPN][1]["state"] == AsusVPNC.CONNECTED
     assert vpn[AsusVPNType.OPENVPN][1]["vpnc_id"] == 1
+
+
+def test_process_clients() -> None:
+    """Test that the client list received via hook is processed."""
+
+    mac = "00:00:00:00:00:01"
+    result = process(
+        {
+            "get_clientlist": {mac: {"name": "test"}},
+            "get_clientlist_from_json_database": {},
+        }
+    )
+
+    assert result[AsusData.CLIENTS] == {mac: {"name": "test"}}

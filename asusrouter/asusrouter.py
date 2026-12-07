@@ -40,6 +40,7 @@ from asusrouter.modules.data_finder import (
     ASUSDATA_ENDPOINT_APPEND,
     ASUSDATA_MAP,
     ASUSDATA_NVRAM,
+    ASUSDATA_REQUEST,
     AsusDataFinder,
     AsusDataMerge,
     add_conditional_data_alias,
@@ -363,6 +364,17 @@ class AsusRouter:
                 # remove_data_rule(AsusData.SPEEDTEST_HISTORY)
                 remove_data_rule(AsusData.SPEEDTEST_RESULT)
                 # remove_data_rule(AsusData.SPEEDTEST_SERVERS)
+
+            # Newer FW load the client list via hook
+            if self._identity.client_list_hook:
+                add_conditional_data_rule(
+                    AsusData.CLIENTS,
+                    AsusDataFinder(
+                        [Endpoint.ONBOARDING, Endpoint.HOOK],
+                        AsusDataMerge.ALL,
+                        request=ASUSDATA_REQUEST["devices"],
+                    ),
+                )
 
         # Return new identity
         return self._identity
@@ -878,10 +890,12 @@ class AsusRouter:
             try:
                 for endpoint in data_finder.endpoint:
                     # Get the data from the endpoint
-                    request = "hook=" if endpoint == Endpoint.HOOK else ""
-                    for item in data_finder.request:
-                        key, value = item
-                        request += f"{key}({value});"
+                    request = ""
+                    # Hook requests go to the hook endpoint only
+                    if endpoint == Endpoint.HOOK:
+                        request = "hook="
+                        for key, value in data_finder.request:
+                            request += f"{key}({value});"
                     if data_finder.method:
                         argument = self._get_attribute(data_finder.arguments)
                         request += (
