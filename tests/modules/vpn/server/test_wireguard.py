@@ -18,7 +18,7 @@ from asusrouter.tools.identifiers import IpInterface, Password
 # Server settings + one peer, mirroring the real (encoded) nvram shape
 _DATA: dict[str, Any] = {
     "wgs_enable": "1",
-    "wgs_addr": "10.55.0.1/24",
+    "wgs_addr": "10.9.0.1/24",
     "wgs_port": "443",
     "wgs_dns": "1",
     "wgs_nat6": "1",
@@ -29,8 +29,8 @@ _DATA: dict[str, Any] = {
     "wgs_priv": "PRIVKEYVALUE=",
     "wgs1_c1_enable": "1",
     "wgs1_c1_name": "My%2FPeer",
-    "wgs1_c1_addr": "10%2E55%2E0%2E24%2F32",
-    "wgs1_c1_aips": "10%2E55%2E0%2E24%2F32",
+    "wgs1_c1_addr": "10%2E9%2E0%2E24%2F32",
+    "wgs1_c1_aips": "10%2E9%2E0%2E24%2F32",
     "wgs1_c1_caips": "0%2E0%2E0%2E0%2F0",
     wg.HOOK.value: {"client_status": [{"index": 1, "status": 1}]},
 }
@@ -140,7 +140,7 @@ class TestTranslate:
         server = wg.translate(_DATA)[wg.UNIT]
 
         assert server[ARVpnServerField.ENABLED] is True
-        assert server[ARVpnServerField.ADDRESS] == IpInterface("10.55.0.1/24")
+        assert server[ARVpnServerField.ADDRESS] == IpInterface("10.9.0.1/24")
         assert server[ARVpnServerField.PORT] == 443
         assert server[ARVpnServerField.ALLOW_DNS] is True
         assert server[ARVpnServerField.PSK] is True
@@ -148,9 +148,11 @@ class TestTranslate:
         assert server[ARVpnServerField.PUBLIC_KEY] == "PUBKEYVALUE="
         assert isinstance(server[ARVpnServerField.PRIVATE_KEY], Password)
 
-        peer = server[ARVpnServerField.CLIENTS][0]
+        # Peers keyed by their nvram slot
+        assert list(server[ARVpnServerField.CLIENTS]) == [1]
+        peer = server[ARVpnServerField.CLIENTS][1]
         assert peer[ARVpnPeerField.NAME] == "My/Peer"
-        assert peer[ARVpnPeerField.ADDRESS] == [IpInterface("10.55.0.24/32")]
+        assert peer[ARVpnPeerField.ADDRESS] == [IpInterface("10.9.0.24/32")]
         assert peer[ARVpnPeerField.CLIENT_ALLOWED_IPS] == [
             IpInterface("0.0.0.0/0")
         ]

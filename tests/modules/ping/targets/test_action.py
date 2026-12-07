@@ -142,10 +142,8 @@ class TestAction:
     def test_accepts_single_string(self) -> None:
         """A bare IP string is treated as one target, not iterated."""
 
-        action = ARPingTargetsAction(
-            op=ARActionType.ADD, targets="192.168.55.21"
-        )
-        assert action.targets == [target("target", "192.168.55.21")]
+        action = ARPingTargetsAction(op=ARActionType.ADD, targets="192.0.2.21")
+        assert action.targets == [target("target", "192.0.2.21")]
 
     def test_accepts_single_ip(self) -> None:
         """A bare IP is treated as one target."""
