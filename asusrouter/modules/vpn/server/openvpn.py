@@ -245,10 +245,10 @@ def _settings(data: dict[str, Any]) -> dict[ARVpnServerField, Any]:
     return read_table(data, _SETTINGS)
 
 
-def _clients(raw: Any) -> list[dict[ARVpnPeerField, Any]]:
+def _clients(raw: Any) -> dict[str, dict[ARVpnPeerField, Any]]:
     """Parse the `<username>password` account list of the active unit."""
 
-    clients: list[dict[ARVpnPeerField, Any]] = []
+    clients: dict[str, dict[ARVpnPeerField, Any]] = {}
     for parts in split_table(raw):
         name = raw_to_str(parts[0])
         if name is None:
@@ -257,29 +257,19 @@ def _clients(raw: Any) -> list[dict[ARVpnPeerField, Any]]:
         password = Password.from_value_safe(get_field(parts, 1))
         if password is not None:
             client[ARVpnPeerField.PASSWORD] = password
-        clients.append(client)
+        clients[name] = client
 
     return clients
 
 
 def _apply_status(
-    clients: list[dict[ARVpnPeerField, Any]],
+    clients: dict[str, dict[ARVpnPeerField, Any]],
     connected: dict[str, dict[ARVpnPeerField, Any]],
-) -> list[dict[ARVpnPeerField, Any]]:
+) -> dict[str, dict[ARVpnPeerField, Any]]:
     """Enrich connected accounts, and add connected clients not in the list."""
 
-    for client in clients:
-        name = client.get(ARVpnPeerField.NAME)
-        live = connected.get(name) if isinstance(name, str) else None
-        if live is not None:
-            client.update(live)
-
-    listed = {client.get(ARVpnPeerField.NAME) for client in clients}
-    clients.extend(
-        {ARVpnPeerField.NAME: name, **live}
-        for name, live in sorted(connected.items())
-        if name not in listed
-    )
+    for name, live in sorted(connected.items()):
+        clients.setdefault(name, {ARVpnPeerField.NAME: name}).update(live)
 
     return clients
 

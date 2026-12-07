@@ -63,7 +63,7 @@ class ARVpnServerField(FromStrMixin, StrEnum):
     UNKNOWN = UNKNOWN_MEMBER_STR
 
     # Common
-    CLIENTS = "clients"  # peers (WireGuard) or connected accounts (OpenVPN)
+    CLIENTS = "clients"  # peers by slot (WireGuard) or accounts by username
     ENABLED = "enabled"
     ERRNO = "errno"
     PORT = "port"

@@ -36,8 +36,8 @@ _DATA: dict[str, Any] = {
     "vpn_server_r2": "192.168.1.55",
     "vpn_server_local": "10.8.0.1",
     "vpn_server_remote": "10.8.0.2",
-    # HTML-encoded `<Surfie>` account
-    "vpn_serverx_clientlist": "&#60Surfie&#62",
+    # HTML-encoded `<dave>` account
+    "vpn_serverx_clientlist": "&#60dave&#62",
 }
 
 
@@ -74,9 +74,9 @@ def _live(vpn_ip: str, remote_ip: str, port: int) -> dict[ARVpnPeerField, Any]:
         pytest.param(
             (
                 '<?xml version="1.0" ?>\n<vpnserver>\n'
-                "192.168.55.23:15620 10.8.0.2 Surfie\n\n</vpnserver>"
+                "203.0.113.23:15620 10.8.0.2 dave\n\n</vpnserver>"
             ),
-            {"Surfie": _live("10.8.0.2", "192.168.55.23", 15620)},
+            {"dave": _live("10.8.0.2", "203.0.113.23", 15620)},
             id="one",
         ),
         pytest.param(
@@ -131,21 +131,22 @@ class TestClients:
         """An encoded `<user>pass` list parses to name + password."""
 
         result = ovpn._clients("&#60alice&#62secret&#60bob&#62")
-        assert result[0][ARVpnPeerField.NAME] == "alice"
-        assert isinstance(result[0][ARVpnPeerField.PASSWORD], Password)
-        assert result[1][ARVpnPeerField.NAME] == "bob"
-        assert ARVpnPeerField.PASSWORD not in result[1]
+        assert list(result) == ["alice", "bob"]
+        assert result["alice"][ARVpnPeerField.NAME] == "alice"
+        assert isinstance(result["alice"][ARVpnPeerField.PASSWORD], Password)
+        assert result["bob"][ARVpnPeerField.NAME] == "bob"
+        assert ARVpnPeerField.PASSWORD not in result["bob"]
 
     def test_empty(self) -> None:
         """An empty list yields nothing."""
 
-        assert ovpn._clients("") == []
-        assert ovpn._clients(None) == []
+        assert ovpn._clients("") == {}
+        assert ovpn._clients(None) == {}
 
     def test_skips_account_without_name(self) -> None:
         """An account row without a name is dropped."""
 
-        assert ovpn._clients("&#60&#62secret") == []
+        assert ovpn._clients("&#60&#62secret") == {}
 
 
 class TestLiveFields:
@@ -154,15 +155,15 @@ class TestLiveFields:
     def test_full(self) -> None:
         """Address and remote (ip:port) map to typed fields."""
 
-        fields = ovpn._live_fields("10.8.0.2", "192.168.55.23:15620")
-        assert fields == _live("10.8.0.2", "192.168.55.23", 15620)
+        fields = ovpn._live_fields("10.8.0.2", "203.0.113.23:15620")
+        assert fields == _live("10.8.0.2", "203.0.113.23", 15620)
 
     def test_remote_without_port(self) -> None:
         """A remote with no port maps only the address."""
 
-        fields = ovpn._live_fields("10.8.0.2", "192.168.55.23")
+        fields = ovpn._live_fields("10.8.0.2", "203.0.113.23")
         assert fields[ARVpnPeerField.REMOTE_ADDRESS] == IpAddress(
-            "192.168.55.23"
+            "203.0.113.23"
         )
         assert ARVpnPeerField.REMOTE_PORT not in fields
 
@@ -178,7 +179,10 @@ class TestApplyStatus:
     def test_marks_and_appends(self) -> None:
         """Listed accounts are enriched; unlisted connected are appended."""
 
-        clients = [{ARVpnPeerField.NAME: "alice"}]
+        clients = {
+            "alice": {ARVpnPeerField.NAME: "alice"},
+            "bob": {ARVpnPeerField.NAME: "bob"},
+        }
         connected = {
             "alice": dict(_LIVE),
             "carol": {
@@ -188,9 +192,11 @@ class TestApplyStatus:
         }
         result = ovpn._apply_status(clients, connected)
 
-        assert result[0][ARVpnPeerField.STATE] is ARVpnState.CONNECTED
-        assert result[1][ARVpnPeerField.NAME] == "carol"
-        assert result[1][ARVpnPeerField.ADDRESS] == [
+        assert list(result) == ["alice", "bob", "carol"]
+        assert result["alice"][ARVpnPeerField.STATE] is ARVpnState.CONNECTED
+        assert ARVpnPeerField.STATE not in result["bob"]
+        assert result["carol"][ARVpnPeerField.NAME] == "carol"
+        assert result["carol"][ARVpnPeerField.ADDRESS] == [
             IpInterface("10.8.0.5/32")
         ]
 
@@ -213,9 +219,7 @@ class TestTranslate:
         assert server[ARVpnServerField.DHCP] is True
         assert server[ARVpnServerField.POOL_START] == IpAddress("192.168.1.50")
         assert server[ARVpnServerField.LOCAL_ADDRESS] == IpAddress("10.8.0.1")
-        assert server[ARVpnServerField.CLIENTS][0][ARVpnPeerField.NAME] == (
-            "Surfie"
-        )
+        assert list(server[ARVpnServerField.CLIENTS]) == ["dave"]
 
     def test_inactive_unit_dropped(self) -> None:
         """The empty second unit is dropped from the result."""
@@ -241,9 +245,9 @@ class TestTranslate:
 
         data = dict(_DATA)
         data[ovpn.CLIENT_STATUS_KEY] = (
-            "<vpnserver>\n192.168.55.23:15620 10.8.0.2 Surfie\n</vpnserver>"
+            "<vpnserver>\n203.0.113.23:15620 10.8.0.2 dave\n</vpnserver>"
         )
-        client = ovpn.translate(data)[1][ARVpnServerField.CLIENTS][0]
+        client = ovpn.translate(data)[1][ARVpnServerField.CLIENTS]["dave"]
         assert client[ARVpnPeerField.STATE] is ARVpnState.CONNECTED
 
 

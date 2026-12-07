@@ -384,16 +384,16 @@ class TestIpInterface:
     def test_from_str_with_prefix(self) -> None:
         """A CIDR string keeps its prefix."""
 
-        iface = IpInterface.from_value("10.55.0.1/24")
-        assert str(iface) == "10.55.0.1/24"
+        iface = IpInterface.from_value("10.9.0.1/24")
+        assert str(iface) == "10.9.0.1/24"
         assert iface.prefixlen == 24
         assert iface.version == 4
-        assert iface.ip == IpAddress("10.55.0.1")
+        assert iface.ip == IpAddress("10.9.0.1")
 
     def test_from_str_without_prefix(self) -> None:
         """A bare address becomes a host interface."""
 
-        assert IpInterface.from_value("10.55.0.1").prefixlen == 32
+        assert IpInterface.from_value("10.9.0.1").prefixlen == 32
 
     def test_from_address_types(self) -> None:
         """IpAddress and stdlib address types collapse to host interfaces."""
@@ -453,7 +453,7 @@ class TestIpInterface:
 
         configure_key(b"A" * 32)
 
-        iface = IpInterface("10.55.0.1/24")
+        iface = IpInterface("10.9.0.1/24")
         masked = iface.mask()
 
         assert masked.prefixlen == 24

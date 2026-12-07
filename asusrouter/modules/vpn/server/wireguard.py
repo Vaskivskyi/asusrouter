@@ -172,11 +172,11 @@ def translate(data: dict[str, Any]) -> dict[int, dict[ARVpnServerField, Any]]:
         return {}
 
     status = _peer_status(data)
-    peers = [
-        peer
+    peers = {
+        index: peer
         for index in range(1, MAX_PEERS + 1)
         if (peer := _peer(data, index, status)) is not None
-    ]
+    }
     if peers:
         fields[ARVpnServerField.CLIENTS] = peers
 
