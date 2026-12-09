@@ -23,6 +23,7 @@ from asusrouter.modules.service.action import (
 from asusrouter.modules.vpn.client import wireguard
 from asusrouter.modules.vpn.enums import (
     ARVpnClientField,
+    ARVpnError,
     ARVpnProtocol,
     ARVpnState,
 )
@@ -103,6 +104,16 @@ def nvram_items() -> list[ARNvramItem]:
         items.append(ARNvramIndexSource(ARNvramIndexType.WGC_ENABLE, unit))
         items.extend(wireguard.nvram_items(unit))
     return items
+
+
+def read_errno(data: dict[str, Any], unit: int) -> ARVpnError | None:
+    """Read the OpenVPN error of a client unit."""
+
+    errno: ARVpnError | None = raw_convert(
+        data.get(ARNvramIndexType.VPN_CLIENT_ERRNO.key(unit)),
+        ARVpnError.from_value,
+    )
+    return errno
 
 
 def _clean(value: Any) -> str | None:
@@ -200,10 +211,7 @@ def _openvpn(
     if state is not None:
         fields[ARVpnClientField.STATE] = state
         if state is ARVpnState.ERROR:
-            errno = raw_convert(
-                data.get(ARNvramIndexType.VPN_CLIENT_ERRNO.key(unit)),
-                raw_to_int,
-            )
+            errno = read_errno(data, unit)
             if errno is not None:
                 fields[ARVpnClientField.STATE_REASON] = errno
 

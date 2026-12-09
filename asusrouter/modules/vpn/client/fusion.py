@@ -7,11 +7,19 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.common.command import ARService
+from asusrouter.modules.common.wan import ARWanStopReason
 from asusrouter.modules.endpoint.hooks import ARHook
-from asusrouter.modules.nvram import ARNvramItem, ARNvramType, nvram_arguments
-from asusrouter.modules.vpn.client import wireguard
+from asusrouter.modules.nvram import (
+    ARNvramIndexSource,
+    ARNvramIndexType,
+    ARNvramItem,
+    ARNvramType,
+    nvram_arguments,
+)
+from asusrouter.modules.vpn.client import classic, wireguard
 from asusrouter.modules.vpn.enums import (
     ARVpnClientField,
+    ARVpnError,
     ARVpnProtocol,
     ARVpnState,
 )
@@ -54,6 +62,11 @@ _STATE_MAP = {
     6: ARVpnState.ERROR,
 }
 
+# Protocols reporting the WAN stop reason (`vpnc{idx}_sbstate_t`)
+_WAN_REASON_PROTOCOLS = frozenset(
+    {ARVpnProtocol.IPSEC, ARVpnProtocol.L2TP, ARVpnProtocol.PPTP}
+)
+
 # clientlist string field -> profile field, converter
 _INFO: tuple[tuple[int, ARVpnClientField, Callable[[Any], Any]], ...] = (
     (_F_USERNAME, ARVpnClientField.USERNAME, Username.from_value_safe),
@@ -81,7 +94,12 @@ def nvram_items() -> list[ARNvramItem]:
         ARNvramType.VPNC_PPTP_OPTIONS,
         ARNvramType.VPNC_DEFAULT_WAN,
     ]
-    # OpenVPN client config is in the clientlist, WireGuard per unit
+    # OpenVPN client config is in the clientlist, its error per unit
+    items.extend(
+        ARNvramIndexSource(ARNvramIndexType.VPN_CLIENT_ERRNO, unit)
+        for unit in classic.UNITS
+    )
+    # WireGuard client config is per unit
     for unit in wireguard.UNITS:
         items.extend(wireguard.nvram_items(unit))
     return items
@@ -152,6 +170,21 @@ def _base_fields(
     return fields
 
 
+def _reason(
+    fields: dict[ARVpnClientField, Any], code: int | None, data: dict[str, Any]
+) -> ARVpnError | ARWanStopReason | None:
+    """Read why a profile failed, by its protocol."""
+
+    protocol = fields[ARVpnClientField.PROTOCOL]
+    # The status hook folds the OpenVPN error into conflict / auth only
+    if protocol is ARVpnProtocol.OPENVPN:
+        unit = fields.get(ARVpnClientField.UNIT)
+        return classic.read_errno(data, unit) if unit is not None else None
+    if protocol in _WAN_REASON_PROTOCOLS and code is not None:
+        return ARWanStopReason.from_value(code)
+    return None
+
+
 def _apply_routing(
     fields: dict[ARVpnClientField, Any], vpnc_idx: int, ctx: _Context
 ) -> None:
@@ -160,9 +193,11 @@ def _apply_routing(
     state = ctx.status.get(vpnc_idx)
     if state is not None:
         fields[ARVpnClientField.STATE] = state[0]
-        # The reason code is only meaningful for a failed connection
-        if state[0] is ARVpnState.ERROR and state[1] is not None:
-            fields[ARVpnClientField.STATE_REASON] = state[1]
+        # The reason is only meaningful for a failed connection
+        if state[0] is ARVpnState.ERROR:
+            reason = _reason(fields, state[1], ctx.data)
+            if reason is not None:
+                fields[ARVpnClientField.STATE_REASON] = reason
     if vpnc_idx in ctx.support:
         fields[ARVpnClientField.DEFAULT_WAN_SUPPORT] = ctx.support[vpnc_idx]
     if ctx.default_wan is not None:

@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
+from asusrouter.modules.common.wan import ARWanStopReason
 from asusrouter.modules.vpn.client import fusion, wireguard
 from asusrouter.modules.vpn.enums import (
     ARVpnClientField,
+    ARVpnError,
     ARVpnProtocol,
     ARVpnState,
 )
@@ -50,6 +54,7 @@ class TestNvramItems:
         keys = [item.as_hook()[1] for item in fusion.nvram_items()]
         assert "vpnc_clientlist" in keys
         assert "vpnc_default_wan" in keys
+        assert "vpn_client1_errno" in keys
         assert "wgc1_priv" in keys
         assert f"wgc{wireguard.UNITS[-1]}_nat" in keys
 
@@ -163,7 +168,22 @@ class TestTranslate:
         assert pptp[ARVpnClientField.ENABLED] is False
         assert pptp[ARVpnClientField.PPTP_OPTIONS] == "dhcp"
         assert pptp[ARVpnClientField.STATE] is ARVpnState.ERROR
-        assert pptp[ARVpnClientField.STATE_REASON] == 2
+        assert (
+            pptp[ARVpnClientField.STATE_REASON]
+            is ARWanStopReason.PPP_AUTH_FAIL
+        )
+
+    def test_openvpn_error_reason(self) -> None:
+        """A failed OpenVPN profile reads the full error of its unit."""
+
+        data = {
+            **_DATA,
+            "get_vpnc_status": "4&#622&#626",
+            "vpn_client3_errno": "6",
+        }
+        ovpn = fusion.translate(data)[ARVpnProtocol.OPENVPN][6]
+        assert ovpn[ARVpnClientField.STATE] is ARVpnState.ERROR
+        assert ovpn[ARVpnClientField.STATE_REASON] is ARVpnError.AUTHENTICATION
 
     def test_skips_empty_rows(self) -> None:
         """Empty clientlist rows are skipped without advancing protocols."""
@@ -250,18 +270,74 @@ class TestBaseFields:
         assert ARVpnClientField.USERNAME not in fields
 
 
+@pytest.mark.parametrize(
+    ("fields", "code", "data", "expected"),
+    [
+        # OpenVPN reads the full error of its unit, not the folded code
+        (
+            {
+                ARVpnClientField.PROTOCOL: ARVpnProtocol.OPENVPN,
+                ARVpnClientField.UNIT: 2,
+            },
+            2,
+            {"vpn_client2_errno": "4"},
+            ARVpnError.SSL,
+        ),
+        (
+            {
+                ARVpnClientField.PROTOCOL: ARVpnProtocol.OPENVPN,
+                ARVpnClientField.UNIT: 2,
+            },
+            1,
+            {"vpn_client2_errno": "3"},
+            ARVpnError.UNKNOWN,
+        ),
+        (
+            {
+                ARVpnClientField.PROTOCOL: ARVpnProtocol.OPENVPN,
+                ARVpnClientField.UNIT: 2,
+            },
+            1,
+            {},
+            None,
+        ),
+        ({ARVpnClientField.PROTOCOL: ARVpnProtocol.OPENVPN}, 1, {}, None),
+        (
+            {ARVpnClientField.PROTOCOL: ARVpnProtocol.L2TP},
+            1,
+            {},
+            ARWanStopReason.PPP_NO_RESPONSE,
+        ),
+        ({ARVpnClientField.PROTOCOL: ARVpnProtocol.IPSEC}, None, {}, None),
+        ({ARVpnClientField.PROTOCOL: ARVpnProtocol.WIREGUARD}, 0, {}, None),
+    ],
+)
+def test_reason(
+    fields: dict[ARVpnClientField, Any],
+    code: int | None,
+    data: dict[str, Any],
+    expected: Any,
+) -> None:
+    """The failure reason depends on the profile protocol."""
+
+    assert fusion._reason(fields, code, data) is expected
+
+
 class TestApplyRouting:
     """Tests for _apply_routing."""
 
     def test_error_with_reason(self) -> None:
         """A failed profile carries its reason; routing flags are set."""
 
-        fields: dict[ARVpnClientField, Any] = {}
+        fields: dict[ARVpnClientField, Any] = {
+            ARVpnClientField.PROTOCOL: ARVpnProtocol.PPTP
+        }
         ctx = _ctx({5: (ARVpnState.ERROR, 2)}, {5: True}, default_wan=5)
         fusion._apply_routing(fields, 5, ctx)
         assert fields == {
+            ARVpnClientField.PROTOCOL: ARVpnProtocol.PPTP,
             ARVpnClientField.STATE: ARVpnState.ERROR,
-            ARVpnClientField.STATE_REASON: 2,
+            ARVpnClientField.STATE_REASON: ARWanStopReason.PPP_AUTH_FAIL,
             ARVpnClientField.DEFAULT_WAN_SUPPORT: True,
             ARVpnClientField.DEFAULT_WAN: True,
         }

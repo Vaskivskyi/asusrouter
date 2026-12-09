@@ -10,6 +10,7 @@ from asusrouter.modules.vpn.client import (
 from asusrouter.modules.vpn.enums import (
     ARVpnCapability,
     ARVpnClientField,
+    ARVpnError,
     ARVpnPeerField,
     ARVpnProtocol,
     ARVpnRole,
@@ -28,6 +29,7 @@ __all__ = [
     "ARVpnClientField",
     "ARVpnClientSource",
     "ARVpnClientSourceUniversal",
+    "ARVpnError",
     "ARVpnPeerField",
     "ARVpnProtocol",
     "ARVpnRole",

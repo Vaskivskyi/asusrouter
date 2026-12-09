@@ -104,6 +104,21 @@ class ARVpnServerField(FromStrMixin, StrEnum):
     PUBLIC_KEY = "public_key"  # server public key (clients need it)
 
 
+class ARVpnError(FromIntMixin, IntEnum):
+    """OpenVPN client or server error (`vpn_*_errno`, FW `ovpn_errno_t`)."""
+
+    UNKNOWN = UNKNOWN_MEMBER
+
+    NONE = 0
+    IP_CONFLICT = 1
+    ROUTE_CONFLICT = 2
+    SSL = 4
+    DH = 5
+    AUTHENTICATION = 6
+    CONFIGURATION = 7
+    NETWORK = 8
+
+
 class ARVpnPeerField(FromStrMixin, StrEnum):
     """Keys of a VPN server peer entry (a WireGuard peer or an account)."""
 
