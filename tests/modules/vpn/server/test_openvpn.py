@@ -15,7 +15,12 @@ from asusrouter.modules.vpn.enums import (
     ARVpnState,
 )
 from asusrouter.modules.vpn.server import openvpn as ovpn
-from asusrouter.tools.identifiers import IpAddress, IpInterface, Password
+from asusrouter.tools.identifiers import (
+    IpAddress,
+    IpInterface,
+    Password,
+    Username,
+)
 from tests.helpers import make_identity
 
 # Server settings + one account, mirroring the real nvram shape
@@ -132,7 +137,8 @@ class TestClients:
         """An encoded `<user>pass` list parses to name + password."""
 
         result = ovpn._clients("&#60alice&#62secret&#60bob&#62")
-        assert list(result) == ["alice", "bob"]
+        assert list(result) == [Username("alice"), Username("bob")]
+        assert all(isinstance(name, Username) for name in result)
         assert result["alice"][ARVpnPeerField.NAME] == "alice"
         assert isinstance(result["alice"][ARVpnPeerField.PASSWORD], Password)
         assert result["bob"][ARVpnPeerField.NAME] == "bob"
@@ -181,15 +187,15 @@ class TestApplyStatus:
         """Listed accounts are enriched; unlisted connected are appended."""
 
         clients = {
-            "alice": {ARVpnPeerField.NAME: "alice"},
-            "bob": {ARVpnPeerField.NAME: "bob"},
+            Username("alice"): {ARVpnPeerField.NAME: "alice"},
+            Username("bob"): {ARVpnPeerField.NAME: "bob"},
         }
         connected = {
-            "alice": dict(_LIVE),
-            "carol": {
+            Username("carol"): {
                 **_LIVE,
                 ARVpnPeerField.ADDRESS: [IpInterface("10.8.0.5/32")],
             },
+            Username("alice"): dict(_LIVE),
         }
         result = ovpn._apply_status(clients, connected)
 
@@ -250,6 +256,23 @@ class TestTranslate:
         )
         client = ovpn.translate(data)[1][ARVpnServerField.CLIENTS]["dave"]
         assert client[ARVpnPeerField.STATE] is ARVpnState.CONNECTED
+
+    def test_connected_unlisted_accounts_sorted(self) -> None:
+        """Connected clients missing from the list are added by name."""
+
+        data = dict(_DATA)
+        data[ovpn.CLIENT_STATUS_KEY] = (
+            "<vpnserver>\n1.2.3.4:5 10.8.0.3 zed\n"
+            "1.2.3.4:6 10.8.0.4 amy\n</vpnserver>"
+        )
+        clients = ovpn.translate(data)[1][ARVpnServerField.CLIENTS]
+        assert list(clients) == [
+            Username("dave"),
+            Username("amy"),
+            Username("zed"),
+        ]
+        assert clients[Username("amy")][ARVpnPeerField.NAME] == "amy"
+        assert isinstance(clients[Username("amy")][ARVpnPeerField.NAME], str)
 
 
 _MODERN = ARFirmware(major=(3, 0, 0, 4), minor=388, build=0)
