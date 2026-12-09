@@ -10,7 +10,6 @@ import pytest
 from asusrouter.modules.port_forwarding.action import (
     ARPortForwardingAction,
     _by_unit,
-    _dedup_key,
     _is_complete,
     _norm,
     _spec_matches,
@@ -26,6 +25,7 @@ from asusrouter.modules.port_forwarding.enums import (
 from asusrouter.modules.port_forwarding.source import (
     PF_REQUEST,
     ARPortForwardingSourceUniversal,
+    rule_key,
     serialize_rules,
 )
 from asusrouter.tools.identifiers.ip import IpAddress
@@ -93,7 +93,14 @@ RULE_A_SRC: dict[ARPortForwardingField, Any] = {
 def _data(rules: list[dict[ARPortForwardingField, Any]] | None) -> AsyncMock:
     """Build a get-data callback for the given current rules."""
 
-    payload = None if rules is None else {_F.RULES: rules}
+    if rules is None:
+        return AsyncMock(return_value={ARPortForwardingSourceUniversal: None})
+
+    # Keyed like the read source, the first of duplicates wins
+    keyed: dict[str, dict[ARPortForwardingField, Any]] = {}
+    for rule in rules:
+        keyed.setdefault(rule_key(rule), rule)
+    payload = {_F.RULES: keyed}
     return AsyncMock(return_value={ARPortForwardingSourceUniversal: payload})
 
 
@@ -666,25 +673,6 @@ def test_norm(
     """Rule fields normalize to comparable strings."""
 
     assert _norm(field_, value) == expected
-
-
-@pytest.mark.parametrize(
-    ("first", "second", "same"),
-    [
-        pytest.param(RULE_A, RULE_A_DUP, True, id="duplicate"),
-        pytest.param(RULE_A, RULE_A_SRC, False, id="source"),
-        pytest.param(RULE_A, RULE_SECONDARY, False, id="unit"),
-        pytest.param(RULE_OTHER, dict(RULE_OTHER), True, id="other"),
-    ],
-)
-def test_dedup_key(
-    first: dict[ARPortForwardingField, Any],
-    second: dict[ARPortForwardingField, Any],
-    same: bool,
-) -> None:
-    """Rules forwarding the same port share a key."""
-
-    assert (_dedup_key(first) == _dedup_key(second)) is same
 
 
 @pytest.mark.parametrize(

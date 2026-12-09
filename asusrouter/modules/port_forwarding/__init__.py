@@ -13,17 +13,20 @@ from asusrouter.modules.port_forwarding.enums import (
     ARPortForwardingProtocol,
 )
 from asusrouter.modules.port_forwarding.source import (
+    DEFAULT_WAN_UNIT,
     PF_REQUEST,
     RULE_KEYS,
     ARPortForwardingSource,
     ARPortForwardingSourceUniversal,
     fetch_state,
     read_external,
+    rule_key,
     serialize_rules,
     translate_state,
 )
 
 __all__ = [
+    "DEFAULT_WAN_UNIT",
     "PF_REQUEST",
     "RULE_KEYS",
     "ARPortForwardingAction",
@@ -35,6 +38,7 @@ __all__ = [
     "ARPortForwardingSourceUniversal",
     "fetch_state",
     "read_external",
+    "rule_key",
     "run_action",
     "serialize_rules",
     "translate_state",

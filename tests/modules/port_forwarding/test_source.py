@@ -16,6 +16,7 @@ from asusrouter.modules.port_forwarding.source import (
     ARPortForwardingSourceUniversal,
     fetch_state,
     read_external,
+    rule_key,
     serialize_rules,
     translate_state,
 )
@@ -91,13 +92,13 @@ class TestTranslateState:
         )
         result = translate_state(data)
         assert result[ARPortForwardingField.STATE] is expected
-        assert result[ARPortForwardingField.RULES] == []
+        assert result[ARPortForwardingField.RULES] == {}
 
     def test_tcp_rule(self) -> None:
         """A standard TCP rule maps all columns."""
 
         result = translate_state({"vts_rulelist": _RULE_TCP})
-        [rule] = result[ARPortForwardingField.RULES]
+        [rule] = result[ARPortForwardingField.RULES].values()
 
         assert rule[ARPortForwardingField.NAME] == "Web"
         assert rule[ARPortForwardingField.PROTOCOL] is (
@@ -114,7 +115,7 @@ class TestTranslateState:
         """OTHER carries a protocol number, not an external port."""
 
         result = translate_state({"vts_rulelist": _RULE_OTHER})
-        [rule] = result[ARPortForwardingField.RULES]
+        [rule] = result[ARPortForwardingField.RULES].values()
 
         assert rule[ARPortForwardingField.PROTOCOL] is (
             ARPortForwardingProtocol.OTHER
@@ -128,14 +129,14 @@ class TestTranslateState:
 
         raw = "&#60x&#62abc&#62192.168.1.20&#62&#62OTHER&#62"
         result = translate_state({"vts_rulelist": raw})
-        [rule] = result[ARPortForwardingField.RULES]
+        [rule] = result[ARPortForwardingField.RULES].values()
         assert ARPortForwardingField.PROTOCOL_NUMBER not in rule
 
     def test_source_ip(self) -> None:
         """A source restriction parses to an interface; blank name drops."""
 
         result = translate_state({"vts_rulelist": _RULE_SOURCE})
-        [rule] = result[ARPortForwardingField.RULES]
+        [rule] = result[ARPortForwardingField.RULES].values()
 
         assert str(rule[ARPortForwardingField.SOURCE_IP]) == "10.0.0.0/24"
         assert ARPortForwardingField.NAME not in rule
@@ -146,14 +147,14 @@ class TestTranslateState:
 
         raw = "&#60x&#6280&#62nope&#628080&#62TCP&#62"
         result = translate_state({"vts_rulelist": raw})
-        [rule] = result[ARPortForwardingField.RULES]
+        [rule] = result[ARPortForwardingField.RULES].values()
         assert ARPortForwardingField.INTERNAL_IP not in rule
 
     def test_short_row(self) -> None:
         """A truncated row yields UNKNOWN protocol without raising."""
 
         result = translate_state({"vts_rulelist": "&#60x&#6280"})
-        [rule] = result[ARPortForwardingField.RULES]
+        [rule] = result[ARPortForwardingField.RULES].values()
         assert rule[ARPortForwardingField.PROTOCOL] is (
             ARPortForwardingProtocol.UNKNOWN
         )
@@ -165,13 +166,25 @@ class TestTranslateState:
             {"vts_rulelist": _RULE_TCP, "vts1_rulelist": _RULE_OTHER}
         )
         rules = result[ARPortForwardingField.RULES]
-        assert [r[ARPortForwardingField.WAN_UNIT] for r in rules] == [0, 1]
+        assert list(rules) == ["0_TCP_80", "1_OTHER_47"]
+        assert [r[ARPortForwardingField.WAN_UNIT] for r in rules.values()] == [
+            0,
+            1,
+        ]
+
+    def test_saved_duplicate(self) -> None:
+        """A saved duplicate of a rule is dropped, the first one kept."""
+
+        duplicate = "&#60Other&#6280&#62192.168.1.99&#62&#62TCP&#62"
+        result = translate_state({"vts_rulelist": _RULE_TCP + duplicate})
+        [rule] = result[ARPortForwardingField.RULES].values()
+        assert rule[ARPortForwardingField.NAME] == "Web"
 
     def test_non_string_list(self) -> None:
         """A non-string rule list contributes no rules."""
 
         result = translate_state({"vts_enable_x": "1", "vts_rulelist": 123})
-        assert result[ARPortForwardingField.RULES] == []
+        assert result[ARPortForwardingField.RULES] == {}
 
 
 class TestSerializeRules:
@@ -213,7 +226,7 @@ class TestSerializeRules:
             ARPortForwardingField.RULES
         ]
         decoded = raw.replace("&#60", "<").replace("&#62", ">")
-        assert serialize_rules(rules) == decoded
+        assert serialize_rules(list(rules.values())) == decoded
 
 
 @pytest.mark.parametrize(
@@ -246,3 +259,71 @@ def test_read_external(
     """OTHER rules use their protocol number, others the external port."""
 
     assert read_external(rule) == expected
+
+
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [
+        pytest.param(
+            {
+                ARPortForwardingField.NAME: "Web",
+                ARPortForwardingField.PROTOCOL: ARPortForwardingProtocol.TCP,
+                ARPortForwardingField.EXTERNAL_PORT: "80",
+                ARPortForwardingField.INTERNAL_IP: "192.168.1.10",
+            },
+            "0_TCP_80",
+            id="default_unit",
+        ),
+        pytest.param(
+            {
+                ARPortForwardingField.PROTOCOL: "udp",
+                ARPortForwardingField.EXTERNAL_PORT: "8000:8010",
+                ARPortForwardingField.WAN_UNIT: 1,
+            },
+            "1_UDP_8000:8010",
+            id="secondary",
+        ),
+        pytest.param(
+            {
+                ARPortForwardingField.PROTOCOL: ARPortForwardingProtocol.OTHER,
+                ARPortForwardingField.PROTOCOL_NUMBER: 47,
+            },
+            "0_OTHER_47",
+            id="other",
+        ),
+        pytest.param(
+            {
+                ARPortForwardingField.PROTOCOL: ARPortForwardingProtocol.TCP,
+                ARPortForwardingField.EXTERNAL_PORT: "80",
+                ARPortForwardingField.SOURCE_IP: "10.0.0.0/24",
+            },
+            "0_TCP_80_10.0.0.0/24",
+            id="source",
+        ),
+        pytest.param(
+            {
+                ARPortForwardingField.PROTOCOL: ARPortForwardingProtocol.TCP,
+                ARPortForwardingField.EXTERNAL_PORT: "80",
+                ARPortForwardingField.SOURCE_IP: "bad",
+            },
+            "0_TCP_80_bad",
+            id="source_raw",
+        ),
+        pytest.param(
+            {
+                ARPortForwardingField.PROTOCOL: ARPortForwardingProtocol.TCP,
+                ARPortForwardingField.EXTERNAL_PORT: "80",
+                ARPortForwardingField.SOURCE_IP: "",
+            },
+            "0_TCP_80",
+            id="source_blank",
+        ),
+        pytest.param({}, "0_unknown_", id="empty"),
+    ],
+)
+def test_rule_key(
+    rule: dict[ARPortForwardingField, Any], expected: str
+) -> None:
+    """A rule is keyed by WAN unit, protocol, external value and source."""
+
+    assert rule_key(rule) == expected

@@ -26,6 +26,9 @@ RULE_KEYS: dict[int, ARNvramType] = {
     1: ARNvramType.PORT_FORWARDING_LIST_SECONDARY,
 }
 
+# WAN unit of a rule that does not name one
+DEFAULT_WAN_UNIT = 0
+
 # Full NVRAM request for the port forwarding state, built once
 PF_REQUEST: tuple[ARNvramType, ...] = (KEY_STATE, *RULE_KEYS.values())
 
@@ -129,6 +132,26 @@ def read_external(
     return protocol, external
 
 
+def rule_key(rule: dict[ARPortForwardingField, Any]) -> str:
+    """Build the stable id of a rule from the fields the device keeps unique.
+
+    Mirrors the web UI's duplicate check - name, internal IP and internal port
+    are not part of it, since one external port maps to a single forward.
+    """
+
+    protocol, external = read_external(rule)
+    parts = [
+        str(rule.get(ARPortForwardingField.WAN_UNIT, DEFAULT_WAN_UNIT)),
+        str(protocol),
+        "" if external is None else str(external),
+    ]
+    source_ip = rule.get(ARPortForwardingField.SOURCE_IP)
+    if source_ip is not None and source_ip != "":
+        iface = IpInterface.from_value_safe(source_ip)
+        parts.append(str(iface) if iface is not None else str(source_ip))
+    return "_".join(parts)
+
+
 def _rule_columns(rule: dict[ARPortForwardingField, Any]) -> list[str]:
     """Serialize a rule dict back into its ordered nvram columns."""
 
@@ -164,9 +187,11 @@ def translate_state(
     if not isinstance(data, dict) or not data:
         return {}
 
-    rules: list[dict[ARPortForwardingField, Any]] = []
+    # Keyed by rule id, the first of saved duplicates wins
+    rules: dict[str, dict[ARPortForwardingField, Any]] = {}
     for wan_unit, key in RULE_KEYS.items():
-        rules.extend(_parse_rules(data.get(key), wan_unit))
+        for rule in _parse_rules(data.get(key), wan_unit):
+            rules.setdefault(rule_key(rule), rule)
 
     return {
         ARPortForwardingField.STATE: raw_to_bool(data.get(KEY_STATE)) or False,
@@ -182,12 +207,14 @@ ARCallReg.register_source(
 
 
 __all__ = [
+    "DEFAULT_WAN_UNIT",
     "PF_REQUEST",
     "RULE_KEYS",
     "ARPortForwardingSource",
     "ARPortForwardingSourceUniversal",
     "fetch_state",
     "read_external",
+    "rule_key",
     "serialize_rules",
     "translate_state",
 ]

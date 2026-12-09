@@ -19,10 +19,12 @@ from asusrouter.modules.port_forwarding.enums import (
     ARPortForwardingProtocol,
 )
 from asusrouter.modules.port_forwarding.source import (
+    DEFAULT_WAN_UNIT,
     PF_REQUEST,
     RULE_KEYS,
     ARPortForwardingSourceUniversal,
     read_external,
+    rule_key,
     serialize_rules,
 )
 from asusrouter.modules.service.action import (
@@ -64,7 +66,7 @@ class ARPortForwardingAction(ARAction):
 
 # Rule fields with a defined value when absent from a rule dict
 _FIELD_DEFAULTS: dict[ARPortForwardingField, Any] = {
-    ARPortForwardingField.WAN_UNIT: 0,
+    ARPortForwardingField.WAN_UNIT: DEFAULT_WAN_UNIT,
 }
 
 
@@ -104,35 +106,15 @@ def _spec_matches(
     )
 
 
-def _dedup_key(rule: ARPortForwardingRule) -> tuple[Any, ...]:
-    """Device identity of a rule: two with the same key forward the same port.
-
-    Mirrors the web UI's duplicate check - name, internal IP and internal port
-    are not part of it, since one external port maps to a single forward.
-    """
-
-    protocol, external = read_external(rule)
-
-    return (
-        _wan_unit(rule),
-        str(protocol),
-        "" if external is None else str(external),
-        _norm(
-            ARPortForwardingField.SOURCE_IP,
-            rule.get(ARPortForwardingField.SOURCE_IP),
-        ),
-    )
-
-
 def _dedup(
     rules: list[ARPortForwardingRule],
 ) -> list[ARPortForwardingRule]:
     """Drop duplicate rules, keeping the first occurrence of each."""
 
-    seen: set[tuple[Any, ...]] = set()
+    seen: set[str] = set()
     unique: list[ARPortForwardingRule] = []
     for rule in rules:
-        key = _dedup_key(rule)
+        key = rule_key(rule)
         if key in seen:
             continue
         seen.add(key)
@@ -185,7 +167,7 @@ async def _fetch_rules(
     )
     if not isinstance(data, dict):
         return None
-    return list(data.get(ARPortForwardingField.RULES, []))
+    return list(data.get(ARPortForwardingField.RULES, {}).values())
 
 
 async def _rules_arguments(
