@@ -225,7 +225,7 @@ async def _fetch_rules(
     )
     if not isinstance(data, dict):
         return None
-    return list(data.get(ARParentalControlField.RULES, []))
+    return list(data.get(ARParentalControlField.RULES, {}).values())
 
 
 def _resolve_set(

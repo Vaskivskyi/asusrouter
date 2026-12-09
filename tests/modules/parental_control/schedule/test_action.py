@@ -65,7 +65,8 @@ RULE_A_DUP = _rule("AA:AA:AA:AA:AA:AA", "A-again", _T.DISABLE)
 def _data(rules: list[dict[Any, Any]] | None) -> AsyncMock:
     """Build a get-data callback for the given current rules."""
 
-    payload = None if rules is None else {_F.RULES: rules}
+    # The action reads the rules, not their keys
+    payload = None if rules is None else {_F.RULES: dict(enumerate(rules))}
     return AsyncMock(return_value={ARParentalControlSourceUniversal: payload})
 
 
