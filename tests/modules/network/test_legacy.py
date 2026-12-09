@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import AsyncMock
 
+import pytest
+
 from asusrouter.modules.common.command import ARService
 from asusrouter.modules.network import legacy
 from asusrouter.modules.network.enums import (
@@ -22,6 +24,8 @@ _WIFI = {ARWiFiBand.BAND_2G1: 0, ARWiFiBand.BAND_5G1: 1}
 
 # Main "HomeNet" shared across both bands (smart connect); one 2.4G guest
 _DATA = {
+    "wl0_vifnames": "wl0.1 wl0.2 wl0.3",
+    "wl1_vifnames": "wl1.1 wl1.2 wl1.3",
     "wl0_ssid": "HomeNet",
     "wl0_wpa_psk": "pass1234",
     "wl0_auth_mode_x": "psk2",
@@ -56,9 +60,15 @@ def _keyed(data: dict[str, Any]) -> dict[ARNvramIndexSource, Any]:
     items = {
         item.key: item
         for unit in _WIFI.values()
-        for slot in (None, *legacy._GUEST_SLOTS)
+        for slot in (None, 1, 2, 3)
         for item in legacy._band_items(unit, slot)
     }
+    items.update(
+        {
+            item.key: item
+            for item in (legacy._vifnames(unit) for unit in _WIFI.values())
+        }
+    )
     return {items[key]: value for key, value in data.items()}
 
 
@@ -73,16 +83,47 @@ class TestFetch:
         callback.assert_not_called()
 
     async def test_request(self) -> None:
-        """The nvram request covers main and guest keys for every band."""
+        """Guest keys are fetched only for the slots each band lists."""
 
+        vifnames = {
+            legacy._vifnames(0): "wl0.1 wl0.2",
+            legacy._vifnames(1): "",
+        }
         ssid = ARNvramIndexSource(ARNvramIndexType.WL_SSID, 0)
-        callback = AsyncMock(return_value={ssid: "X"})
+        callback = AsyncMock(side_effect=[vifnames, {ssid: "X"}])
 
-        assert await legacy.async_fetch(callback, _WIFI) == {ssid: "X"}
-        items = callback.call_args.args[0]
+        assert await legacy.async_fetch(callback, _WIFI) == {
+            **vifnames,
+            ssid: "X",
+        }
+        assert callback.call_args_list[0].args[0] == [
+            legacy._vifnames(0),
+            legacy._vifnames(1),
+        ]
+        items = callback.call_args_list[1].args[0]
         assert ssid in items
         assert ARNvramIndexSource(ARNvramIndexType.WL_SSID, 1) in items
-        assert ARNvramIndexSource(ARNvramIndexType.WL_SSID, "0.1") in items
+        assert ARNvramIndexSource(ARNvramIndexType.WL_SSID, "0.2") in items
+        assert ARNvramIndexSource(ARNvramIndexType.WL_SSID, "0.3") not in items
+        assert ARNvramIndexSource(ARNvramIndexType.WL_SSID, "1.1") not in items
+
+
+@pytest.mark.parametrize(
+    ("vifnames", "expected"),
+    [
+        ("wl0.1 wl0.2 wl0.3", [1, 2, 3]),
+        ("wl0.1 wl0.2 wl0.3 wl0.4", [1, 2, 3]),
+        ("wl0.1 wl0.2", [1, 2]),
+        ("wl1.1 wl0.2 wl0.x wl0", [2]),
+        ("", []),
+        (None, []),
+    ],
+)
+def test_guest_slots(vifnames: str | None, expected: list[int]) -> None:
+    """Guest slots follow `vifnames` of the band, first 3 only."""
+
+    data = {legacy._vifnames(0): vifnames}
+    assert legacy._guest_slots(data, 0) == expected
 
 
 class TestTranslate:
@@ -177,6 +218,12 @@ class TestTranslate:
             Ssid("Net2G"),
             Ssid("Net5G"),
         }
+
+    def test_guest_not_listed(self) -> None:
+        """A slot missing from `vifnames` is not a guest network."""
+
+        data = {**_DATA, "wl0_vifnames": "wl0.2 wl0.3"}
+        assert ARNetworkType.GUEST not in legacy.translate(_keyed(data), _WIFI)
 
     def test_no_networks(self) -> None:
         """No configured SSIDs yield an empty result."""

@@ -24,7 +24,12 @@ from asusrouter.modules.nvram import (
 )
 from asusrouter.modules.service.action import ARServiceInput
 from asusrouter.modules.wifi.enums import ARWiFiAuthMode, ARWiFiBand
-from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
+from asusrouter.tools.converters.raw import (
+    raw_to_bool,
+    raw_to_int,
+    raw_to_str,
+    raw_to_str_list,
+)
 from asusrouter.tools.identifiers import Password, Ssid
 from asusrouter.tools.readers import read_table
 from asusrouter.tools.types import ARCallbackType
@@ -55,7 +60,9 @@ _GUEST_KEYS = (
     ARNvramIndexType.WL_LANACCESS,
     ARNvramIndexType.WL_MACLIST,
 )
-_GUEST_SLOTS = (1, 2, 3)
+# Guest slots of a band come from `wl{unit}_vifnames` (`wl0.1 wl0.2 ...`);
+# the web UI shows only the first 3
+_GUEST_LIMIT = 3
 
 # Optional network fields, set only when reported (guest-only on legacy)
 _OPTIONAL: tuple[
@@ -89,6 +96,24 @@ def _band_items(unit: int, slot: int | None) -> list[ARNvramIndexSource]:
     return [ARNvramIndexSource(kind, _index(unit, slot)) for kind in keys]
 
 
+def _vifnames(unit: int) -> ARNvramIndexSource:
+    """Build the nvram item listing the guest interfaces of a band."""
+
+    return ARNvramIndexSource(ARNvramIndexType.WL_VIFNAMES, unit)
+
+
+def _guest_slots(data: dict[Any, Any], unit: int) -> list[int]:
+    """List the guest slots of a band as the web UI shows them."""
+
+    prefix = f"wl{unit}."
+    slots: list[int] = []
+    for name in raw_to_str_list(data.get(_vifnames(unit))):
+        slot = name.removeprefix(prefix)
+        if slot != name and slot.isdigit():
+            slots.append(int(slot))
+    return slots[:_GUEST_LIMIT]
+
+
 async def async_fetch(
     fetch_data_callback: ARCallbackType | None, wifi: dict[ARWiFiBand, int]
 ) -> dict[Any, Any]:
@@ -97,13 +122,18 @@ async def async_fetch(
     if not wifi:
         return {}
 
+    vifnames = await async_fetch_values(
+        fetch_data_callback, [_vifnames(unit) for unit in wifi.values()]
+    )
+
     items: list[ARNvramIndexSource] = []
     for unit in wifi.values():
         items.extend(_band_items(unit, None))
-        for slot in _GUEST_SLOTS:
+        for slot in _guest_slots(vifnames, unit):
             items.extend(_band_items(unit, slot))
 
-    return await async_fetch_values(fetch_data_callback, items)
+    values = await async_fetch_values(fetch_data_callback, items)
+    return {**vifnames, **values}
 
 
 def _new_network(
@@ -227,12 +257,15 @@ def translate(
     if main:
         result[ARNetworkType.MAINFH] = main
 
+    # Slot-major, so each slot groups across bands in wifi order
+    slots = {unit: _guest_slots(data, unit) for unit in wifi.values()}
     guests = _group(
         data,
         [
             (band, unit, slot)
-            for slot in _GUEST_SLOTS
+            for slot in sorted({s for found in slots.values() for s in found})
             for band, unit in wifi.items()
+            if slot in slots[unit]
         ],
         ARNvramIndexType.WL_BSS_ENABLED,
         ARNvramIndexType.WL_MACLIST,
