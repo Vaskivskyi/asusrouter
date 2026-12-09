@@ -7,7 +7,39 @@ import dataclasses
 import pytest
 
 from asusrouter.modules.network.enums import ARNetworkBackend
-from asusrouter.modules.network.handle import ARNetworkHandle
+from asusrouter.modules.network.handle import ARNetworkHandle, ARNetworkKey
+
+
+@pytest.mark.parametrize(
+    ("handle", "expected"),
+    [
+        (
+            ARNetworkHandle(backend=ARNetworkBackend.SDN, sdn_idx=2),
+            ARNetworkKey(backend=ARNetworkBackend.SDN, index=2),
+        ),
+        (
+            ARNetworkHandle(
+                backend=ARNetworkBackend.LEGACY, units=((0, 1), (1, 1))
+            ),
+            ARNetworkKey(backend=ARNetworkBackend.LEGACY, index=0, slot=1),
+        ),
+        (
+            ARNetworkHandle(
+                backend=ARNetworkBackend.LEGACY, units=((1, None),)
+            ),
+            ARNetworkKey(backend=ARNetworkBackend.LEGACY, index=1),
+        ),
+        (
+            ARNetworkHandle(backend=ARNetworkBackend.LEGACY),
+            ARNetworkKey(backend=ARNetworkBackend.LEGACY),
+        ),
+    ],
+)
+def test_key(handle: ARNetworkHandle, expected: ARNetworkKey) -> None:
+    """A network is keyed by its SDN index or first legacy band."""
+
+    assert handle.key == expected
+    assert hash(handle.key) == hash(expected)
 
 
 class TestARNetworkHandle:

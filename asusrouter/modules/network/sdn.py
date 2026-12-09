@@ -17,7 +17,7 @@ from asusrouter.modules.network.enums import (
     ARNetworkSchedule,
     ARNetworkType,
 )
-from asusrouter.modules.network.handle import ARNetworkHandle
+from asusrouter.modules.network.handle import ARNetworkHandle, ARNetworkKey
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
@@ -295,15 +295,17 @@ def _build_network(
 
 def translate(
     data: dict[Any, Any], bands: list[ARWiFiBand]
-) -> dict[ARNetworkType, list[dict[ARNetworkField, Any]]]:
+) -> dict[ARNetworkType, dict[ARNetworkKey, dict[ARNetworkField, Any]]]:
     """Translate raw SDN data into networks grouped by type."""
 
-    result: dict[ARNetworkType, list[dict[ARNetworkField, Any]]] = {}
+    result: dict[
+        ARNetworkType, dict[ARNetworkKey, dict[ARNetworkField, Any]]
+    ] = {}
     for net_type, handle, sdn_enabled in _parse_sdn_rl(
         data.get(ARNvramType.SDN_RL)
     ):
         network = _build_network(data, handle, bands, sdn_enabled)
-        result.setdefault(net_type, []).append(network)
+        result.setdefault(net_type, {})[handle.key] = network
 
     return result
 

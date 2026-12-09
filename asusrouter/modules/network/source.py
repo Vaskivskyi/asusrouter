@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.network import legacy, sdn
 from asusrouter.modules.network.enums import ARNetworkField, ARNetworkType
+from asusrouter.modules.network.handle import ARNetworkKey
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.support.flag import ARSupportType
@@ -58,7 +59,7 @@ def translate_state(
     *,
     identity: ARDeviceIdentity | None = None,
     **kwargs: Any,
-) -> dict[ARNetworkType, list[dict[ARNetworkField, Any]]]:
+) -> dict[ARNetworkType, dict[ARNetworkKey, dict[ARNetworkField, Any]]]:
     """Translate the fetched data into networks grouped by type."""
 
     if not isinstance(data, dict):

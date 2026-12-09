@@ -16,7 +16,7 @@ from asusrouter.modules.network.enums import (
     ARNetworkField,
     ARNetworkType,
 )
-from asusrouter.modules.network.handle import ARNetworkHandle
+from asusrouter.modules.network.handle import ARNetworkHandle, ARNetworkKey
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
@@ -188,8 +188,8 @@ def _group(
     band_specs: list[tuple[ARWiFiBand, int, int | None]],
     enable_key: ARNvramIndexType,
     maclist: ARNvramIndexType,
-) -> list[dict[ARNetworkField, Any]]:
-    """Group per-band configs by SSID into networks."""
+) -> dict[ARNetworkKey, dict[ARNetworkField, Any]]:
+    """Group per-band configs by SSID into networks by their key."""
 
     groups: dict[str, dict[ARNetworkField, Any]] = {}
     order: list[str] = []
@@ -233,20 +233,25 @@ def _group(
             band_security[ARNetworkField.CIPHER] = cipher
         network[ARNetworkField.SECURITY][band] = band_security
 
+    networks: dict[ARNetworkKey, dict[ARNetworkField, Any]] = {}
     for key in order:
-        groups[key][ARNetworkField.HANDLE] = ARNetworkHandle(
+        handle = ARNetworkHandle(
             backend=ARNetworkBackend.LEGACY, units=tuple(units[key])
         )
+        groups[key][ARNetworkField.HANDLE] = handle
+        networks[handle.key] = groups[key]
 
-    return [groups[key] for key in order]
+    return networks
 
 
 def translate(
     data: dict[Any, Any], wifi: dict[ARWiFiBand, int]
-) -> dict[ARNetworkType, list[dict[ARNetworkField, Any]]]:
+) -> dict[ARNetworkType, dict[ARNetworkKey, dict[ARNetworkField, Any]]]:
     """Translate raw per-band nvram into networks grouped by type."""
 
-    result: dict[ARNetworkType, list[dict[ARNetworkField, Any]]] = {}
+    result: dict[
+        ARNetworkType, dict[ARNetworkKey, dict[ARNetworkField, Any]]
+    ] = {}
 
     main = _group(
         data,
