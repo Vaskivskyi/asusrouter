@@ -22,6 +22,7 @@ from asusrouter.modules.port_forwarding.source import (
     DEFAULT_WAN_UNIT,
     PF_REQUEST,
     RULE_KEYS,
+    ARPortForwardingRuleKey,
     ARPortForwardingSourceUniversal,
     read_external,
     rule_key,
@@ -111,7 +112,7 @@ def _dedup(
 ) -> list[ARPortForwardingRule]:
     """Drop duplicate rules, keeping the first occurrence of each."""
 
-    seen: set[str] = set()
+    seen: set[ARPortForwardingRuleKey] = set()
     unique: list[ARPortForwardingRule] = []
     for rule in rules:
         key = rule_key(rule)
