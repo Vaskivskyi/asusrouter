@@ -21,6 +21,7 @@ from asusrouter.modules.service.action import (
     service_with_arg,
 )
 from asusrouter.modules.vpn.enums import (
+    ARVpnError,
     ARVpnPeerField,
     ARVpnServerField,
     ARVpnState,
@@ -292,7 +293,8 @@ def translate(data: dict[str, Any]) -> dict[int, dict[ARVpnServerField, Any]]:
         if state is not None:
             fields[ARVpnServerField.STATE] = state
         errno = raw_convert(
-            data.get(ARNvramIndexType.VPN_SERVER_ERRNO.key(unit)), raw_to_int
+            data.get(ARNvramIndexType.VPN_SERVER_ERRNO.key(unit)),
+            ARVpnError.from_value,
         )
         if errno is not None:
             fields[ARVpnServerField.ERRNO] = errno

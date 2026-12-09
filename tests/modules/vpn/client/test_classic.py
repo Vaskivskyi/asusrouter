@@ -10,6 +10,7 @@ import pytest
 from asusrouter.modules.vpn.client import classic
 from asusrouter.modules.vpn.enums import (
     ARVpnClientField,
+    ARVpnError,
     ARVpnProtocol,
     ARVpnState,
 )
@@ -206,7 +207,7 @@ class TestTranslate:
         data = {"vpn_client1_state": "-1", "vpn_client1_errno": "2"}
         ovpn = classic.translate(data)[ARVpnProtocol.OPENVPN][1]
         assert ovpn[ARVpnClientField.STATE] is ARVpnState.ERROR
-        assert ovpn[ARVpnClientField.STATE_REASON] == 2
+        assert ovpn[ARVpnClientField.STATE_REASON] is ARVpnError.ROUTE_CONFLICT
 
     def test_wireguard_profile(self) -> None:
         """The WireGuard client carries its `wgc` config and enable flag."""

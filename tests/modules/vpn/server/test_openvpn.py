@@ -9,6 +9,7 @@ import pytest
 from asusrouter.modules.common.command import ARService
 from asusrouter.modules.firmware import ARFirmware
 from asusrouter.modules.vpn.enums import (
+    ARVpnError,
     ARVpnPeerField,
     ARVpnServerField,
     ARVpnState,
@@ -211,7 +212,7 @@ class TestTranslate:
         server = result[1]
 
         assert server[ARVpnServerField.STATE] is ARVpnState.CONNECTED
-        assert server[ARVpnServerField.ERRNO] == 0
+        assert server[ARVpnServerField.ERRNO] is ARVpnError.NONE
         assert server[ARVpnServerField.ENABLED] is True
         assert server[ARVpnServerField.PORT] == 1194
         assert server[ARVpnServerField.PROTOCOL] == "tcp-server"
