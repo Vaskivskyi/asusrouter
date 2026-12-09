@@ -435,6 +435,7 @@ class ARNvramIndexType(FromStrMixin, StrEnum):
     WL_RADIO = "wl{}_radio"
     WL_SSID = "wl{}_ssid"
     WL_VERSION = "wl{}_version"
+    WL_VIFNAMES = "wl{}_vifnames"
     WL_WPA_PSK = "wl{}_wpa_psk"
 
     # WiFi band (index = band prefix, e.g. `2g1`)
