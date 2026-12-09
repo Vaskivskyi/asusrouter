@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from operator import attrgetter
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -32,7 +33,12 @@ from asusrouter.tools.converters.raw import (
     raw_to_int,
     raw_to_str,
 )
-from asusrouter.tools.identifiers import IpAddress, IpInterface, Password
+from asusrouter.tools.identifiers import (
+    IpAddress,
+    IpInterface,
+    Password,
+    Username,
+)
 from asusrouter.tools.identifiers.ip import split_host_port
 from asusrouter.tools.readers.nvram_list import get_field, split_table
 from asusrouter.tools.readers.table import read_table
@@ -148,7 +154,9 @@ def _live_fields(vpn_ip: str, remote: str) -> dict[ARVpnPeerField, Any]:
     return fields
 
 
-def read_client_status(content: Any) -> dict[str, dict[ARVpnPeerField, Any]]:
+def read_client_status(
+    content: Any,
+) -> dict[Username, dict[ARVpnPeerField, Any]]:
     """Parse the connected-client status into live fields by client name.
 
     The payload wraps plaintext lines in a `<vpnserver>` tag; each line is
@@ -162,13 +170,13 @@ def read_client_status(content: Any) -> dict[str, dict[ARVpnPeerField, Any]]:
     match = _VPNSERVER_RE.search(content)
     body = match[1] if match else content
 
-    connected: dict[str, dict[ARVpnPeerField, Any]] = {}
+    connected: dict[Username, dict[ARVpnPeerField, Any]] = {}
     for line in body.splitlines():
         fields = line.split()
         if len(fields) != _STATUS_FIELDS:
             continue
         remote, vpn_ip, name = fields
-        connected[name] = _live_fields(vpn_ip, remote)
+        connected[Username(name)] = _live_fields(vpn_ip, remote)
 
     return connected
 
@@ -246,10 +254,10 @@ def _settings(data: dict[str, Any]) -> dict[ARVpnServerField, Any]:
     return read_table(data, _SETTINGS)
 
 
-def _clients(raw: Any) -> dict[str, dict[ARVpnPeerField, Any]]:
+def _clients(raw: Any) -> dict[Username, dict[ARVpnPeerField, Any]]:
     """Parse the `<username>password` account list of the active unit."""
 
-    clients: dict[str, dict[ARVpnPeerField, Any]] = {}
+    clients: dict[Username, dict[ARVpnPeerField, Any]] = {}
     for parts in split_table(raw):
         name = raw_to_str(parts[0])
         if name is None:
@@ -258,19 +266,21 @@ def _clients(raw: Any) -> dict[str, dict[ARVpnPeerField, Any]]:
         password = Password.from_value_safe(get_field(parts, 1))
         if password is not None:
             client[ARVpnPeerField.PASSWORD] = password
-        clients[name] = client
+        clients[Username(name)] = client
 
     return clients
 
 
 def _apply_status(
-    clients: dict[str, dict[ARVpnPeerField, Any]],
-    connected: dict[str, dict[ARVpnPeerField, Any]],
-) -> dict[str, dict[ARVpnPeerField, Any]]:
+    clients: dict[Username, dict[ARVpnPeerField, Any]],
+    connected: dict[Username, dict[ARVpnPeerField, Any]],
+) -> dict[Username, dict[ARVpnPeerField, Any]]:
     """Enrich connected accounts, and add connected clients not in the list."""
 
-    for name, live in sorted(connected.items()):
-        clients.setdefault(name, {ARVpnPeerField.NAME: name}).update(live)
+    for name in sorted(connected, key=attrgetter("value")):
+        clients.setdefault(name, {ARVpnPeerField.NAME: name.value}).update(
+            connected[name]
+        )
 
     return clients
 
