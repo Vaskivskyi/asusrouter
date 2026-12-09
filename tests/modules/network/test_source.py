@@ -25,7 +25,7 @@ from asusrouter.modules.nvram import (
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from tests.helpers import encode_nvram_list as _enc, make_identity
+from tests.helpers import encode_nvram_list as _enc, first_item, make_identity
 
 
 def _identity(
@@ -120,7 +120,7 @@ class TestTranslateState:
             data, identity=_identity(wifi={ARWiFiBand.BAND_2G1: 0})
         )
 
-        net = result[ARNetworkType.MAINFH][0]
+        net = first_item(result, ARNetworkType.MAINFH)
         assert net[ARNetworkField.SSID].value == "Net"
 
 

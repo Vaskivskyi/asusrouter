@@ -104,6 +104,12 @@ def assert_state_not_updated(state: ARDataStateDynamic) -> None:
 KIB = DataUnitConverter.convert(1, UnitOfData.KIBIBYTE, UnitOfData.BYTE)
 
 
+def first_item(data: dict[Any, Any], key: Any) -> Any:
+    """Get the first item of a keyed collection in `data`."""
+
+    return next(iter(data[key].values()))
+
+
 def encode_nvram_list(text: str) -> str:
     """Char-encode `<`/`>` of a nvram list as the router does."""
 

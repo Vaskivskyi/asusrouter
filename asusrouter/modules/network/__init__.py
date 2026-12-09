@@ -10,7 +10,7 @@ from asusrouter.modules.network.enums import (
     ARNetworkType,
     ARSDNCapability,
 )
-from asusrouter.modules.network.handle import ARNetworkHandle
+from asusrouter.modules.network.handle import ARNetworkHandle, ARNetworkKey
 from asusrouter.modules.network.source import (
     ARNetworkSource,
     ARNetworkSourceUniversal,
@@ -23,6 +23,7 @@ __all__ = [
     "ARNetworkBackend",
     "ARNetworkField",
     "ARNetworkHandle",
+    "ARNetworkKey",
     "ARNetworkSchedule",
     "ARNetworkSource",
     "ARNetworkSourceUniversal",

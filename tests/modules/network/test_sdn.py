@@ -15,7 +15,7 @@ from asusrouter.modules.network.enums import (
     ARNetworkSchedule,
     ARNetworkType,
 )
-from asusrouter.modules.network.handle import ARNetworkHandle
+from asusrouter.modules.network.handle import ARNetworkHandle, ARNetworkKey
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
@@ -23,7 +23,7 @@ from asusrouter.modules.nvram import (
 )
 from asusrouter.modules.wifi import ARWiFiAuthMode, ARWiFiBand
 from asusrouter.tools.identifiers import MacAddress, Password, Ssid
-from tests.helpers import encode_nvram_list as _enc
+from tests.helpers import encode_nvram_list as _enc, first_item
 
 _MAC = "AA:BB:CC:DD:EE:FF"
 _BANDS = [ARWiFiBand.BAND_2G1, ARWiFiBand.BAND_5G1, ARWiFiBand.BAND_6G1]
@@ -310,11 +310,20 @@ class TestTranslate:
             ARNetworkType.MAINFH,
             ARNetworkType.CUSTOMIZED,
         }
+        # Keyed by the SDN index
+        assert list(result[ARNetworkType.MAINFH]) == [
+            ARNetworkKey(backend=ARNetworkBackend.SDN, index=1)
+        ]
+        assert list(result[ARNetworkType.CUSTOMIZED]) == [
+            ARNetworkKey(backend=ARNetworkBackend.SDN, index=3)
+        ]
 
     def test_main_network(self) -> None:
         """The main network maps every field."""
 
-        main = sdn.translate(_keyed(_AP_DATA), _BANDS)[ARNetworkType.MAINFH][0]
+        main = first_item(
+            sdn.translate(_keyed(_AP_DATA), _BANDS), ARNetworkType.MAINFH
+        )
 
         assert main[ARNetworkField.SSID] == Ssid("MainNet")
         assert main[ARNetworkField.ENABLED] is True
@@ -340,9 +349,9 @@ class TestTranslate:
     def test_security_limited_to_bound_bands(self) -> None:
         """Security covers only the bands the network is bound to."""
 
-        guest = sdn.translate(_keyed(_AP_DATA), _BANDS)[
-            ARNetworkType.CUSTOMIZED
-        ][0]
+        guest = first_item(
+            sdn.translate(_keyed(_AP_DATA), _BANDS), ARNetworkType.CUSTOMIZED
+        )
 
         assert guest[ARNetworkField.BANDS] == [ARWiFiBand.BAND_2G1]
         assert set(guest[ARNetworkField.SECURITY]) == {ARWiFiBand.BAND_2G1}
@@ -354,13 +363,17 @@ class TestTranslate:
         """A network off at the SDN level is not enabled."""
 
         data = {"sdn_rl": _enc("<1>MAINFH>0>0>0>2"), "apm2_enable": "1"}
-        net = sdn.translate(_keyed(data), _BANDS)[ARNetworkType.MAINFH][0]
+        net = first_item(
+            sdn.translate(_keyed(data), _BANDS), ARNetworkType.MAINFH
+        )
         assert net[ARNetworkField.ENABLED] is False
 
     def test_no_bands_without_identity(self) -> None:
         """With no device bands, band-derived fields are omitted."""
 
-        main = sdn.translate(_keyed(_AP_DATA), [])[ARNetworkType.MAINFH][0]
+        main = first_item(
+            sdn.translate(_keyed(_AP_DATA), []), ARNetworkType.MAINFH
+        )
         assert main[ARNetworkField.SSID] == Ssid("MainNet")
         assert ARNetworkField.BANDS not in main
         assert ARNetworkField.SECURITY not in main

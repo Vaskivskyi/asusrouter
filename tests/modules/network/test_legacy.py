@@ -14,10 +14,11 @@ from asusrouter.modules.network.enums import (
     ARNetworkField,
     ARNetworkType,
 )
-from asusrouter.modules.network.handle import ARNetworkHandle
+from asusrouter.modules.network.handle import ARNetworkHandle, ARNetworkKey
 from asusrouter.modules.nvram import ARNvramIndexSource, ARNvramIndexType
 from asusrouter.modules.wifi import ARWiFiAuthMode, ARWiFiBand
 from asusrouter.tools.identifiers import MacAddress, Password, Ssid
+from tests.helpers import first_item
 
 _MAC = "AA:BB:CC:DD:EE:FF"
 _WIFI = {ARWiFiBand.BAND_2G1: 0, ARWiFiBand.BAND_5G1: 1}
@@ -135,7 +136,7 @@ class TestTranslate:
         main = legacy.translate(_keyed(_DATA), _WIFI)[ARNetworkType.MAINFH]
 
         assert len(main) == 1
-        net = main[0]
+        [net] = main.values()
         assert net[ARNetworkField.SSID] == Ssid("HomeNet")
         assert net[ARNetworkField.ENABLED] is True
         assert net[ARNetworkField.HIDDEN] is True
@@ -158,7 +159,7 @@ class TestTranslate:
         guests = legacy.translate(_keyed(_DATA), _WIFI)[ARNetworkType.GUEST]
 
         assert len(guests) == 1
-        guest = guests[0]
+        [guest] = guests.values()
         assert guest[ARNetworkField.SSID] == Ssid("Guest")
         assert guest[ARNetworkField.ENABLED] is True
         assert guest[ARNetworkField.BANDS] == [ARWiFiBand.BAND_2G1]
@@ -177,7 +178,9 @@ class TestTranslate:
     def test_main_has_no_guest_fields(self) -> None:
         """Guest-only nvram is absent on the main network."""
 
-        main = legacy.translate(_keyed(_DATA), _WIFI)[ARNetworkType.MAINFH][0]
+        main = first_item(
+            legacy.translate(_keyed(_DATA), _WIFI), ARNetworkType.MAINFH
+        )
 
         assert ARNetworkField.LAN_ACCESS not in main
         assert ARNetworkField.EXPIRE not in main
@@ -189,7 +192,9 @@ class TestTranslate:
 
         data = dict(_DATA)
         data["wl0_radio"] = "0"  # 2.4G off, 5G still on
-        net = legacy.translate(_keyed(data), _WIFI)[ARNetworkType.MAINFH][0]
+        net = first_item(
+            legacy.translate(_keyed(data), _WIFI), ARNetworkType.MAINFH
+        )
 
         assert net[ARNetworkField.ENABLED] is True
 
@@ -199,7 +204,9 @@ class TestTranslate:
         data = dict(_DATA)
         data["wl0_radio"] = "0"
         data["wl1_radio"] = "0"
-        net = legacy.translate(_keyed(data), _WIFI)[ARNetworkType.MAINFH][0]
+        net = first_item(
+            legacy.translate(_keyed(data), _WIFI), ARNetworkType.MAINFH
+        )
 
         assert net[ARNetworkField.ENABLED] is False
 
@@ -214,7 +221,7 @@ class TestTranslate:
         }
         main = legacy.translate(_keyed(data), _WIFI)[ARNetworkType.MAINFH]
 
-        assert {n[ARNetworkField.SSID] for n in main} == {
+        assert {n[ARNetworkField.SSID] for n in main.values()} == {
             Ssid("Net2G"),
             Ssid("Net5G"),
         }
@@ -233,15 +240,30 @@ class TestTranslate:
     def test_main_handle(self) -> None:
         """The main network carries a legacy handle with per-band units."""
 
-        main = legacy.translate(_keyed(_DATA), _WIFI)[ARNetworkType.MAINFH][0]
+        main = first_item(
+            legacy.translate(_keyed(_DATA), _WIFI), ARNetworkType.MAINFH
+        )
         assert main[ARNetworkField.HANDLE] == ARNetworkHandle(
             backend=ARNetworkBackend.LEGACY, units=((0, None), (1, None))
         )
 
+    def test_keys(self) -> None:
+        """Networks are keyed by their first band and guest slot."""
+
+        result = legacy.translate(_keyed(_DATA), _WIFI)
+        assert list(result[ARNetworkType.MAINFH]) == [
+            ARNetworkKey(backend=ARNetworkBackend.LEGACY, index=0)
+        ]
+        assert list(result[ARNetworkType.GUEST]) == [
+            ARNetworkKey(backend=ARNetworkBackend.LEGACY, index=0, slot=1)
+        ]
+
     def test_guest_handle(self) -> None:
         """The guest network carries a legacy handle with its unit and slot."""
 
-        guest = legacy.translate(_keyed(_DATA), _WIFI)[ARNetworkType.GUEST][0]
+        guest = first_item(
+            legacy.translate(_keyed(_DATA), _WIFI), ARNetworkType.GUEST
+        )
         assert guest[ARNetworkField.HANDLE] == ARNetworkHandle(
             backend=ARNetworkBackend.LEGACY, units=((0, 1),)
         )
