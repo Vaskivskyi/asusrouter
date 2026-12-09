@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.nvram import ARNvramType, async_fetch_values
@@ -132,7 +133,28 @@ def read_external(
     return protocol, external
 
 
-def rule_key(rule: dict[ARPortForwardingField, Any]) -> str:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ARPortForwardingRuleKey:
+    """Stable id of a port forwarding rule."""
+
+    wan_unit: int
+    protocol: ARPortForwardingProtocol
+    # External port (range), or the protocol number for OTHER
+    external: str
+    source: str | None = None
+
+    def __str__(self) -> str:
+        """Render the id as text, e.g. `0_TCP_8080_10.0.0.0/24`."""
+
+        parts = [str(self.wan_unit), str(self.protocol), self.external]
+        if self.source is not None:
+            parts.append(self.source)
+        return "_".join(parts)
+
+
+def rule_key(
+    rule: dict[ARPortForwardingField, Any],
+) -> ARPortForwardingRuleKey:
     """Build the stable id of a rule from the fields the device keeps unique.
 
     Mirrors the web UI's duplicate check - name, internal IP and internal port
@@ -140,16 +162,17 @@ def rule_key(rule: dict[ARPortForwardingField, Any]) -> str:
     """
 
     protocol, external = read_external(rule)
-    parts = [
-        str(rule.get(ARPortForwardingField.WAN_UNIT, DEFAULT_WAN_UNIT)),
-        str(protocol),
-        "" if external is None else str(external),
-    ]
+    source: str | None = None
     source_ip = rule.get(ARPortForwardingField.SOURCE_IP)
     if source_ip is not None and source_ip != "":
         iface = IpInterface.from_value_safe(source_ip)
-        parts.append(str(iface) if iface is not None else str(source_ip))
-    return "_".join(parts)
+        source = str(iface) if iface is not None else str(source_ip)
+    return ARPortForwardingRuleKey(
+        wan_unit=rule.get(ARPortForwardingField.WAN_UNIT, DEFAULT_WAN_UNIT),
+        protocol=protocol,
+        external="" if external is None else str(external),
+        source=source,
+    )
 
 
 def _rule_columns(rule: dict[ARPortForwardingField, Any]) -> list[str]:
@@ -188,7 +211,7 @@ def translate_state(
         return {}
 
     # Keyed by rule id, the first of saved duplicates wins
-    rules: dict[str, dict[ARPortForwardingField, Any]] = {}
+    rules: dict[ARPortForwardingRuleKey, dict[ARPortForwardingField, Any]] = {}
     for wan_unit, key in RULE_KEYS.items():
         for rule in _parse_rules(data.get(key), wan_unit):
             rules.setdefault(rule_key(rule), rule)
@@ -210,6 +233,7 @@ __all__ = [
     "DEFAULT_WAN_UNIT",
     "PF_REQUEST",
     "RULE_KEYS",
+    "ARPortForwardingRuleKey",
     "ARPortForwardingSource",
     "ARPortForwardingSourceUniversal",
     "fetch_state",

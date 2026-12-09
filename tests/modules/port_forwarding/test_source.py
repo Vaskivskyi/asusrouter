@@ -13,6 +13,7 @@ from asusrouter.modules.port_forwarding.enums import (
     ARPortForwardingProtocol,
 )
 from asusrouter.modules.port_forwarding.source import (
+    ARPortForwardingRuleKey,
     ARPortForwardingSourceUniversal,
     fetch_state,
     read_external,
@@ -166,7 +167,7 @@ class TestTranslateState:
             {"vts_rulelist": _RULE_TCP, "vts1_rulelist": _RULE_OTHER}
         )
         rules = result[ARPortForwardingField.RULES]
-        assert list(rules) == ["0_TCP_80", "1_OTHER_47"]
+        assert [str(key) for key in rules] == ["0_TCP_80", "1_OTHER_47"]
         assert [r[ARPortForwardingField.WAN_UNIT] for r in rules.values()] == [
             0,
             1,
@@ -326,4 +327,24 @@ def test_rule_key(
 ) -> None:
     """A rule is keyed by WAN unit, protocol, external value and source."""
 
-    assert rule_key(rule) == expected
+    assert str(rule_key(rule)) == expected
+
+
+def test_rule_key_fields() -> None:
+    """The rule id is a typed key, equal for the same rule."""
+
+    rule = {
+        ARPortForwardingField.PROTOCOL: ARPortForwardingProtocol.TCP,
+        ARPortForwardingField.EXTERNAL_PORT: "80",
+        ARPortForwardingField.SOURCE_IP: "10.0.0.0/24",
+    }
+    key = rule_key(rule)
+
+    assert key == ARPortForwardingRuleKey(
+        wan_unit=0,
+        protocol=ARPortForwardingProtocol.TCP,
+        external="80",
+        source="10.0.0.0/24",
+    )
+    assert key == rule_key(dict(rule))
+    assert hash(key) == hash(rule_key(dict(rule)))
