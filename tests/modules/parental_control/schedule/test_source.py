@@ -106,7 +106,7 @@ class TestTranslateState:
 
         result = translate_state({"MULTIFILTER_ALL": state})
         assert result[_F.STATE] is expected
-        assert result[_F.RULES] == []
+        assert result[_F.RULES] == {}
 
     def test_rules_aligned(self) -> None:
         """Parallel lists decode into aligned, typed rule dicts."""
@@ -120,7 +120,7 @@ class TestTranslateState:
                 "MULTIFILTER_MACFILTER_DAYTIME_V2": _TIMEMAP,
             }
         )
-        first, second = result[_F.RULES]
+        first, second = result[_F.RULES].values()
 
         assert isinstance(first[_F.MAC], MacAddress)
         assert first[_F.MAC].as_asus() == "AA:BB:CC:DD:EE:FF"
@@ -144,21 +144,33 @@ class TestTranslateState:
                 "MULTIFILTER_ENABLE": "2&#622",
             }
         )
-        [rule] = result[_F.RULES]
+        [rule] = result[_F.RULES].values()
         assert rule[_F.NAME] == "kept"
 
-    def test_unparseable_mac_kept_raw(self) -> None:
-        """An unparseable MAC is kept verbatim so nothing is lost."""
+    def test_unparseable_mac_dropped(self) -> None:
+        """A row without a valid MAC cannot be keyed and is dropped."""
 
         result = translate_state({"MULTIFILTER_MAC": "not-a-mac"})
-        [rule] = result[_F.RULES]
-        assert rule[_F.MAC] == "not-a-mac"
+        assert result[_F.RULES] == {}
+
+    def test_keyed_by_mac(self) -> None:
+        """Rules are keyed by MAC, the first of saved duplicates wins."""
+
+        result = translate_state(
+            {
+                "MULTIFILTER_MAC": "AA:BB:CC:DD:EE:FF&#62aa:bb:cc:dd:ee:ff",
+                "MULTIFILTER_DEVICENAME": "first&#62second",
+            }
+        )
+        rules = result[_F.RULES]
+        assert list(rules) == [MacAddress("AA:BB:CC:DD:EE:FF")]
+        assert rules[MacAddress("AA:BB:CC:DD:EE:FF")][_F.NAME] == "first"
 
     def test_ragged_lists_padded(self) -> None:
         """Missing name/type/timemap fields default without raising."""
 
         result = translate_state({"MULTIFILTER_MAC": "AA:BB:CC:DD:EE:FF"})
-        [rule] = result[_F.RULES]
+        [rule] = result[_F.RULES].values()
         assert rule[_F.NAME] == ""
         assert rule[_F.TYPE] is _T.UNKNOWN
         assert rule[_F.MODE] is _M.UNKNOWN
@@ -215,7 +227,7 @@ class TestSerializeRules:
             }
         )[_F.RULES]
 
-        assert serialize_rules(rules) == {
+        assert serialize_rules(list(rules.values())) == {
             "MULTIFILTER_MAC": "AA:BB:CC:DD:EE:FF>11:22:33:44:55:66",
             "MULTIFILTER_DEVICENAME": "phone>tablet",
             "MULTIFILTER_ENABLE": "2>1",
@@ -238,7 +250,7 @@ class TestScheduleMode:
                 "MULTIFILTER_MACFILTER_DAYTIME_V2": "M13E17002100",
             }
         )
-        [rule] = result[_F.RULES]
+        [rule] = result[_F.RULES].values()
         assert rule[_F.MODE] is _M.ONLINE
 
     def test_serialize_mode_field_rewrites_timemap(self) -> None:
@@ -293,7 +305,7 @@ class TestScheduleField:
                 "MULTIFILTER_MACFILTER_DAYTIME_V2": "W03E21000700",
             }
         )
-        [rule] = result[_F.RULES]
+        [rule] = result[_F.RULES].values()
         [entry] = rule[_F.SCHEDULE]
         assert entry.days == WEEKDAYS
         assert entry.start_hour == 21

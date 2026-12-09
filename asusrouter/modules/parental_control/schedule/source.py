@@ -97,15 +97,14 @@ def rule_entry_count(rule: ARParentalControlRule) -> int:
 
 
 def _parse_rule(
-    mac: str, name: str, type_: str, timemap: str
+    mac: MacAddress, name: str, type_: str, timemap: str
 ) -> ARParentalControlRule:
     """Build a single rule dict from its aligned list fields."""
 
-    parsed_mac = MacAddress.from_value_safe(mac)
     timemap_str = raw_to_str(timemap) or ""
 
     return {
-        ARParentalControlField.MAC: parsed_mac if parsed_mac else mac,
+        ARParentalControlField.MAC: mac,
         ARParentalControlField.NAME: raw_to_str(name) or "",
         ARParentalControlField.TYPE: ARParentalControlType.from_value(type_),
         ARParentalControlField.MODE: timemap_mode(timemap_str),
@@ -116,10 +115,9 @@ def _parse_rule(
 
 def _parse_rules(
     data: dict[Any, Any],
-) -> list[ARParentalControlRule]:
-    """Parse the parallel per-rule lists into rule dicts."""
+) -> dict[MacAddress, ARParentalControlRule]:
+    """Parse the parallel per-rule lists into rule dicts by their MAC."""
 
-    # Every row kept, duplicate MACs too, so a write round-trips
     rows = split_parallel(
         data.get(KEY_MAC),
         data.get(KEY_NAME),
@@ -127,11 +125,14 @@ def _parse_rules(
         data.get(KEY_TIMEMAP),
     )
 
-    return [
-        _parse_rule(mac, name, type_, timemap)
-        for mac, name, type_, timemap in rows
-        if mac != ""
-    ]
+    # The device keeps one rule per MAC, the first of saved duplicates wins;
+    # a row without a valid MAC cannot be keyed and is dropped
+    rules: dict[MacAddress, ARParentalControlRule] = {}
+    for raw_mac, name, type_, timemap in rows:
+        mac = MacAddress.from_value_safe(raw_mac)
+        if mac is not None and mac not in rules:
+            rules[mac] = _parse_rule(mac, name, type_, timemap)
+    return rules
 
 
 def _rule_timemap(rule: ARParentalControlRule) -> str:
