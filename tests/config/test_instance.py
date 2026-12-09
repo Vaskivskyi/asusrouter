@@ -9,11 +9,21 @@ from asusrouter.config import (
     CONFIG_DEFAULT_BOOL,
     ARConfig,
     ARConfigKey as ARConfKey,
+    ARConfigKeyBase,
     ARInstanceConfig,
     safe_bool_config,
+    safe_int_config,
 )
 
+
+class CustomKey(ARConfigKeyBase):
+    """Test-only custom configuration key."""
+
+    CUSTOM = "custom"
+
+
 TEST_INSTANCE_DEFAULT_BOOL = not CONFIG_DEFAULT_BOOL
+TEST_LIMIT = 10
 TEST_INSTANCE_DEFAULTS = {
     ARConfKey.OPTIMISTIC_TEMPERATURE: TEST_INSTANCE_DEFAULT_BOOL
 }
@@ -61,19 +71,31 @@ class TestInstance:
             ARConfKey.OPTIMISTIC_TEMPERATURE
         ) is CONFIG_DEFAULT.get(ARConfKey.OPTIMISTIC_TEMPERATURE)
 
-    def test_set_nonexistent(self) -> None:
-        """Test setting a non-existent instance configuration."""
+    def test_set_not_given(self) -> None:
+        """Test setting a built-in key not given to the constructor."""
+
+        inst = ARInstanceConfig(TEST_INSTANCE_DEFAULTS)
+        key = ARConfKey.LOG_HISTORY_LIMIT
+
+        # Value converted by the default converter
+        inst.set(key, str(TEST_LIMIT))
+        assert inst.get(key) == TEST_LIMIT
+        assert inst.types[key] is safe_int_config
+
+        # Global value is unchanged
+        assert ARConfig.get(key) == CONFIG_DEFAULT[key]
+
+        # Removed key falls back to the global value
+        inst.remove(key)
+        assert inst.get(key) == CONFIG_DEFAULT[key]
+
+    def test_set_custom_unregistered(self) -> None:
+        """Test setting a custom key that is not registered."""
 
         inst = ARInstanceConfig()
 
-        # Set a non-existent configuration
         with pytest.raises(KeyError, match="Register it before setting."):
-            inst.set(ARConfKey.OPTIMISTIC_TEMPERATURE, True)
-
-        # Global value is returned
-        assert inst.get(
-            ARConfKey.OPTIMISTIC_TEMPERATURE
-        ) is CONFIG_DEFAULT.get(ARConfKey.OPTIMISTIC_TEMPERATURE)
+            inst.set(CustomKey.CUSTOM, True)
 
     def test_register_and_set(self) -> None:
         """Test registering and setting an instance configuration."""

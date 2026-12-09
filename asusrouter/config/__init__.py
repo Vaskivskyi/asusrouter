@@ -283,6 +283,12 @@ class ARGlobalConfig(ARConfigBase):
 ARConfig: ARGlobalConfig = ARGlobalConfig()
 
 
+def _default_converter(key: ARConfigKey) -> Callable[[Any], Any]:
+    """Get the default converter of a built-in key."""
+
+    return TYPES_DEFAULT.get(key, safe_bool_config)
+
+
 class ARInstanceConfig(ARConfigBase):
     """Configuration class for AsusRouter instances.
 
@@ -317,16 +323,28 @@ class ARInstanceConfig(ARConfigBase):
             for key, value in defaults.items():
                 # Make sure, this is a valid key
                 if key in ARConfigKey:
-                    # Check if a default converter is available
-                    converter: Callable[[Any], Any] = TYPES_DEFAULT.get(
-                        key, safe_bool_config
-                    )
-
                     # Save the converter
+                    converter = _default_converter(key)
                     self._types[key] = converter
 
                     # Safe apply the value
                     self._options[key] = converter(value)
+
+    def set(self, key: ARConfigKeyBase, value: Any) -> None:
+        """Set the configuration option of the instance.
+
+        A built-in key not set yet uses its default converter.
+        """
+
+        if isinstance(key, ARConfigKey):
+            with self._lock:
+                converter = self._types.setdefault(
+                    key, _default_converter(key)
+                )
+                self._options[key] = converter(value)
+            return
+
+        super().set(key, value)
 
     def get(self, key: ARConfigKeyBase) -> Any:
         """Get configuration option of the instance.
