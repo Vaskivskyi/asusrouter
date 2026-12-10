@@ -10,6 +10,7 @@ from asusrouter.modules.common.connection import (
     ARConnectionStatus,
 )
 from asusrouter.modules.common.wan import (
+    ARWanAutoDetectState,
     ARWanAuxState,
     ARWanRealIpState,
     ARWanState,
@@ -112,6 +113,7 @@ _TRANSLATION: dict[ARNvramType | ARNvramIndexType, ARCallableType] = {
     ARNvramType.WAN_AGGREGATION: raw_to_bool,
     ARNvramType.WAN_AGGREGATION_PORTS: raw_to_str_list,
     ARNvramType.WAN_AUTODETECT: raw_to_bool,
+    ARNvramType.WAN_AUTODETECT_STATE: ARWanAutoDetectState.from_value,
     ARNvramType.WAN_S46_AFTR: IpAddress.from_value_safe,
     ARNvramType.WAN_S46_B4ADDR: IpAddress.from_value_safe,
     ARNvramType.WAN_UNIT: raw_to_int,

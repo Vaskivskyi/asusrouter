@@ -8,6 +8,20 @@ from asusrouter.const import UNKNOWN_MEMBER
 from asusrouter.tools.enum import FromIntMixin
 
 
+class ARWanAutoDetectState(FromIntMixin, IntEnum):
+    """WAN auto-detection state (`autodet_state`, FW `AUTODET_STATE_*`)."""
+
+    UNKNOWN = UNKNOWN_MEMBER
+
+    INITIALIZING = 0
+    CHECKING = 1
+    FINISHED_OK = 2
+    FINISHED_FAIL = 3
+    FINISHED_NO_LINK = 4
+    FINISHED_NO_DHCP = 5
+    FINISHED_WITH_PPPOE = 6
+
+
 class ARWanAuxState(FromIntMixin, IntEnum):
     """Auxiliary WAN unit state (`wan{n}_auxstate_t`, FW `WAN_AUXSTATE_*`)."""
 
@@ -65,6 +79,7 @@ class ARWanStopReason(FromIntMixin, IntEnum):
 __all__ = [
     "ARWanAuxState",
     "ARWanRealIpState",
+    "ARWanAutoDetectState",
     "ARWanState",
     "ARWanStopReason",
 ]

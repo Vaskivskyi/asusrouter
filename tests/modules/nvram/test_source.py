@@ -10,6 +10,7 @@ import pytest
 from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
 from asusrouter.modules.common.connection import ARConnectionStatus
 from asusrouter.modules.common.wan import (
+    ARWanAutoDetectState,
     ARWanAuxState,
     ARWanRealIpState,
     ARWanState,
@@ -299,12 +300,16 @@ class TestTranslateStateIndexed:
             {
                 ARNvramType.LINK_INTERNET: "2",
                 ARNvramType.DUAL_WAN_CONFIG: "lan usb",
+                ARNvramType.WAN_AUTODETECT_STATE: "4",
             }
         )
         assert result[ARNvramType.LINK_INTERNET] is (
             ARConnectionStatus.CONNECTED
         )
         assert result[ARNvramType.DUAL_WAN_CONFIG] == ["lan", "usb"]
+        assert result[ARNvramType.WAN_AUTODETECT_STATE] is (
+            ARWanAutoDetectState.FINISHED_NO_LINK
+        )
 
 
 class TestAsyncExpireValues:
