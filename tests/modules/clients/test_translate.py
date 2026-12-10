@@ -399,6 +399,36 @@ class TestConnection:
 
         assert conn.links == []
 
+    @patch("asusrouter.modules.clients.translate.datetime")
+    def test_wireless_connect_time(self, mock_datetime: Any) -> None:
+        """Without a database stamp, wlConnectTime gives connected_since."""
+
+        mock_datetime.now.return_value = datetime(2023, 8, 15, tzinfo=UTC)
+
+        conn = self._online(isWL="1", wlConnectTime="01:30:00")
+
+        assert conn.connected_since == datetime(
+            2023, 8, 14, 22, 30, tzinfo=UTC
+        )
+
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            pytest.param(
+                {"isWL": "1", "wlConnectTime": "00:00:00"}, id="zero"
+            ),
+            pytest.param({"isWL": "1", "wlConnectTime": ""}, id="empty"),
+            pytest.param({"isWL": "1"}, id="absent"),
+            pytest.param(
+                {"isWL": "0", "wlConnectTime": "01:00:00"}, id="wired"
+            ),
+        ],
+    )
+    def test_no_wireless_connect_time(self, extra: dict[str, str]) -> None:
+        """A zero, empty or wired connection time is not read."""
+
+        assert self._online(**extra).connected_since is None
+
 
 class TestMLO:
     """Tests for multi-link (MLO) building."""
