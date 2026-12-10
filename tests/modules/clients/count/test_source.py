@@ -22,6 +22,7 @@ from asusrouter.modules.clients.source import ARClientsSourceUniversal
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.source import ARDataSource
+from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.tools.identifiers import MacAddress
 from tests.helpers import make_identity
 
@@ -32,8 +33,12 @@ _C2 = "AA:BB:CC:00:00:22"
 _AIBOARD = "AA:BB:CC:00:00:33"
 
 
-def _identity(*, nodes: tuple[str, ...] = ()) -> ARDeviceIdentity:
-    identity = make_identity(mac=_ROUTER)
+def _identity(
+    *,
+    nodes: tuple[str, ...] = (),
+    support: dict[ARSupportType, Any] | None = None,
+) -> ARDeviceIdentity:
+    identity = make_identity(mac=_ROUTER, support=support)
     if nodes:
         identity.update_aimesh(
             ARAiMeshTopology(
@@ -240,6 +245,40 @@ class TestLegacyFallback:
         )
 
         assert result == ARClientsCount()
+
+
+class TestDiagnosticsGate:
+    """The diagnostics CGI is skipped only when `conndiag` is known missing."""
+
+    @pytest.mark.parametrize(
+        ("support", "called"),
+        [
+            pytest.param(
+                {ARSupportType.DIAGNOSTICS: False}, False, id="false"
+            ),
+            pytest.param({ARSupportType.DIAGNOSTICS: True}, True, id="true"),
+            pytest.param({}, True, id="unknown"),
+        ],
+    )
+    async def test_gate(
+        self, support: dict[ARSupportType, Any], called: bool
+    ) -> None:
+        """A known missing flag goes straight to the client list."""
+
+        callback = AsyncMock(return_value={"count": [3]})
+        fetch_data_callback = AsyncMock(
+            return_value={_C1: _client(_C1, node=_ROUTER)}
+        )
+
+        result = await fetch_state(
+            callback,
+            ARClientsCountSource(),
+            identity=_identity(support=support),
+            fetch_data_callback=fetch_data_callback,
+        )
+
+        assert callback.await_count == int(called)
+        assert result.nodes == {MacAddress(_ROUTER): 3 if called else 1}
 
 
 def test_registers_callable(monkeypatch: pytest.MonkeyPatch) -> None:

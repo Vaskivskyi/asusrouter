@@ -10,6 +10,8 @@ from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.diagnostics import diag_request
 from asusrouter.modules.source import ARTargetedSource
+from asusrouter.modules.support.flag import ARSupportType
+from asusrouter.modules.support.helpers import support_value
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.identifiers import MacAddress
@@ -116,9 +118,12 @@ async def fetch_state(
     if not macs:
         return ARClientsCount()
 
-    modern = await _fetch_modern(callback, macs)
-    if modern:
-        return ARClientsCount(nodes=modern)
+    # Only a known missing `conndiag` skips the CGI (a certain 404); unknown
+    # support still tries it, an empty reply falls back below
+    if support_value(identity.support, ARSupportType.DIAGNOSTICS) is not False:
+        modern = await _fetch_modern(callback, macs)
+        if modern:
+            return ARClientsCount(nodes=modern)
 
     return ARClientsCount(nodes=await _fetch_legacy(fetch_data_callback, macs))
 

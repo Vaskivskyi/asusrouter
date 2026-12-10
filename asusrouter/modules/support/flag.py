@@ -34,6 +34,9 @@ class ARSupportType(FromStrMixin, StrEnum):
     # Device mode
     DEVICE_MODE = "device_mode"
 
+    # Diagnostics
+    DIAGNOSTICS = "diagnostics"
+
     # DSL
     DSL = "dsl"
 
@@ -115,6 +118,9 @@ class ARSupportValue(FromStrMixin, StrEnum):
     MODE_NO_ACCESS_POINT = "noAP"  # negative AP
     MODE_NO_ROUTER = "noRouter"  # negative router
     MODE_REPEATER = "repeater"
+
+    # Diagnostics
+    CONNDIAG = "conndiag"
 
     # DSL
     DSL = "dsl"
