@@ -15,8 +15,21 @@ from asusrouter.modules.parental_control.block_all.action import (
 from asusrouter.modules.parental_control.block_all.source import (
     ARBlockAllSourceUniversal,
 )
+from asusrouter.modules.parental_control.enums import (
+    ARParentalControlCapability,
+)
+from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from tests.helpers import pushed_payload, service_poster
+from tests.helpers import make_identity, pushed_payload, service_poster
+
+# A device whose `PC_SCHED_V3` supports the block-all switch
+_SUPPORTED = make_identity(
+    support={
+        ARSupportType.PARENTAL_CONTROL_CAPABILITIES: {
+            ARParentalControlCapability.SCHED_VERSION: 2
+        }
+    }
+)
 
 
 class TestAction:
@@ -27,7 +40,9 @@ class TestAction:
         """A toggle writes MULTIFILTER_BLOCK_ALL and restarts the firewall."""
 
         callback = service_poster("restart_firewall")
-        result = await run_action(callback, ARBlockAllAction(state=state))
+        result = await run_action(
+            callback, ARBlockAllAction(state=state), identity=_SUPPORTED
+        )
 
         payload = pushed_payload(callback)
         assert payload["rc_service"] == "restart_firewall"
@@ -42,6 +57,7 @@ class TestAction:
             service_poster("restart_firewall"),
             ARBlockAllAction(state=True),
             expire_callback=expire,
+            identity=_SUPPORTED,
         )
 
         expired = {call.args[0] for call in expire.await_args_list}
@@ -56,9 +72,19 @@ class TestAction:
             AsyncMock(return_value=None),
             ARBlockAllAction(state=True),
             expire_callback=expire,
+            identity=_SUPPORTED,
         )
 
         expire.assert_not_awaited()
+
+    async def test_unsupported_refused(self) -> None:
+        """Without `PC_SCHED_V3` 2+ nothing is written."""
+
+        callback = service_poster("restart_firewall")
+        result = await run_action(callback, ARBlockAllAction(state=True))
+
+        assert result.success is False
+        callback.assert_not_awaited()
 
 
 def test_action_is_registered() -> None:
