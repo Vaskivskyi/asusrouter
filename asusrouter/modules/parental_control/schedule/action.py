@@ -32,15 +32,13 @@ from asusrouter.modules.parental_control.schedule.source import (
 from asusrouter.modules.parental_control.schedule.timemap import (
     DEFAULT_TIMEMAP,
 )
+from asusrouter.modules.parental_control.support import pc_capability
 from asusrouter.modules.service.action import (
     ARServiceResult,
     async_run_service,
 )
 from asusrouter.modules.source import async_fetch_source
-from asusrouter.modules.support.flag import ARSupportType
-from asusrouter.modules.support.helpers import support_capability
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.identifiers import MacAddress
 from asusrouter.tools.security.text import SensitiveText
 from asusrouter.tools.types import ARCallbackType
@@ -161,27 +159,11 @@ def _toggle_arguments(
     return nvram_arguments({ARNvramType.PARENTAL_CONTROL_STATE: action.state})
 
 
-def _capability(
-    identity: ARDeviceIdentity | None, capability: ARParentalControlCapability
-) -> int | None:
-    """Read a parental control capability as int, None when unknown."""
-
-    if identity is None:
-        return None
-    return raw_to_int(
-        support_capability(
-            identity.support,
-            ARSupportType.PARENTAL_CONTROL_CAPABILITIES,
-            capability,
-        )
-    )
-
-
 def _max_rules(identity: ARDeviceIdentity | None) -> int:
     """Resolve the device's rule limit, or the firmware default."""
 
     return (
-        _capability(identity, ARParentalControlCapability.MAX_RULES)
+        pc_capability(identity, ARParentalControlCapability.MAX_RULES)
         or DEFAULT_MAX_RULES
     )
 
@@ -190,7 +172,7 @@ def _max_entries(identity: ARDeviceIdentity | None) -> int:
     """Resolve the device's total schedule-window limit, or the default."""
 
     return (
-        _capability(identity, ARParentalControlCapability.MAX_ENTRIES)
+        pc_capability(identity, ARParentalControlCapability.MAX_ENTRIES)
         or DEFAULT_MAX_ENTRIES
     )
 
@@ -198,7 +180,9 @@ def _max_entries(identity: ARDeviceIdentity | None) -> int:
 def _online_supported(identity: ARDeviceIdentity | None) -> bool:
     """Whether the device accepts the online (allow-only) schedule mode."""
 
-    version = _capability(identity, ARParentalControlCapability.SCHED_VERSION)
+    version = pc_capability(
+        identity, ARParentalControlCapability.SCHED_VERSION
+    )
     return version is not None and version >= SCHEDULE_MODE_MIN_VERSION
 
 

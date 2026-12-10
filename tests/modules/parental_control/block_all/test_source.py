@@ -14,8 +14,22 @@ from asusrouter.modules.parental_control.block_all.source import (
     fetch_state,
     translate_state,
 )
-from asusrouter.modules.parental_control.enums import ARParentalControlField
+from asusrouter.modules.parental_control.enums import (
+    ARParentalControlCapability,
+    ARParentalControlField,
+)
+from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.registry import ARCallableRegistry as ARCallReg
+from tests.helpers import make_identity
+
+# A device whose `PC_SCHED_V3` supports the block-all switch
+_SUPPORTED = make_identity(
+    support={
+        ARSupportType.PARENTAL_CONTROL_CAPABILITIES: {
+            ARParentalControlCapability.SCHED_VERSION: 2
+        }
+    }
+)
 
 
 class TestFetchState:
@@ -29,6 +43,7 @@ class TestFetchState:
             AsyncMock(),
             ARBlockAllSourceUniversal,
             fetch_data_callback=get_data,
+            identity=_SUPPORTED,
         )
 
         assert result == {"MULTIFILTER_BLOCK_ALL": "1"}
@@ -40,8 +55,23 @@ class TestFetchState:
     async def test_no_get_data_callback(self) -> None:
         """Without a data callback nothing is fetched."""
 
-        result = await fetch_state(AsyncMock(), ARBlockAllSourceUniversal)
+        result = await fetch_state(
+            AsyncMock(), ARBlockAllSourceUniversal, identity=_SUPPORTED
+        )
         assert result == {}
+
+    async def test_unsupported_skips_fetch(self) -> None:
+        """Without `PC_SCHED_V3` 2+ the switch is not read."""
+
+        get_data = AsyncMock()
+        result = await fetch_state(
+            AsyncMock(),
+            ARBlockAllSourceUniversal,
+            fetch_data_callback=get_data,
+        )
+
+        assert result == {}
+        get_data.assert_not_awaited()
 
 
 class TestTranslateState:

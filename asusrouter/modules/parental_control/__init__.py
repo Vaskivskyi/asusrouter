@@ -38,8 +38,14 @@ from asusrouter.modules.parental_control.schedule import (
     timemap_mode,
     translate_state,
 )
+from asusrouter.modules.parental_control.support import (
+    BLOCK_ALL_MIN_VERSION,
+    block_all_supported,
+    pc_capability,
+)
 
 __all__ = [
+    "BLOCK_ALL_MIN_VERSION",
     "DAILY",
     "DEFAULT_MAX_ENTRIES",
     "DEFAULT_MAX_RULES",
@@ -61,8 +67,10 @@ __all__ = [
     "ARParentalControlType",
     "ARScheduleEntry",
     "ARWeekday",
+    "block_all_supported",
     "fetch_state",
     "parse_timemap",
+    "pc_capability",
     "rule_entry_count",
     "rule_schedule_mode",
     "run_action",
