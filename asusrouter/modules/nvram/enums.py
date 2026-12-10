@@ -274,6 +274,9 @@ class ARNvramType(ARDataType):
     WATCHDOG_MAX_FAIL = "wandog_maxfail"
     WATCHDOG_TARGET = "wandog_target"
 
+    # WiFi
+    WIFI_SMART_CONNECT = "smart_connect_x"
+
     # WPS
     WPS_STATE = "wps_enable"
 
