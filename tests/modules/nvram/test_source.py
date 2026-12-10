@@ -11,6 +11,7 @@ from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
 from asusrouter.modules.common.connection import ARConnectionStatus
 from asusrouter.modules.common.wan import (
     ARWanAuxState,
+    ARWanRealIpState,
     ARWanState,
     ARWanStopReason,
 )
@@ -247,6 +248,16 @@ class TestTranslateStateIndexed:
             ),
             (ARNvramIndexType.WAN_STATE_AUX, "1", ARWanAuxState.NO_PHY),
             (ARNvramIndexType.WAN_STATE, "x", ARWanState.UNKNOWN),
+            (
+                ARNvramIndexType.WAN_REALIP_STATE,
+                "2",
+                ARWanRealIpState.SUCCESS,
+            ),
+            (
+                ARNvramIndexType.WAN_REALIP_STATE,
+                "1",
+                ARWanRealIpState.FAILED,
+            ),
         ],
     )
     def test_wan_states(
@@ -257,6 +268,23 @@ class TestTranslateStateIndexed:
         source = ARNvramIndexSource(member, 0)
 
         assert translate_state({source: raw})[source] is expected
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("0", ARConnectionStatus.INITIALIZING),
+            ("1", ARConnectionStatus.DISCONNECTED),
+            ("2", ARConnectionStatus.CONNECTED),
+            ("-1", ARConnectionStatus.UNKNOWN),
+            ("x", ARConnectionStatus.UNKNOWN),
+            (None, ARConnectionStatus.UNKNOWN),
+        ],
+    )
+    def test_link_internet(self, raw: Any, expected: Any) -> None:
+        """`link_internet` uses the FW value meanings."""
+
+        result = translate_state({ARNvramType.LINK_INTERNET: raw})
+        assert result[ARNvramType.LINK_INTERNET] is expected
 
     def test_indexed_untranslated_preserved(self) -> None:
         """An indexed member without a translator is kept as-is."""

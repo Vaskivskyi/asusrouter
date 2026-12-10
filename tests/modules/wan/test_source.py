@@ -21,6 +21,7 @@ from asusrouter.modules.wan import (
     ARDualWanMode,
     ARWan,
     ARWanAuxState,
+    ARWanRealIpState,
     ARWanSourceUniversal,
     ARWanState,
     ARWanStopReason,
@@ -76,7 +77,7 @@ def _full_values() -> dict[Any, Any]:
         _idx(ARNvramIndexType.WAN_STATE_SUB, 0): ARWanStopReason.NONE,
         _idx(ARNvramIndexType.WAN_STATE_AUX, 0): ARWanAuxState.NONE,
         _idx(ARNvramIndexType.WAN_REALIP, 0): IpAddress.from_value("5.6.7.8"),
-        _idx(ARNvramIndexType.WAN_REALIP_STATE, 0): True,
+        _idx(ARNvramIndexType.WAN_REALIP_STATE, 0): ARWanRealIpState.SUCCESS,
         # Unit 0 addresses
         _idx(ARNvramIndexType.WAN_IPADDR, 0): IpAddress.from_value("1.2.3.4"),
         _idx(ARNvramIndexType.WAN_GATEWAY, 0): IpAddress.from_value("1.2.3.1"),
@@ -229,7 +230,7 @@ class TestTranslateState:
         assert unit.connected is True
         assert unit.link is True
         assert unit.real_ip == IpAddress.from_value("5.6.7.8")
-        assert unit.real_ip_state is True
+        assert unit.real_ip_state is ARWanRealIpState.SUCCESS
         # Addresses
         assert unit.main.ip == IpAddress.from_value("1.2.3.4")
         assert unit.main.dns == [IpAddress.from_value("8.8.8.8")]

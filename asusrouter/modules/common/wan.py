@@ -18,6 +18,16 @@ class ARWanAuxState(FromIntMixin, IntEnum):
     NO_INTERNET_ACTIVITY = 2
 
 
+class ARWanRealIpState(FromIntMixin, IntEnum):
+    """External IP check state (`wan{n}_realip_state`)."""
+
+    UNKNOWN = UNKNOWN_MEMBER
+
+    INITIALIZING = 0
+    FAILED = 1
+    SUCCESS = 2
+
+
 class ARWanState(FromIntMixin, IntEnum):
     """WAN unit state (`wan{n}_state_t`, FW `WAN_STATE_*`)."""
 
@@ -54,6 +64,7 @@ class ARWanStopReason(FromIntMixin, IntEnum):
 
 __all__ = [
     "ARWanAuxState",
+    "ARWanRealIpState",
     "ARWanState",
     "ARWanStopReason",
 ]

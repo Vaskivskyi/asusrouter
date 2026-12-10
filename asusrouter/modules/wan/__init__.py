@@ -6,6 +6,7 @@ from asusrouter.modules.wan.enums import (
     ARDualWanMode,
     ARWanAuxState,
     ARWANCapability,
+    ARWanRealIpState,
     ARWanState,
     ARWanStopReason,
 )
@@ -33,6 +34,7 @@ __all__ = [
     "ARWanAddress",
     "ARWanAggregation",
     "ARWanAuxState",
+    "ARWanRealIpState",
     "ARWanPPP",
     "ARWanSoftwire",
     "ARWanSource",

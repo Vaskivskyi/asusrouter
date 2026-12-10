@@ -8,12 +8,13 @@ import pytest
 
 from asusrouter.modules.common.wan import (
     ARWanAuxState,
+    ARWanRealIpState,
     ARWanState,
     ARWanStopReason,
 )
 from asusrouter.modules.wan import enums
 
-_ENUMS = [ARWanAuxState, ARWanState, ARWanStopReason]
+_ENUMS = [ARWanAuxState, ARWanRealIpState, ARWanState, ARWanStopReason]
 
 
 @pytest.mark.parametrize(
@@ -30,6 +31,22 @@ def test_state_from_raw(raw: str, expected: ARWanState) -> None:
     """The raw nvram string maps to the FW `WAN_STATE_*` value."""
 
     assert ARWanState.from_value(raw) is expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("0", ARWanRealIpState.INITIALIZING),
+        ("1", ARWanRealIpState.FAILED),
+        ("2", ARWanRealIpState.SUCCESS),
+        ("3", ARWanRealIpState.UNKNOWN),
+        ("", ARWanRealIpState.UNKNOWN),
+    ],
+)
+def test_real_ip_state_from_raw(raw: str, expected: ARWanRealIpState) -> None:
+    """The raw nvram string maps to the external IP check state."""
+
+    assert ARWanRealIpState.from_value(raw) is expected
 
 
 @pytest.mark.parametrize("enum", _ENUMS, ids=lambda e: e.__name__)

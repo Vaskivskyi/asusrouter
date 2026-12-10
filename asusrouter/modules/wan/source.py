@@ -20,6 +20,7 @@ from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.wan.enums import (
     ARDualWanMode,
     ARWanAuxState,
+    ARWanRealIpState,
     ARWanState,
     ARWanStopReason,
 )
@@ -120,7 +121,7 @@ class ARWanUnit:
     aux_state: ARWanAuxState = ARWanAuxState.UNKNOWN
     link: bool = False
     real_ip: IpAddress | None = None
-    real_ip_state: bool = False
+    real_ip_state: ARWanRealIpState = ARWanRealIpState.UNKNOWN
     main: ARWanAddress = field(default_factory=ARWanAddress)
     extra: ARWanAddress = field(default_factory=ARWanAddress)
 
@@ -305,6 +306,7 @@ _UNIT: tuple[tuple[str, ARNvramIndexType], ...] = (
     ("mtu", ARNvramIndexType.WAN_MTU),
     ("protocol", ARNvramIndexType.WAN_PROTO),
     ("real_ip", ARNvramIndexType.WAN_REALIP),
+    ("real_ip_state", ARNvramIndexType.WAN_REALIP_STATE),
     ("routing_isp", ARNvramIndexType.WAN_ROUTING_ISP),
     ("state", ARNvramIndexType.WAN_STATE),
     ("stop_reason", ARNvramIndexType.WAN_STATE_SUB),
@@ -316,7 +318,6 @@ _UNIT_FLAGS: tuple[tuple[str, ARNvramIndexType], ...] = (
     ("enable", ARNvramIndexType.WAN_ENABLE),
     ("nat", ARNvramIndexType.WAN_NAT),
     ("primary", ARNvramIndexType.WAN_PRIMARY),
-    ("real_ip_state", ARNvramIndexType.WAN_REALIP_STATE),
     ("routing_isp_enable", ARNvramIndexType.WAN_ROUTING_ISP_ENABLE),
 )
 _UNIT_DNS = (ARNvramIndexType.WAN_DNS1, ARNvramIndexType.WAN_DNS2)

@@ -52,6 +52,7 @@ class TestARConnectionStatus:
         assert ARConnectionStatus.DISCONNECTED == 0
         assert ARConnectionStatus.CONNECTING == 1
         assert ARConnectionStatus.CONNECTED == 2
+        assert ARConnectionStatus.INITIALIZING == 3
 
     def test_from_value(self) -> None:
         """Raw int-like values resolve to the matching member."""

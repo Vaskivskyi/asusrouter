@@ -7,6 +7,7 @@ from enum import StrEnum
 from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.modules.common.wan import (
     ARWanAuxState,
+    ARWanRealIpState,
     ARWanState,
     ARWanStopReason,
 )
@@ -38,6 +39,7 @@ __all__ = [
     "ARDualWanMode",
     "ARWANCapability",
     "ARWanAuxState",
+    "ARWanRealIpState",
     "ARWanState",
     "ARWanStopReason",
 ]
