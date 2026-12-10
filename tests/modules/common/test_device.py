@@ -15,11 +15,25 @@ from asusrouter.modules.common.device import ARDeviceType, AROperationMode
     [
         (5, ARDeviceType.IP_CAM),
         ("9", ARDeviceType.ANDROID_PHONE),
-        (137, ARDeviceType.UNKNOWN),
+        (78, ARDeviceType.GATEWAY),
+        (81, ARDeviceType.SMART_SPEAKER),
+        (85, ARDeviceType.SMART_DOORBELL),
+        (137, ARDeviceType.AI_BOARD),
+        (999, ARDeviceType.UNKNOWN),
         (None, ARDeviceType.UNKNOWN),
         ("nope", ARDeviceType.UNKNOWN),
     ],
-    ids=["int", "str", "special", "none", "bad"],
+    ids=[
+        "int",
+        "str",
+        "gateway",
+        "smart_speaker",
+        "smart_doorbell",
+        "ai_board",
+        "unmapped",
+        "none",
+        "bad",
+    ],
 )
 def test_from_value(value: Any, expected: ARDeviceType) -> None:
     """Known codes resolve; unknown / special codes fall back."""

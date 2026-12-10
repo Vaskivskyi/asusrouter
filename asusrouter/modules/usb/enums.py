@@ -47,6 +47,7 @@ class ARUSBDeviceType(FromStrMixin, StrEnum):
     UNKNOWN = UNKNOWN_MEMBER_STR
 
     MODEM = "modem"
+    PRINTER = "printer"
     STORAGE = "storage"
 
 

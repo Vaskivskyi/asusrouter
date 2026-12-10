@@ -40,6 +40,7 @@ class ARDeviceType(FromIntMixin, IntEnum):
     MACBOOK = 6
 
     # ASUS
+    AI_BOARD = 137
     ASUS_DEVICE = 42
     ASUS_NOTEBOOK = 38
     ASUS_PAD = 29
@@ -71,9 +72,11 @@ class ARDeviceType(FromIntMixin, IntEnum):
     REFRIGERATOR = 50
     ROBOT = 71
     SMART_BULB = 60
+    SMART_DOORBELL = 85
     SMART_DOOR_LOCK = 67
     SMART_LOCK = 63
     SMART_PLUG = 70
+    SMART_SPEAKER = 81
     SMART_TV = 23
     TEMPERATURE_HUMIDITY_SENSOR = 68
     WALL_SWITCH = 66
@@ -87,6 +90,7 @@ class ARDeviceType(FromIntMixin, IntEnum):
 
     # PC and electronics
     DESKTOP = 34
+    GATEWAY = 78
     KINDLE = 25
     NAS_SERVER = 4
     NOTEBOOK = 37
