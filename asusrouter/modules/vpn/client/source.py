@@ -12,7 +12,6 @@ from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.vpn.client import classic, fusion
 from asusrouter.modules.vpn.enums import ARVpnClientField, ARVpnProtocol
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from asusrouter.tools.converters.raw import raw_to_str
 from asusrouter.tools.types import ARCallbackType
 
 if TYPE_CHECKING:
@@ -35,10 +34,12 @@ _REQUEST = hook_request(
 )
 
 
-def _is_fusion(data: dict[str, Any]) -> bool:
-    """Whether the device exposes the VPN Fusion `vpnc_clientlist`."""
+def _is_fusion(
+    data: dict[str, Any], identity: ARDeviceIdentity | None
+) -> bool:
+    """Whether the device runs the VPN Fusion backend."""
 
-    return raw_to_str(data.get(ARNvramType.VPNC_CLIENTLIST.value)) is not None
+    return fusion.in_use(data.get(ARNvramType.VPNC_CLIENTLIST.value), identity)
 
 
 async def fetch_state(
@@ -54,7 +55,7 @@ async def fetch_state(
     data = await callback(endpoint=AREndpoint.FETCH_DATA, request=_REQUEST)
 
     # Non-Fusion devices report OpenVPN clients through vpn.cgi instead
-    if isinstance(data, dict) and not _is_fusion(data):
+    if isinstance(data, dict) and not _is_fusion(data, identity):
         data[classic.STATUS_KEY] = await callback(
             endpoint=AREndpoint.FETCH_VPN_STATUS
         )
@@ -75,7 +76,7 @@ def translate_state(
     if not isinstance(data, dict):
         return {}
 
-    if _is_fusion(data):
+    if _is_fusion(data, identity):
         return fusion.translate(data)
     clock = device_clock(identity)
     return classic.translate(data, clock.tzinfo if clock is not None else None)

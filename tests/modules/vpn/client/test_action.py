@@ -11,10 +11,12 @@ from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.service.action import ARServiceResult
+from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.vpn.client.action import ARVpnClientAction, run_action
 from asusrouter.modules.vpn.client.source import ARVpnClientSourceUniversal
-from asusrouter.modules.vpn.enums import ARVpnProtocol
+from asusrouter.modules.vpn.enums import ARVpnCapability, ARVpnProtocol
 from asusrouter.registry import ARCallableRegistry as ARCallReg
+from tests.helpers import make_identity
 
 # Real device clientlist (entity-encoded): WG Proton + OVPN, both server 5
 _CLIENTLIST = (
@@ -106,6 +108,35 @@ class TestRunAction:
             action,
             fetch_data_callback=fetch_data_callback,
             fetch_raw_callback=fetch_raw_callback,
+        )
+
+        assert result.success is True
+        request = fetch_raw_callback.await_args.kwargs["request"]
+        assert '"rc_service":"start_vpnclient2"' in request
+
+    async def test_classic_list_without_fusion_flag(self) -> None:
+        """A pre-Fusion clientlist without the flag keeps the classic path."""
+
+        fetch_raw_callback = AsyncMock(return_value="NOT MODIFIED")
+
+        result = await run_action(
+            AsyncMock(),
+            ARVpnClientAction(ARVpnProtocol.OPENVPN, True, unit=2),
+            fetch_data_callback=AsyncMock(
+                return_value={
+                    ARNvramType.VPNC_CLIENTLIST: (
+                        "Office>PPTP>vpn.example.com>user>pass"
+                    )
+                }
+            ),
+            fetch_raw_callback=fetch_raw_callback,
+            identity=make_identity(
+                support={
+                    ARSupportType.VPN_CAPABILITIES: {
+                        ARVpnCapability.CLIENT: True
+                    }
+                }
+            ),
         )
 
         assert result.success is True
