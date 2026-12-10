@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from asusrouter.modules.aimesh.enums import (
     ARAiMeshCapability,
+    ARAiMeshConnectionPriority,
     ARAiMeshDirection,
     ARAiMeshFeature,
     ARAiMeshMedium,
@@ -30,6 +31,7 @@ from asusrouter.modules.aimesh.topology import (
 __all__ = [
     "ARAiMeshBackhaul",
     "ARAiMeshCapability",
+    "ARAiMeshConnectionPriority",
     "ARAiMeshDirection",
     "ARAiMeshFeature",
     "ARAiMeshMedium",

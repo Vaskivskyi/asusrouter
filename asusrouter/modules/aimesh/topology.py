@@ -12,6 +12,7 @@ from asusrouter.modules.aimesh.capability import (
     translate_features,
 )
 from asusrouter.modules.aimesh.enums import (
+    ARAiMeshConnectionPriority,
     ARAiMeshFeature,
     ARAiMeshMedium,
     ARAiMeshRole,
@@ -67,6 +68,8 @@ _KEY_STA = "sta{}"
 _KEY_WL_RADIO = "wl{}_radio"
 
 # Sections of a node `config`, and the fields read out of them
+_KEY_AMAS_ETHERNET = "amas_ethernet"
+_KEY_BACKHAUL_CTRL = "backhalctrl"  # FW spelling
 _KEY_CTRL_LED = "ctrl_led"
 _KEY_LACP_ENABLED = "lacp_enabled"
 _KEY_LED_VAL = "led_val"
@@ -528,6 +531,7 @@ class ARAiMeshNode:
     ports: list[ARAiMeshPort] = field(default_factory=list)
     lacp: bool | None = None
     led: bool | None = None
+    connection_priority: ARAiMeshConnectionPriority | None = None
     # Kept raw for now (option b) - decoded incrementally later
     plc_status: dict[str, Any] | None = None
     moca_status: dict[str, Any] | None = None
@@ -553,6 +557,19 @@ def _config_flag(
     if not isinstance(sub, dict) or key not in sub:
         return None
     return raw_to_bool(sub[key])
+
+
+def _connection_priority(
+    config: dict[str, Any],
+) -> ARAiMeshConnectionPriority | None:
+    """Read the node backhaul connection priority setting."""
+
+    sub = config.get(_KEY_BACKHAUL_CTRL)
+    if not isinstance(sub, dict) or _KEY_AMAS_ETHERNET not in sub:
+        return None
+    return ARAiMeshConnectionPriority.from_value(
+        raw_to_int(sub[_KEY_AMAS_ETHERNET])
+    )
 
 
 def _preferred_parent(config: dict[str, Any]) -> MacAddress | None:
@@ -639,6 +656,7 @@ def _translate_node(
         ports=_translate_ports(raw),
         lacp=_config_flag(config, _KEY_LINK_AGGREGATION, _KEY_LACP_ENABLED),
         led=_config_flag(config, _KEY_CTRL_LED, _KEY_LED_VAL),
+        connection_priority=_connection_priority(config),
         plc_status=_raw_dict(raw.get(_KEY_PLC_STATUS)),
         moca_status=_raw_dict(raw.get(_KEY_MOCA_STATUS)),
         mlo_status=_raw_dict(raw.get(_KEY_MLO_STATUS)),

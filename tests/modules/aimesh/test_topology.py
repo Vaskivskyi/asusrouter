@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from asusrouter.modules.aimesh.capability import ARAiMeshFeature
+from asusrouter.modules.aimesh.enums import ARAiMeshConnectionPriority
 from asusrouter.modules.aimesh.topology import (
     ARAiMeshBackhaul,
     ARAiMeshMedium,
@@ -15,6 +16,7 @@ from asusrouter.modules.aimesh.topology import (
     ARAiMeshTopology,
     ARAiMeshVif,
     _config_flag,
+    _connection_priority,
     _dwb_band,
     _parse_vif_prefix,
     _preferred_parent,
@@ -133,6 +135,7 @@ def _wl_raw() -> dict[str, Any]:
             "wireless": {"wl0_radio": "1", "wl1_radio": "1", "wl2_radio": "0"},
             "link_aggregation": {"lacp_enabled": "0"},
             "ctrl_led": {"led_val": "0"},
+            "backhalctrl": {"amas_ethernet": "3"},
             "prefer_ap": {
                 "amas_wlc_target_bssid": f"<{_ROOT}",
                 "amas_wlc0_target_bssid": f"<{_ROOT}",
@@ -688,6 +691,7 @@ class TestEnrichedFields:
 
         assert node.lacp is False
         assert node.led is False
+        assert node.connection_priority is ARAiMeshConnectionPriority.AUTO
         assert node.preferred_parent == MacAddress(_ROOT)
 
     def test_backhaul_parent_ssid(self) -> None:
@@ -861,6 +865,39 @@ class TestEnrichmentHelpers:
 
         assert _config_flag({}, "ctrl_led", "led_val") is None
         assert _config_flag({"ctrl_led": {}}, "ctrl_led", "led_val") is None
+
+    @pytest.mark.parametrize(
+        ("config", "expected"),
+        [
+            ({}, None),
+            ({"backhalctrl": "x"}, None),
+            ({"backhalctrl": {}}, None),
+            (
+                {"backhalctrl": {"amas_ethernet": "1"}},
+                ARAiMeshConnectionPriority.WIFI_ONLY,
+            ),
+            (
+                {"backhalctrl": {"amas_ethernet": "2"}},
+                ARAiMeshConnectionPriority.ETHERNET,
+            ),
+            (
+                {"backhalctrl": {"amas_ethernet": "200"}},
+                ARAiMeshConnectionPriority.WIFI_5G,
+            ),
+            (
+                {"backhalctrl": {"amas_ethernet": "41"}},
+                ARAiMeshConnectionPriority.UNKNOWN,
+            ),
+        ],
+    )
+    def test_connection_priority(
+        self,
+        config: dict[str, Any],
+        expected: ARAiMeshConnectionPriority | None,
+    ) -> None:
+        """The backhaul priority reads exact FW values only."""
+
+        assert _connection_priority(config) == expected
 
     @pytest.mark.parametrize(
         "config",
