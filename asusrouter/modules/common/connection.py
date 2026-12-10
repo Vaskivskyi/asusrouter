@@ -44,6 +44,7 @@ class ARConnectionStatus(FromIntMixin, IntEnum):
     DISCONNECTED = 0
     CONNECTING = 1
     CONNECTED = 2
+    INITIALIZING = 3
 
 
 class ARConnectionType(FromStrMixin, StrEnum):

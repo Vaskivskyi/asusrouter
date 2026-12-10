@@ -11,6 +11,7 @@ from asusrouter.modules.common.connection import (
 )
 from asusrouter.modules.common.wan import (
     ARWanAuxState,
+    ARWanRealIpState,
     ARWanState,
     ARWanStopReason,
 )
@@ -71,6 +72,22 @@ class ARNvramIndexSource(ARDataSource):
 # A flat or indexed NVRAM request item
 ARNvramItem = ARNvramType | ARNvramIndexSource
 
+# FW `link_internet`: 0 at wanduck start / WAN restart, 1 no internet
+_LINK_INTERNET: dict[int, ARConnectionStatus] = {
+    0: ARConnectionStatus.INITIALIZING,
+    1: ARConnectionStatus.DISCONNECTED,
+    2: ARConnectionStatus.CONNECTED,
+}
+
+
+def _read_link_internet(value: Any) -> ARConnectionStatus:
+    """Translate `link_internet` into a connection status."""
+
+    number = raw_to_int(value)
+    if number is None:
+        return ARConnectionStatus.UNKNOWN
+    return _LINK_INTERNET.get(number, ARConnectionStatus.UNKNOWN)
+
 
 # Translators per member; indexed values key on their template type
 # General (common / utility) translations plus WAN state converters,
@@ -89,7 +106,7 @@ _TRANSLATION: dict[ARNvramType | ARNvramIndexType, ARCallableType] = {
     ARNvramType.DUAL_WAN_ROUTING: raw_to_bool,
     ARNvramType.DUAL_WAN_STANDBY: raw_to_bool,
     ARNvramType.DUAL_WAN_USB_BACKUP: raw_to_bool,
-    ARNvramType.LINK_INTERNET: ARConnectionStatus.from_value,
+    ARNvramType.LINK_INTERNET: _read_link_internet,
     ARNvramType.LINK_WAN0: raw_to_bool,
     ARNvramType.LINK_WAN1: raw_to_bool,
     ARNvramType.WAN_AGGREGATION: raw_to_bool,
@@ -108,7 +125,7 @@ _TRANSLATION: dict[ARNvramType | ARNvramIndexType, ARCallableType] = {
     ARNvramIndexType.WAN_PRIMARY: raw_to_bool,
     ARNvramIndexType.WAN_PROTO: ARConnectionMethod.from_value,
     ARNvramIndexType.WAN_REALIP: IpAddress.from_value_safe,
-    ARNvramIndexType.WAN_REALIP_STATE: raw_to_bool,
+    ARNvramIndexType.WAN_REALIP_STATE: ARWanRealIpState.from_value,
     ARNvramIndexType.WAN_STATE: ARWanState.from_value,
     ARNvramIndexType.WAN_STATE_AUX: ARWanAuxState.from_value,
     ARNvramIndexType.WAN_STATE_SUB: ARWanStopReason.from_value,
