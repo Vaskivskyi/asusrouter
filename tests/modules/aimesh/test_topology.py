@@ -747,7 +747,8 @@ class TestEnrichedFields:
         node = translate_topology([_root_raw()]).get(_ROOT)
         vifs = node.virtual_if[ARWiFiBand.BAND_2G1]
 
-        assert [(v.index, v.type, v.free) for v in vifs] == [
+        assert list(vifs) == [1, 4]
+        assert [(v.index, v.type, v.free) for v in vifs.values()] == [
             (1, 1, True),
             (4, 8, False),
         ]
@@ -829,7 +830,27 @@ class TestVifHelpers:
 
         vifs = _translate_vifs(raw, {})
         assert list(vifs) == [ARWiFiBand.UNKNOWN]
-        assert vifs[ARWiFiBand.UNKNOWN][0] == ARAiMeshVif(1, 1, free=True)
+        assert vifs[ARWiFiBand.UNKNOWN] == {1: ARAiMeshVif(1, 1, free=True)}
+
+    def test_vif_unknown_band_same_index(self) -> None:
+        """Units without a band share UNKNOWN, the first index wins."""
+
+        raw = {
+            "capability": {
+                "26": {
+                    "wifi_band": {
+                        "b": {
+                            "vif": {
+                                "wl8.1": {"type": "1"},
+                                "wl9.1": {"type": "8"},
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        vifs = _translate_vifs(raw, {})
+        assert vifs[ARWiFiBand.UNKNOWN] == {1: ARAiMeshVif(1, 1, free=True)}
 
 
 class TestEnrichmentHelpers:
