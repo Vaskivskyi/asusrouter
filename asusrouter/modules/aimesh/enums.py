@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 
-from asusrouter.const import UNKNOWN_MEMBER_STR
-from asusrouter.tools.enum import FromStrMixin
+from asusrouter.const import UNKNOWN_MEMBER, UNKNOWN_MEMBER_STR
+from asusrouter.tools.enum import FromIntMixin, FromStrMixin
 
 
 class ARAiMeshCapability(FromStrMixin, StrEnum):
@@ -17,6 +17,28 @@ class ARAiMeshCapability(FromStrMixin, StrEnum):
     NEW_ONBOARDING = "new_onboarding"
     NODE = "node"
     ROUTER = "router"
+
+
+class ARAiMeshConnectionPriority(FromIntMixin, IntEnum):
+    """Node backhaul connection priority (`amas_ethernet`, FW `CONN_PRI_*`)."""
+
+    UNKNOWN = UNKNOWN_MEMBER
+
+    NONE = 0
+    WIFI_ONLY = 1
+    ETHERNET = 2
+    AUTO = 3
+    ETHERNET_1G = 4
+    ETHERNET_2_5G = 5
+    ETHERNET_5G = 6
+    ETHERNET_10G = 7
+    ETHERNET_10G_SFPP = 8
+    WIFI_2G = 100
+    WIFI_5G = 200
+    WIFI_5G2 = 300
+    WIFI_6G = 400
+    PLC = 10000
+    MOCA = 20000
 
 
 class ARAiMeshDirection(FromStrMixin, StrEnum):
@@ -130,6 +152,7 @@ class ARAiMeshRole(FromStrMixin, StrEnum):
 
 __all__ = [
     "ARAiMeshCapability",
+    "ARAiMeshConnectionPriority",
     "ARAiMeshDirection",
     "ARAiMeshFeature",
     "ARAiMeshMedium",
