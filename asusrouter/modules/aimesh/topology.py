@@ -231,8 +231,8 @@ def _parse_vif_prefix(prefix: str) -> tuple[int | None, int | None]:
 
 def _translate_vifs(
     raw: dict[str, Any], units: dict[str, int]
-) -> dict[ARWiFiBand, list[ARAiMeshVif]]:
-    """Build the per-band virtual interfaces from capability 26."""
+) -> dict[ARWiFiBand, dict[int, ARAiMeshVif]]:
+    """Build the per-band virtual interfaces by index from capability 26."""
 
     capability = raw.get(_KEY_CAPABILITY)
     cap = capability.get(_CAP_VIF) if isinstance(capability, dict) else None
@@ -242,7 +242,7 @@ def _translate_vifs(
 
     unit_to_band = {unit: _AP_BANDS[suffix] for suffix, unit in units.items()}
 
-    result: dict[ARWiFiBand, list[ARAiMeshVif]] = {}
+    result: dict[ARWiFiBand, dict[int, ARAiMeshVif]] = {}
     for band_entry in wifi_band.values():
         vifs = (
             band_entry.get(_KEY_VIF) if isinstance(band_entry, dict) else None
@@ -261,8 +261,9 @@ def _translate_vifs(
                 if unit is not None
                 else ARWiFiBand.UNKNOWN
             )
-            result.setdefault(band, []).append(
-                ARAiMeshVif(index=index, type=kind, free=kind == 1)
+            # Units without a band share UNKNOWN, the first index wins there
+            result.setdefault(band, {}).setdefault(
+                index, ARAiMeshVif(index=index, type=kind, free=kind == 1)
             )
 
     return result
@@ -519,7 +520,7 @@ class ARAiMeshNode:
     backhaul: ARAiMeshBackhaul | None = None
     preferred_parent: MacAddress | None = None
     radios: dict[ARWiFiBand, ARAiMeshRadio] = field(default_factory=dict)
-    virtual_if: dict[ARWiFiBand, list[ARAiMeshVif]] = field(
+    virtual_if: dict[ARWiFiBand, dict[int, ARAiMeshVif]] = field(
         default_factory=dict
     )
     features: frozenset[ARAiMeshFeature] = frozenset()
