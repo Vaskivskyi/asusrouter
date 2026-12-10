@@ -22,6 +22,22 @@ class ARPortCablePair(FromStrMixin, StrEnum):
     ORANGE = "orange"
 
 
+class ARPortCableStatus(FromIntMixin, IntEnum):
+    """Cable diagnostic state of one pair (FW `CD_*`)."""
+
+    UNKNOWN = UNKNOWN_MEMBER
+
+    RUNNING = -2  # diagnostic in progress
+    INVALID = 0
+    OK = 1
+    OPEN = 2
+    INTRA_SHORT = 3  # short within the pair
+    INTER_SHORT = 4  # short to another pair
+    ENABLED = 5
+    DISABLED = 6
+    NOT_SUPPORTED = 7
+
+
 class ARPortCapability(FromIntMixin, IntEnum):
     """Port capability."""
 
@@ -48,6 +64,15 @@ class ARPortCapability(FromIntMixin, IntEnum):
     DUALWAN_PRIMARY = 30
 
 
+class ARPortFlag(FromIntMixin, IntEnum):
+    """Port flag bits (FW `PHY_PORT_FLAG_*`)."""
+
+    UNKNOWN = UNKNOWN_MEMBER
+
+    BYPASS_CABLE_DIAG = 0  # no cable diagnostic on this port
+    CANNOT_USE_AS_WAN = 1
+
+
 class ARPortProperty(FromStrMixin, StrEnum):
     """A single property of a port."""
 
@@ -58,7 +83,7 @@ class ARPortProperty(FromStrMixin, StrEnum):
     DEVICES = "devices"
     EXTENDED = "extended"
     EXT_PORT_ID = "ext_port_id"
-    FLAG = "flag"
+    FLAG = "flag"  # list of ARPortFlag
     IFNAME = "ifname"
     KIND = "kind"  # ARPortType.ETHERNET or ARPortType.USB
     LINK_RATE = "link_rate"
@@ -118,7 +143,9 @@ class ARPortType(FromStrMixin, StrEnum):
 
 __all__ = [
     "ARPortCablePair",
+    "ARPortCableStatus",
     "ARPortCapability",
+    "ARPortFlag",
     "ARPortProperty",
     "ARPortSpeed",
     "ARPortType",

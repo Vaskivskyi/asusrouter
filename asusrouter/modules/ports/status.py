@@ -10,6 +10,7 @@ from asusrouter.modules.ports.base import (
     ARPortCableState,
     ARPortsData,
     read_port_capabilities,
+    read_port_flags,
     read_port_kind,
     read_port_speed,
     read_port_type,
@@ -17,6 +18,7 @@ from asusrouter.modules.ports.base import (
 )
 from asusrouter.modules.ports.enums import (
     ARPortCablePair,
+    ARPortCableStatus,
     ARPortCapability,
     ARPortProperty,
     ARPortsInfo,
@@ -57,7 +59,7 @@ _PORT_FIELDS: tuple[tuple[str, ARPortProperty, Callable[[Any], Any]], ...] = (
     ("ifname", ARPortProperty.IFNAME, raw_to_str),
     ("ui_display", ARPortProperty.UI_DISPLAY, raw_to_str),
     ("seq_no", ARPortProperty.SEQ_NO, raw_to_int),
-    ("flag", ARPortProperty.FLAG, raw_to_bool),
+    ("flag", ARPortProperty.FLAG, read_port_flags),
     ("phy_port_id", ARPortProperty.PHY_PORT_ID, raw_to_int),
     ("ext_port_id", ARPortProperty.EXT_PORT_ID, raw_to_int),
     ("timeout", ARPortProperty.TIMEOUT, raw_to_int),
@@ -117,7 +119,9 @@ def read_cable(
         if pair.value not in values:
             continue
         cable[pair] = ARPortCableState(
-            status=raw_to_int(values.get(pair.value)) or 0,
+            status=ARPortCableStatus.from_value(
+                raw_to_int(values.get(pair.value))
+            ),
             length=raw_to_int(values.get(_KEY_PAIR_LENGTH.format(pair.value)))
             or 0,
         )
@@ -181,9 +185,11 @@ def read_port(name: str, values: dict[str, Any]) -> dict[ARPortProperty, Any]:
     if cable:
         port[ARPortProperty.CABLE] = cable
 
-    devices = read_devices(values)
-    if devices:
-        port[ARPortProperty.DEVICES] = devices
+    # Only USB ports list USB devices; MoCA ports list MoCA nodes there
+    if port[ARPortProperty.KIND] is ARPortType.USB:
+        devices = read_devices(values)
+        if devices:
+            port[ARPortProperty.DEVICES] = devices
 
     return port
 

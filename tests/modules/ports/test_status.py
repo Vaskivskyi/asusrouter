@@ -8,6 +8,7 @@ import pytest
 
 from asusrouter.modules.ports.enums import (
     ARPortCablePair,
+    ARPortCableStatus,
     ARPortCapability,
     ARPortProperty as P,
     ARPortsInfo,
@@ -159,9 +160,34 @@ class TestReadCable:
 
         cable = read_cable(values)
 
-        assert cable[ARPortCablePair.BROWN] == ARPortCableState(1, 2)
-        assert cable[ARPortCablePair.ORANGE] == ARPortCableState(7, 8)
+        assert cable[ARPortCablePair.BROWN] == ARPortCableState(
+            ARPortCableStatus.OK, 2
+        )
+        assert cable[ARPortCablePair.ORANGE] == ARPortCableState(
+            ARPortCableStatus.NOT_SUPPORTED, 8
+        )
         assert len(cable) == 4
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("-2", ARPortCableStatus.RUNNING),
+            ("0", ARPortCableStatus.INVALID),
+            ("1", ARPortCableStatus.OK),
+            ("2", ARPortCableStatus.OPEN),
+            ("3", ARPortCableStatus.INTRA_SHORT),
+            ("4", ARPortCableStatus.INTER_SHORT),
+            ("7", ARPortCableStatus.NOT_SUPPORTED),
+            ("-1", ARPortCableStatus.UNKNOWN),
+            ("", ARPortCableStatus.UNKNOWN),
+        ],
+    )
+    def test_status(self, raw: str, expected: ARPortCableStatus) -> None:
+        """Pair status reads as the FW cable diagnostic state."""
+
+        cable = read_cable({"brown": raw, "brown_len": "0"})
+
+        assert cable[ARPortCablePair.BROWN].status is expected
 
     def test_missing_pairs_absent(self) -> None:
         """Only present pairs are included."""
@@ -283,7 +309,7 @@ class TestReadPort:
         assert port[P.IFNAME] == "eth4"
         assert port[P.UI_DISPLAY] == "Port 4"
         assert port[P.PHY_PORT_ID] == 3
-        assert port[P.FLAG] is False
+        assert port[P.FLAG] == []
         assert port[P.LINK_RECOVER] is True
         assert P.CABLE in port
 
@@ -309,6 +335,27 @@ class TestReadPort:
         assert P.CABLE not in port
         assert P.IFNAME not in port
         assert P.PHY_PORT_ID not in port
+        assert P.DEVICES not in port
+
+    def test_moca_port_devices_not_usb(self) -> None:
+        """A MoCA port's node list is never read as USB devices."""
+
+        values = {
+            "is_on": "1",
+            "cap": "1026",
+            "link_rate": "2951",
+            "devices": {
+                "0": {
+                    "active": "1",
+                    "node_id": "0",
+                    "macaddr": "AA:BB:CC:DD:EE:01",
+                    "moca_ver": "2.5",
+                }
+            },
+        }
+
+        port = read_port("L1", values)
+
         assert P.DEVICES not in port
 
     def test_usb_port_with_devices(self) -> None:
