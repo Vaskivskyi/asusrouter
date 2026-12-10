@@ -16,8 +16,11 @@ from asusrouter.modules.nvram import (
     ARNvramType,
     nvram_arguments,
 )
+from asusrouter.modules.support.flag import ARSupportType
+from asusrouter.modules.support.helpers import support_value
 from asusrouter.modules.vpn.client import classic, wireguard
 from asusrouter.modules.vpn.enums import (
+    ARVpnCapability,
     ARVpnClientField,
     ARVpnError,
     ARVpnProtocol,
@@ -32,6 +35,7 @@ from asusrouter.tools.readers.nvram_list import (
 )
 
 if TYPE_CHECKING:
+    from asusrouter.modules.device.identity import ARDeviceIdentity
     from asusrouter.modules.service.action import ARServiceInput
 
 STATUS_HOOK = ARHook.VPNC_STATUS
@@ -84,6 +88,22 @@ class _Context:
     status: dict[int, tuple[ARVpnState, int | None]]
     support: dict[int, bool]
     default_wan: int | None
+
+
+def in_use(clientlist: Any, identity: ARDeviceIdentity | None) -> bool:
+    """Whether the device runs the Fusion backend."""
+
+    # The `vpn_fusion` flag decides; pre-Fusion builds keep a 5-column
+    # `vpnc_clientlist`, so a filled list alone does not mean Fusion
+    capabilities = (
+        support_value(identity.support, ARSupportType.VPN_CAPABILITIES)
+        if identity is not None
+        else None
+    )
+    if isinstance(capabilities, dict):
+        return ARVpnCapability.FUSION in capabilities
+    # Support not known yet: Fusion devices report a clientlist
+    return raw_to_str(clientlist) is not None
 
 
 def nvram_items() -> list[ARNvramItem]:

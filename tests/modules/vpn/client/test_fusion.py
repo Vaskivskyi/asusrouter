@@ -7,14 +7,17 @@ from typing import Any
 import pytest
 
 from asusrouter.modules.common.wan import ARWanStopReason
+from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.vpn.client import fusion, wireguard
 from asusrouter.modules.vpn.enums import (
+    ARVpnCapability,
     ARVpnClientField,
     ARVpnError,
     ARVpnProtocol,
     ARVpnState,
 )
 from asusrouter.tools.identifiers import IpInterface, Password, Username
+from tests.helpers import make_identity
 
 # Three profiles (fake identifiers): a connected WireGuard client, a connecting
 # OpenVPN client on the default WAN, and a failed, inactive PPTP client
@@ -43,6 +46,45 @@ _DATA: dict[str, Any] = {
     "wgc2_alive": "25",
     "wgc2_nat": "1",
 }
+
+# Pre-Fusion 5-column profile (`name>type>server>username>password`)
+_CLASSIC_LIST = "Office>PPTP>vpn.example.com>user>pass"
+
+
+@pytest.mark.parametrize(
+    ("support", "clientlist", "expected"),
+    [
+        # The `vpn_fusion` flag decides, whatever the clientlist
+        ({ARVpnCapability.FUSION: True}, None, True),
+        ({ARVpnCapability.CLIENT: True}, _CLASSIC_LIST, False),
+        ({}, _CLASSIC_LIST, False),
+        # Support not known: a filled clientlist means Fusion
+        (None, _CLASSIC_LIST, True),
+        (None, "", False),
+        (None, None, False),
+    ],
+)
+def test_in_use(
+    support: dict[ARVpnCapability, Any] | None,
+    clientlist: str | None,
+    expected: bool,
+) -> None:
+    """The support flag picks the backend, the clientlist only without it."""
+
+    identity = make_identity(
+        support=(
+            {}
+            if support is None
+            else {ARSupportType.VPN_CAPABILITIES: support}
+        )
+    )
+    assert fusion.in_use(clientlist, identity) is expected
+
+
+def test_in_use_without_identity() -> None:
+    """Without an identity, the clientlist decides."""
+
+    assert fusion.in_use(_CLASSIC_LIST, None) is True
 
 
 class TestNvramItems:

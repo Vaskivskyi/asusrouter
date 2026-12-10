@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.nvram import (
@@ -19,8 +19,10 @@ from asusrouter.modules.vpn.client import classic, fusion
 from asusrouter.modules.vpn.client.source import ARVpnClientSourceUniversal
 from asusrouter.modules.vpn.enums import ARVpnProtocol
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from asusrouter.tools.converters.raw import raw_to_str
 from asusrouter.tools.types import ARCallbackType
+
+if TYPE_CHECKING:
+    from asusrouter.modules.device.identity import ARDeviceIdentity
 
 
 class ARVpnClientAction(ARAction):
@@ -58,16 +60,16 @@ async def run_action(
 ) -> ARServiceResult:
     """Toggle the action's VPN client on whichever backend the device uses."""
 
-    # The clientlist decides the backend; without it no safe push is possible
+    # Fusion rewrites the clientlist; without it no safe push is possible
     if fetch_data_callback is None:
         return ARServiceResult(success=False)
 
-    # A None clientlist means a non-Fusion device
-    clientlist = raw_to_str(
-        await async_get_value(fetch_data_callback, ARNvramType.VPNC_CLIENTLIST)
+    identity: ARDeviceIdentity | None = kwargs.get("identity")
+    clientlist = await async_get_value(
+        fetch_data_callback, ARNvramType.VPNC_CLIENTLIST
     )
     payload: tuple[list[ARServiceInput], dict[str, Any]] | None
-    if clientlist is not None:
+    if fusion.in_use(clientlist, identity):
         payload = fusion.build_toggle_payload(
             clientlist, action.protocol, action.unit, action.state
         )

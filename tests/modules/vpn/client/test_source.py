@@ -9,14 +9,20 @@ from asusrouter.const import AR_CALL_FETCH_STATE
 from asusrouter.modules.clock import source as clock_source
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.vpn.client.source import (
     ARVpnClientSource,
     ARVpnClientSourceUniversal,
     fetch_state,
     translate_state,
 )
-from asusrouter.modules.vpn.enums import ARVpnClientField, ARVpnProtocol
+from asusrouter.modules.vpn.enums import (
+    ARVpnCapability,
+    ARVpnClientField,
+    ARVpnProtocol,
+)
 from asusrouter.registry import ARCallableRegistry as ARCallReg
+from tests.helpers import make_identity
 
 
 class TestGetState:
@@ -54,6 +60,32 @@ class TestGetState:
             is AREndpoint.FETCH_VPN_STATUS
         )
         assert "_vpn_status" in data
+
+    async def test_classic_list_without_fusion_flag(self) -> None:
+        """A pre-Fusion 5-column clientlist keeps the classic vpn.cgi path."""
+
+        callback = AsyncMock(
+            side_effect=[
+                {"vpnc_clientlist": "Office>PPTP>vpn.example.com>user>pass"},
+                {},
+            ]
+        )
+        await fetch_state(
+            callback,
+            ARVpnClientSourceUniversal,
+            identity=make_identity(
+                support={
+                    ARSupportType.VPN_CAPABILITIES: {
+                        ARVpnCapability.CLIENT: True
+                    }
+                }
+            ),
+        )
+
+        assert (
+            callback.await_args.kwargs["endpoint"]
+            is AREndpoint.FETCH_VPN_STATUS
+        )
 
     async def test_classic_reads_clock(self) -> None:
         """The classic stamps need the device clock, so it is read."""
