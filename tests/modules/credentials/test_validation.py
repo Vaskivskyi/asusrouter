@@ -74,12 +74,40 @@ def test_rejects_non_ascii_password(new_password: str) -> None:
     """A password the login payload cannot encode is refused up front."""
 
     error = _validate(new_password=new_password)
-    assert error == "password must contain only ASCII characters"
+    assert error == "password must contain only printable ASCII characters"
+
+
+@pytest.mark.parametrize(
+    "new_password",
+    ["tab\there", "line\nbreak", "del\x7fete"],
+    ids=["tab", "newline", "del"],
+)
+def test_rejects_control_password(new_password: str) -> None:
+    """ASCII control characters are not printable, so refused."""
+
+    error = _validate(new_password=new_password)
+    assert error == "password must contain only printable ASCII characters"
+
+
+@pytest.mark.parametrize(
+    "new_password", ['"quoted', 'quoted"'], ids=["leading", "trailing"]
+)
+def test_rejects_edge_quote_password(new_password: str) -> None:
+    """A password may not start or end with a double quote."""
+
+    error = _validate(new_password=new_password)
+    assert error == "password must not start or end with a double quote"
+
+
+def test_accepts_inner_quote_and_space() -> None:
+    """Quotes inside and spaces are printable ASCII."""
+
+    assert _validate(new_password='in"ner pass') is None
 
 
 @pytest.mark.parametrize(
     "new_username",
-    ["good_name", "a1-b_2", "Router", "x"],
+    ["good_name", "a1-b_2", "Router", "xy", "Root"],
 )
 def test_accepts_valid_username(new_username: str) -> None:
     """Allowed login names pass the charset check."""
@@ -89,8 +117,9 @@ def test_accepts_valid_username(new_username: str) -> None:
 
 @pytest.mark.parametrize(
     "new_username",
-    ["-lead", "_lead", "has space", "with!bang", "café", "trail\n"],
+    ["x", "-lead", "_lead", "has space", "with!bang", "café", "trail\n"],
     ids=[
+        "single_char",
         "hyphen_first",
         "underscore_first",
         "space",
@@ -104,7 +133,7 @@ def test_rejects_bad_username_charset(new_username: str) -> None:
 
     error = _validate(new_username=new_username)
     assert error is not None
-    assert "username may contain only" in error
+    assert error.startswith("username must be at least 2 characters")
 
 
 def test_rejects_username_equal_password() -> None:
@@ -124,7 +153,7 @@ def test_username_change_conflicts_with_current_password() -> None:
 def test_non_strict_allows_weak_password() -> None:
     """Without the strict policy, a simple password passes."""
 
-    assert _validate(new_password="weak") is None
+    assert _validate(new_password="weak1") is None
 
 
 @pytest.mark.parametrize(
@@ -149,3 +178,18 @@ def test_strict_accepts_compliant_password() -> None:
     """A password meeting every strict rule passes."""
 
     assert _validate(new_password=_STRICT_OK, policy=_STRICT) is None
+
+
+@pytest.mark.parametrize("new_username", ["root", "guest", "anonymous"])
+def test_rejects_reserved_username(new_username: str) -> None:
+    """Login names the web UI reserves are refused."""
+
+    error = _validate(new_username=new_username)
+    assert error == f"username {new_username} is reserved"
+
+
+def test_non_strict_rejects_short_password() -> None:
+    """Without the strict policy, a password needs 5 characters."""
+
+    error = _validate(new_password="weak")
+    assert error == "password must be at least 5 characters"
