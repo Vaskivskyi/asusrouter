@@ -9,11 +9,13 @@ import pytest
 
 from asusrouter.modules.ports import (
     ARPortCapability,
+    ARPortFlag,
     ARPortSpeed,
     ARPortType,
     ARUSBSpeed,
     base,
     read_port_capabilities,
+    read_port_flags,
     read_port_kind,
     read_port_speed,
     read_port_type,
@@ -62,6 +64,26 @@ def test_read_port_capabilities(
     """Test read_port_capabilities."""
 
     assert read_port_capabilities(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, []),
+        ("", []),
+        ("-1", []),
+        ("0", []),
+        ("1", [ARPortFlag.BYPASS_CABLE_DIAG]),
+        ("2", [ARPortFlag.CANNOT_USE_AS_WAN]),
+        ("3", [ARPortFlag.BYPASS_CABLE_DIAG, ARPortFlag.CANNOT_USE_AS_WAN]),
+        # Unknown bits are dropped
+        ("5", [ARPortFlag.BYPASS_CABLE_DIAG]),
+    ],
+)
+def test_read_port_flags(raw: Any, expected: list[ARPortFlag]) -> None:
+    """Port flag bits read into named flags."""
+
+    assert read_port_flags(raw) == expected
 
 
 @pytest.mark.parametrize(

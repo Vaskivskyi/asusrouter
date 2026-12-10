@@ -10,7 +10,9 @@ import logging
 from typing import Any
 
 from asusrouter.modules.ports.enums import (
+    ARPortCableStatus,
     ARPortCapability,
+    ARPortFlag,
     ARPortProperty,
     ARPortsInfo,
     ARPortSpeed,
@@ -46,7 +48,7 @@ def warn_unknown_port(value: str) -> None:
 class ARPortCableState:
     """Diagnostic state of a single ethernet cable pair."""
 
-    status: int
+    status: ARPortCableStatus
     length: int
 
 
@@ -61,6 +63,8 @@ class ARPortsData:
     info: dict[ARPortsInfo, Any]
     ports: list[dict[ARPortProperty, Any]]
 
+
+_FLAGS: list[ARPortFlag] = [flag for flag in ARPortFlag if flag.value >= 0]
 
 _CAPABILITIES: list[ARPortCapability] = [
     cap for cap in ARPortCapability if cap.value >= 0
@@ -106,6 +110,16 @@ def read_port_speed(
     return ARPortSpeed.from_value(raw)
 
 
+def read_port_flags(raw: Any) -> list[ARPortFlag]:
+    """Read the set port flag bits from raw integer."""
+
+    value = raw_to_int(raw)
+    if not isinstance(value, int) or value < 0:
+        return []
+    bits = int_to_bits(value)
+    return [flag for flag in _FLAGS if flag.value in bits]
+
+
 def read_port_capabilities(raw: Any) -> dict[ARPortCapability, bool]:
     """Read port capabilities from raw integer."""
 
@@ -122,6 +136,7 @@ __all__ = [
     "ARPortCableState",
     "ARPortsData",
     "read_port_capabilities",
+    "read_port_flags",
     "read_port_kind",
     "read_port_speed",
     "read_port_type",
