@@ -7,12 +7,17 @@ from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request, hook_value
-from asusrouter.modules.nvram import ARNvramIndexSource, ARNvramIndexType
+from asusrouter.modules.nvram import (
+    ARNvramIndexSource,
+    ARNvramIndexType,
+    ARNvramType,
+)
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.wifi.enums import (
     ARWiFiBand,
     ARWiFiBandwidth,
     ARWiFiField,
+    ARWiFiSmartConnect,
 )
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import (
@@ -103,7 +108,7 @@ def _build_request(identity: ARDeviceIdentity | None) -> str | None:
             ARNvramIndexSource(kind, unit) for kind, _, _ in _UNIT_KEYS
         )
 
-    return hook_request(*_WIFI_HOOKS, *items)
+    return hook_request(*_WIFI_HOOKS, ARNvramType.WIFI_SMART_CONNECT, *items)
 
 
 async def fetch_state(
@@ -163,11 +168,18 @@ def translate_state(
     if not isinstance(data, dict) or identity is None or not identity.wifi:
         return {}
 
+    # Router-wide settings shared by every band
+    shared: dict[ARWiFiField, Any] = {}
+    if (raw := data.get(ARNvramType.WIFI_SMART_CONNECT.value)) is not None:
+        shared[ARWiFiField.SMART_CONNECT] = ARWiFiSmartConnect.from_value(
+            raw_to_int(raw)
+        )
+
     result: dict[ARWiFiBand, dict[ARWiFiField, Any]] = {}
     for band, unit in identity.wifi.items():
         fields = _translate_band(data, band, unit)
         if fields:
-            result[band] = fields
+            result[band] = {**fields, **shared}
 
     return result
 

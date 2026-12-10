@@ -9,7 +9,12 @@ import pytest
 
 from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
 from asusrouter.modules.endpoint import AREndpoint
-from asusrouter.modules.wifi import ARWiFiBand, ARWiFiBandwidth, ARWiFiField
+from asusrouter.modules.wifi import (
+    ARWiFiBand,
+    ARWiFiBandwidth,
+    ARWiFiField,
+    ARWiFiSmartConnect,
+)
 from asusrouter.modules.wifi.source import (
     ARWiFiSource,
     ARWiFiSourceUniversal,
@@ -90,6 +95,7 @@ class TestBuildRequest:
         assert "nvram_get(2g1_bw)" in request
         assert "nvram_get(2g1_chanspec)" in request
         assert "nvram_get(wl0_hwaddr)" in request
+        assert "nvram_get(smart_connect_x)" in request
 
 
 class TestGetState:
@@ -184,6 +190,38 @@ class TestTranslateState:
         )
 
         assert result == {}
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("0", ARWiFiSmartConnect.OFF),
+            ("1", ARWiFiSmartConnect.ON),
+            ("2", ARWiFiSmartConnect.BAND_5G_ONLY),
+            ("9", ARWiFiSmartConnect.UNKNOWN),
+        ],
+    )
+    def test_smart_connect_on_every_band(
+        self, raw: str, expected: ARWiFiSmartConnect
+    ) -> None:
+        """The router-wide Smart Connect mode is set on every band."""
+
+        result = translate_state(
+            {**_RESPONSE, "smart_connect_x": raw},
+            identity=make_identity(wifi=_WIFI),
+        )
+
+        assert {
+            band: fields[ARWiFiField.SMART_CONNECT]
+            for band, fields in result.items()
+        } == dict.fromkeys(result, expected)
+        assert len(result) == 3
+
+    def test_smart_connect_absent(self) -> None:
+        """Without the setting no Smart Connect field is added."""
+
+        result = translate_state(_RESPONSE, identity=make_identity(wifi=_WIFI))
+
+        assert all(ARWiFiField.SMART_CONNECT not in b for b in result.values())
 
 
 def test_source_is_registered() -> None:

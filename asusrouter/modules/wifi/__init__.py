@@ -16,6 +16,7 @@ from asusrouter.modules.wifi.enums import (
     ARWiFiGeneration,
     ARWiFiMacFilterMode,
     ARWiFiMultiBand,
+    ARWiFiSmartConnect,
 )
 from asusrouter.modules.wifi.source import (
     ARWiFiSource,
@@ -38,6 +39,7 @@ __all__ = [
     "ARWiFiGeneration",
     "ARWiFiMacFilterMode",
     "ARWiFiMultiBand",
+    "ARWiFiSmartConnect",
     "ARWiFiSource",
     "ARWiFiSourceUniversal",
     "fetch_state",

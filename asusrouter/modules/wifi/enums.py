@@ -128,6 +128,9 @@ class ARWiFiField(FromStrMixin, StrEnum):
     WIFI7 = "wifi7"
     WIRELESS_MODE = "wireless_mode"
 
+    # Router-wide, repeated on every band
+    SMART_CONNECT = "smart_connect"
+
 
 class ARWiFiFrequency(FromStrMixin, StrEnum):
     """WiFi frequency types."""
@@ -168,6 +171,16 @@ class ARWiFiMultiBand(FromIntMixin, IntEnum):
     DUALBAND = 2
     TRIBAND = 3
     QUADBAND = 4
+
+
+class ARWiFiSmartConnect(FromIntMixin, IntEnum):
+    """Smart Connect mode (`smart_connect_x`)."""
+
+    UNKNOWN = UNKNOWN_MEMBER
+
+    OFF = 0
+    ON = 1
+    BAND_5G_ONLY = 2  # FW `SMRTCONN_5G_ONLY`
 
 
 # Number of wireless units to probe when deriving bands from per-radio nvram
