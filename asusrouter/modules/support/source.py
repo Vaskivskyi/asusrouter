@@ -24,6 +24,7 @@ from asusrouter.modules.support.credentials import (
     translate_credentials_capabilities,
 )
 from asusrouter.modules.support.device import translate_device_mode
+from asusrouter.modules.support.diagnostics import translate_diagnostics
 from asusrouter.modules.support.dsl import translate_dsl
 from asusrouter.modules.support.firmware import (
     translate_firmware,
@@ -86,6 +87,7 @@ _TRANSLATION_TABLE: dict[ARSupportType, ARCallableType] = {
     ARSupportType.CONNECTIONS: translate_connection,
     ARSupportType.CREDENTIALS_CAPABILITIES: translate_credentials_capabilities,
     ARSupportType.DEVICE_MODE: translate_device_mode,
+    ARSupportType.DIAGNOSTICS: translate_diagnostics,
     ARSupportType.DSL: translate_dsl,
     ARSupportType.FIRMWARE: translate_firmware,
     ARSupportType.FIRMWARE_CAPABILITIES: translate_firmware_capabilities,
