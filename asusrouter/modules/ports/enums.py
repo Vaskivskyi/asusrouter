@@ -38,6 +38,9 @@ class ARPortCapability(FromIntMixin, IntEnum):
     MOBILE = 8
     WANLAN = 9
     MOCA = 10
+    POE = 11
+    WANAUTO = 12
+    INTRAMODULE = 13
     IPTV_BRIDGE = 26
     IPTV_VOIP = 27
     IPTV_STB = 28

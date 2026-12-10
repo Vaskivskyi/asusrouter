@@ -40,6 +40,9 @@ def _caps(*true_caps: ARPortCapability) -> dict[ARPortCapability, bool]:
         (1, _caps(ARPortCapability.WAN)),
         (2, _caps(ARPortCapability.LAN)),
         (128, _caps(ARPortCapability.USB)),
+        (1 << 11, _caps(ARPortCapability.POE)),
+        (1 << 12, _caps(ARPortCapability.WANAUTO)),
+        (1 << 13, _caps(ARPortCapability.INTRAMODULE)),
         (1 << 30, _caps(ARPortCapability.DUALWAN_PRIMARY)),
         # Multiple capability bits
         (3, _caps(ARPortCapability.WAN, ARPortCapability.LAN)),
@@ -78,6 +81,9 @@ def test_read_port_capabilities(
         ),
         # Unmapped capability -> UNKNOWN
         ({ARPortCapability.GAME: True}, ARPortType.UNKNOWN),
+        ({ARPortCapability.POE: True}, ARPortType.UNKNOWN),
+        ({ARPortCapability.WANAUTO: True}, ARPortType.UNKNOWN),
+        ({ARPortCapability.INTRAMODULE: True}, ARPortType.UNKNOWN),
         # Mapped caps all False -> UNKNOWN
         (
             {ARPortCapability.WAN: False, ARPortCapability.LAN: False},
