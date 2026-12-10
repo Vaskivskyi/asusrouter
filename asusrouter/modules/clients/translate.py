@@ -71,6 +71,7 @@ _KEY_MLO_LINKS = "mlo_links"
 _KEY_SDN_TYPE = "sdn_type"
 _KEY_SSID = "ssid"
 _KEY_WL_AUTH = "wlAuth"
+_KEY_WL_CONNECT_TIME = "wlConnectTime"
 
 # Fields read from a database entry
 _KEY_CONN_TS = "conn_ts"
@@ -131,6 +132,16 @@ def _since_delta(value: Any) -> datetime | None:
 
     now = datetime.now(UTC).replace(microsecond=0)
     return now - _uptime_timedelta(text)
+
+
+def _wireless_since(live: dict[str, Any]) -> datetime | None:
+    """Read the live wireless connection duration, if reported."""
+
+    # `00:00:00` is also the value for clients without wireless data
+    text = raw_to_str(live.get(_KEY_WL_CONNECT_TIME))
+    if not text or not _uptime_timedelta(text):
+        return None
+    return _since_delta(text)
 
 
 def _band_frequency(band: ARWiFiBand) -> ARWiFiFrequency:
@@ -293,7 +304,9 @@ def _build_connection(
         guest=guest,
         sdn=sdn,
         mlo=mlo,
-        connected_since=_since_ts(db.get(_KEY_CONN_TS)),
+        # The database stamp first, else the live wireless duration
+        connected_since=_since_ts(db.get(_KEY_CONN_TS))
+        or (None if wired else _wireless_since(live)),
         links=links,
     )
 
