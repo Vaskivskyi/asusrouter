@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from ipaddress import IPv4Address, IPv4Network
 from typing import Any
 
 from asusrouter.modules.common.connection import (
@@ -19,6 +20,7 @@ from asusrouter.modules.nvram import (
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.wan.enums import (
     ARDualWanMode,
+    ARWanAutoDetectState,
     ARWanAuxState,
     ARWanRealIpState,
     ARWanState,
@@ -49,6 +51,21 @@ __all__ = [
 
 # Units fetched for WAN (primary and secondary)
 _WAN_UNITS = (0, 1)
+
+_IPV4 = 4
+
+# Private WAN ranges as the FW counts them (`is_private_subnet`); unlike
+# `ipaddress.is_private` this includes the CGNAT range 100.64.0.0/10
+_PRIVATE_NETWORKS: tuple[IPv4Network, ...] = tuple(
+    IPv4Network(network)
+    for network in (
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "172.16.0.0/12",
+        "192.0.0.0/29",
+        "192.168.0.0/16",
+    )
+)
 
 
 @dataclass
@@ -145,6 +162,15 @@ class ARWanUnit:
     isp_num: str | None = None
 
     @property
+    def private_address(self) -> bool | None:
+        """Whether the WAN IP is private (FW rule), None when unknown."""
+
+        if self.main.ip is None or self.main.ip.version != _IPV4:
+            return None
+        address = IPv4Address(str(self.main.ip))
+        return any(address in network for network in _PRIVATE_NETWORKS)
+
+    @property
     def connected(self) -> bool | None:
         """Whether the unit is up, None when its state is unknown."""
 
@@ -206,6 +232,7 @@ class ARWan:
     aggregation: ARWanAggregation | None = None
     watchdog: ARWanWatchdog | None = None
     internet_status: ARConnectionStatus = ARConnectionStatus.UNKNOWN
+    autodetect_state: ARWanAutoDetectState = ARWanAutoDetectState.UNKNOWN
 
     @property
     def active(self) -> ARWanUnit | None:
@@ -248,6 +275,7 @@ _WAN_FLAT: tuple[ARNvramType, ...] = (
     ARNvramType.WAN_AGGREGATION,
     ARNvramType.WAN_AGGREGATION_PORTS,
     ARNvramType.WAN_AUTODETECT,
+    ARNvramType.WAN_AUTODETECT_STATE,
     ARNvramType.WAN_S46_AFTR,
     ARNvramType.WAN_S46_B4ADDR,
     ARNvramType.WAN_UNIT,
@@ -554,6 +582,9 @@ def translate_state(data: Any, **kwargs: Any) -> ARWan:
         watchdog=_build_watchdog(data),
         internet_status=data.get(
             ARNvramType.LINK_INTERNET, ARConnectionStatus.UNKNOWN
+        ),
+        autodetect_state=data.get(
+            ARNvramType.WAN_AUTODETECT_STATE, ARWanAutoDetectState.UNKNOWN
         ),
     )
 

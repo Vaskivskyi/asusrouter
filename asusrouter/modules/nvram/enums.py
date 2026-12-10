@@ -213,6 +213,7 @@ class ARNvramType(ARDataType):
     WAN_AGGREGATION = "bond_wan"
     WAN_AGGREGATION_PORTS = "wanports_bond"
     WAN_AUTODETECT = "autowan_enable"
+    WAN_AUTODETECT_STATE = "autodet_state"
     WAN_PROTOCOL = "wan_proto"
     WAN_UNIT = "wan_unit"
 

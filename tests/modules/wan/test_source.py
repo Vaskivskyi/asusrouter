@@ -20,6 +20,8 @@ from asusrouter.modules.nvram import (
 from asusrouter.modules.wan import (
     ARDualWanMode,
     ARWan,
+    ARWanAddress,
+    ARWanAutoDetectState,
     ARWanAuxState,
     ARWanRealIpState,
     ARWanSourceUniversal,
@@ -49,6 +51,7 @@ def _full_values() -> dict[Any, Any]:
         # Globals
         ARNvramType.WAN_UNIT: 0,
         ARNvramType.LINK_INTERNET: ARConnectionStatus.CONNECTED,
+        ARNvramType.WAN_AUTODETECT_STATE: ARWanAutoDetectState.FINISHED_OK,
         ARNvramType.LINK_WAN0: True,
         ARNvramType.DUAL_WAN_MODE: "lb",
         ARNvramType.DUAL_WAN_CONFIG: ["lan", "usb"],
@@ -213,6 +216,7 @@ class TestTranslateState:
         wan = translate_state(_full_values())
         assert wan.active_unit == 0
         assert wan.internet_status is ARConnectionStatus.CONNECTED
+        assert wan.autodetect_state is ARWanAutoDetectState.FINISHED_OK
 
     def test_full_unit(self) -> None:
         """A fully populated unit 0 is translated end to end."""
@@ -423,6 +427,31 @@ class TestUnitConnected:
         )
 
         assert unit.connected is expected
+
+    @pytest.mark.parametrize(
+        ("ip", "expected"),
+        [
+            (None, None),
+            ("2001:db8::1", None),
+            ("203.0.113.7", False),
+            ("192.168.1.2", True),
+            ("172.16.0.5", True),
+            ("10.1.2.3", True),
+            ("100.64.0.1", True),
+            ("192.0.0.2", True),
+            ("192.0.0.8", False),
+        ],
+    )
+    def test_private_address(
+        self, ip: str | None, expected: bool | None
+    ) -> None:
+        """The WAN IP is private by the FW range list (CGNAT included)."""
+
+        unit = ARWanUnit(
+            index=0, main=ARWanAddress(ip=IpAddress.from_value_safe(ip))
+        )
+
+        assert unit.private_address is expected
 
 
 class TestWanActive:
