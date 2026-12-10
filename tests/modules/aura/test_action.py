@@ -30,6 +30,9 @@ def _identity(*, aura: bool = True) -> ARDeviceIdentity:
 # Default identity for an Aura-capable device
 _ID = _identity()
 
+# `set_ledg.cgi` reply when the request was applied
+_OK = '{"statusCode":"200"}'
+
 
 def _fetch(aura: dict[ARAuraField, Any]) -> AsyncMock:
     """Mock fetch_data_callback returning the source-keyed fetch result."""
@@ -82,6 +85,18 @@ class TestResolveScheme:
         current = {ARAuraField.SCHEME: ARAuraScheme.OFF}
         assert _resolve_scheme(action, current) is ARAuraScheme.OFF
 
+    @pytest.mark.parametrize(
+        "previous", [ARAuraScheme.CUSTOM, ARAuraScheme.BLINKING]
+    )
+    def test_on_read_only_previous_falls_back_to_static(
+        self, previous: ARAuraScheme
+    ) -> None:
+        """Turning on never restores a read-only scheme."""
+
+        action = ARAuraAction(scheme=ARAuraScheme.ON)
+        current = {ARAuraField.SCHEME_PREV: previous}
+        assert _resolve_scheme(action, current) is ARAuraScheme.STATIC
+
     def test_unknown_falls_back_to_static(self) -> None:
         """An unresolved scheme falls back to static."""
 
@@ -96,7 +111,7 @@ class TestRunActionScheme:
     async def test_scheme_only(self) -> None:
         """A scheme change posts just the scheme."""
 
-        callback = AsyncMock(return_value={})
+        callback = AsyncMock(return_value=_OK)
         get_data = _fetch({})
         action = ARAuraAction(scheme=ARAuraScheme.STATIC)
 
@@ -151,7 +166,7 @@ class TestRunActionScheme:
     ) -> None:
         """night_mode is sent only when requested and supported."""
 
-        callback = AsyncMock(return_value={})
+        callback = AsyncMock(return_value=_OK)
         action = ARAuraAction(
             scheme=ARAuraScheme.STATIC, night_mode=night_mode
         )
@@ -174,7 +189,7 @@ class TestRunActionScheme:
     ) -> None:
         """Without a scheme and a known state, nothing is written."""
 
-        callback = AsyncMock(return_value={})
+        callback = AsyncMock(return_value=_OK)
         action = ARAuraAction(night_mode=False)
 
         result = await run_action(
@@ -197,7 +212,7 @@ class TestRunActionScheme:
     ) -> None:
         """A zone must exist and takes a single color only."""
 
-        callback = AsyncMock(return_value={})
+        callback = AsyncMock(return_value=_OK)
         get_data = _fetch(
             {ARAuraField.SCHEME: ARAuraScheme.STATIC, ARAuraField.ZONES: 3}
         )
@@ -212,7 +227,7 @@ class TestRunActionScheme:
     async def test_failure_when_raw_none(self) -> None:
         """A None from the raw poster (404/unavailable) is a failure."""
 
-        callback = AsyncMock(return_value={})
+        callback = AsyncMock(return_value=_OK)
         raw = AsyncMock(return_value=None)
         action = ARAuraAction(scheme=ARAuraScheme.STATIC)
         result = await run_action(
@@ -220,17 +235,61 @@ class TestRunActionScheme:
         )
         assert result.success is False
 
-    async def test_success_on_empty_body(self) -> None:
-        """An empty 200 body from the raw poster still means success."""
+    @pytest.mark.parametrize(
+        ("reply", "success"),
+        [
+            pytest.param(_OK, True, id="applied"),
+            pytest.param({"statusCode": "200"}, True, id="applied_dict"),
+            pytest.param('{"statusCode":"4006"}', False, id="invalid_input"),
+            pytest.param('{"statusCode":"0"}', False, id="not_handled"),
+            pytest.param('{"error_status":"2"}', False, id="no_code"),
+            pytest.param("", False, id="empty"),
+            pytest.param("<html></html>", False, id="not_json"),
+        ],
+    )
+    async def test_status_code(self, reply: Any, success: bool) -> None:
+        """Only a `200` status code from the CGI means the change applied."""
 
-        callback = AsyncMock(return_value={})
-        raw = AsyncMock(return_value="")
+        raw = AsyncMock(return_value=reply)
         action = ARAuraAction(scheme=ARAuraScheme.STATIC)
         result = await run_action(
-            callback, action, fetch_raw_callback=raw, identity=_ID
+            AsyncMock(), action, fetch_raw_callback=raw, identity=_ID
         )
-        assert result.success is True
+        assert result.success is success
         assert "ledg_scheme=2" in raw.await_args.kwargs["request"]
+
+    @pytest.mark.parametrize(
+        ("scheme", "current"),
+        [
+            pytest.param(
+                ARAuraScheme.CUSTOM, ARAuraScheme.STATIC, id="set_custom"
+            ),
+            pytest.param(
+                ARAuraScheme.BLINKING, ARAuraScheme.STATIC, id="set_blinking"
+            ),
+            pytest.param(None, ARAuraScheme.CUSTOM, id="edit_on_custom"),
+            pytest.param(None, ARAuraScheme.BLINKING, id="edit_on_blinking"),
+        ],
+    )
+    async def test_read_only_scheme_refused(
+        self, scheme: ARAuraScheme | None, current: ARAuraScheme
+    ) -> None:
+        """Read-only schemes are never set, nor rewritten by an edit."""
+
+        callback = AsyncMock(return_value=_OK)
+        action = ARAuraAction(scheme=scheme, night_mode=True)
+
+        result = await run_action(
+            callback,
+            action,
+            fetch_data_callback=_fetch(
+                {ARAuraField.SCHEME: current, ARAuraField.NIGHT_MODE: False}
+            ),
+            identity=_ID,
+        )
+
+        assert result.success is False
+        callback.assert_not_awaited()
 
 
 class TestRunActionColor:
@@ -239,7 +298,7 @@ class TestRunActionColor:
     async def test_color_on_color_scheme(self) -> None:
         """A color on a color scheme builds the ledg_rgb payload."""
 
-        callback = AsyncMock(return_value={})
+        callback = AsyncMock(return_value=_OK)
         current = {
             ARAuraField.SCHEME: ARAuraScheme.STATIC,
             ARAuraField.ZONES: 1,
@@ -256,7 +315,7 @@ class TestRunActionColor:
     async def test_color_skipped_without_zones(self) -> None:
         """Zero zones sends no ledg_rgb (avoids wiping stored colors)."""
 
-        callback = AsyncMock(return_value={})
+        callback = AsyncMock(return_value=_OK)
         current = {
             ARAuraField.SCHEME: ARAuraScheme.STATIC,
             ARAuraField.ZONES: 0,
@@ -274,7 +333,7 @@ class TestRunActionColor:
     async def test_color_ignored_on_non_color_scheme(self) -> None:
         """A color on a non-color scheme is ignored."""
 
-        callback = AsyncMock(return_value={})
+        callback = AsyncMock(return_value=_OK)
         get_data = _fetch({ARAuraField.SCHEME: ARAuraScheme.RAINBOW})
         action = ARAuraAction(color=Color(255, 0, 0))
 
@@ -286,7 +345,7 @@ class TestRunActionColor:
     async def test_night_colors_never_written(self) -> None:
         """Color edits never write the firmware-dead night colors."""
 
-        callback = AsyncMock(return_value={})
+        callback = AsyncMock(return_value=_OK)
         current = {
             ARAuraField.SCHEME: ARAuraScheme.STATIC,
             ARAuraField.ZONES: 1,
@@ -365,7 +424,7 @@ class TestRunActionExpire:
 
     @pytest.mark.parametrize(
         ("reply", "expected"),
-        [("", [ARAuraSourceUniversal, *AURA_REQUEST]), (None, [])],
+        [(_OK, [ARAuraSourceUniversal, *AURA_REQUEST]), (None, [])],
         ids=["success", "failure"],
     )
     async def test_expire(

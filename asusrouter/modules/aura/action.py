@@ -20,6 +20,7 @@ from asusrouter.modules.aura.enums import (
 )
 from asusrouter.modules.aura.source import AURA_REQUEST, ARAuraSourceUniversal
 from asusrouter.modules.aura.support import aura_supported
+from asusrouter.modules.common.status import STATUS_CODE_OK, read_status_code
 from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
 from asusrouter.modules.nvram import (
     ARNvramType,
@@ -37,6 +38,9 @@ if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
 
 _LOGGER = logging.getLogger(__name__)
+
+# Schemes only read, never written
+_READ_ONLY_SCHEMES = frozenset({ARAuraScheme.BLINKING, ARAuraScheme.CUSTOM})
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
@@ -82,7 +86,12 @@ def _resolve_scheme(
     # An action not setting a scheme never turns the light on
     if action.scheme is None and scheme is ARAuraScheme.OFF:
         return ARAuraScheme.OFF
-    if scheme in (ARAuraScheme.UNKNOWN, ARAuraScheme.OFF, ARAuraScheme.ON):
+    if scheme in (
+        ARAuraScheme.UNKNOWN,
+        ARAuraScheme.OFF,
+        ARAuraScheme.ON,
+        *_READ_ONLY_SCHEMES,
+    ):
         return ARAuraScheme.STATIC
     return scheme
 
@@ -136,6 +145,15 @@ async def run_action(
         _LOGGER.debug("Aura scheme unknown; ignoring action")
         return ARServiceResult(success=False)
 
+    # Read-only schemes are never written: setting one is refused, and an
+    # edit while one is shown would rewrite it
+    if action.scheme in _READ_ONLY_SCHEMES or (
+        action.scheme is None
+        and current[ARAuraField.SCHEME] in _READ_ONLY_SCHEMES
+    ):
+        _LOGGER.debug("Aura scheme is read-only; ignoring action")
+        return ARServiceResult(success=False)
+
     if action.zone is not None and (
         isinstance(action.color, list)
         or not 0 <= action.zone < (current.get(ARAuraField.ZONES) or 0)
@@ -164,11 +182,12 @@ async def run_action(
         request_type=get_endpoint_request_type(AREndpoint.SET_AURA),
     )
 
-    # Post raw: async_fetch returns None on failure and the (ignored) body on
-    # success, while async_read would collapse a failed fetch to {} and hide it
+    # Post raw: async_fetch returns None on failure and the body on success,
+    # while async_read would collapse a failed fetch to {} and hide it
     poster = fetch_raw_callback or callback
     data = await poster(endpoint=AREndpoint.SET_AURA, request=request)
-    if data is None:
+    # The CGI answers every request; only `200` means it was applied
+    if read_status_code(data) != STATUS_CODE_OK:
         return ARServiceResult(success=False)
 
     # Drop the now-stale cached state and its per-item nvram values

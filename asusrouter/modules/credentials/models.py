@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from base64 import b64encode
 from hashlib import md5
-import json
 from typing import Any
 
 from asusrouter.const import RequestType
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.common.status import STATUS_CODE_KEY
+from asusrouter.modules.common.status import read_status_code
 from asusrouter.modules.credentials.enums import ARCredentialsStatus
 from asusrouter.tools.writers import dict_to_request
 
@@ -57,15 +56,7 @@ def build_chpass_request(
 def read_chpass_result(raw: Any) -> ARCredentialsStatus:
     """Read the CHPASS response into a status."""
 
-    data: Any = raw
-    if isinstance(raw, str):
-        try:
-            data = json.loads(raw)
-        except (ValueError, TypeError):
-            return ARCredentialsStatus.UNKNOWN
-    if not isinstance(data, dict):
-        return ARCredentialsStatus.UNKNOWN
-    return ARCredentialsStatus.from_value(data.get(STATUS_CODE_KEY))
+    return ARCredentialsStatus.from_value(read_status_code(raw))
 
 
 __all__ = [

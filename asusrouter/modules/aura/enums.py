@@ -31,6 +31,8 @@ class ARAuraScheme(FromIntMixin, IntEnum):
     RAINBOW = 5
     WAVE = 6
     MARQUEE = 7
+    CUSTOM = 8  # read-only here
+    BLINKING = 9  # transient (setup finish), read-only
 
 
 # Schemes whose colors are user-defined and sent on change
