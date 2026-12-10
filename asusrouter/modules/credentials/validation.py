@@ -10,9 +10,16 @@ import string
 DEFAULT_MAX_LENGTH = 32
 
 # Allowed login name: letters/digits, then also hyphen/underscore, but the
-# first character may not be a hyphen or underscore. Matched with fullmatch
-# so a trailing newline cannot slip through the `$` anchor
-_USERNAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+# first character may not be a hyphen or underscore; 2 characters at least.
+# Matched with fullmatch so a trailing newline cannot slip through the `$`
+# anchor
+_USERNAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]+")
+
+# Login names the web UI refuses (exact, case-sensitive)
+_RESERVED_USERNAMES = frozenset({"anonymous", "guest", "root"})
+
+# Non-strict password policy (web UI)
+_MIN_PASSWORD_LENGTH = 5
 
 # Strict (secure_default) password policy
 _MIN_STRICT_PASSWORD_LENGTH = 10
@@ -71,9 +78,12 @@ def _validate_username(username: str, policy: CredentialsPolicy) -> str | None:
         return error
     if not _USERNAME_RE.fullmatch(username):
         return (
-            "username may contain only letters, digits, hyphens and "
-            "underscores, and may not start with a hyphen or underscore"
+            "username must be at least 2 characters, may contain only "
+            "letters, digits, hyphens and underscores, and may not start "
+            "with a hyphen or underscore"
         )
+    if username in _RESERVED_USERNAMES:
+        return f"username {username} is reserved"
     return None
 
 
@@ -83,11 +93,15 @@ def _validate_password(password: str, policy: CredentialsPolicy) -> str | None:
     error = _validate_length(password, policy.password_max, "password")
     if error:
         return error
-    # The login payload is ASCII-encoded
-    if not password.isascii():
-        return "password must contain only ASCII characters"
+    # Printable ASCII only (space to `~`), as the web UI allows
+    if not all(" " <= char <= "~" for char in password):
+        return "password must contain only printable ASCII characters"
+    if password.startswith('"') or password.endswith('"'):
+        return "password must not start or end with a double quote"
     if policy.strict:
         return _validate_strict_password(password)
+    if len(password) < _MIN_PASSWORD_LENGTH:
+        return f"password must be at least {_MIN_PASSWORD_LENGTH} characters"
     return None
 
 
