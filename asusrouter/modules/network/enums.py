@@ -66,11 +66,18 @@ class ARNetworkType(FromStrMixin, StrEnum):
 
     CUSTOMIZED = "Customized"
     DEFAULT = "DEFAULT"
+    EMPLOYEE = "Employee"
+    GAMING = "Gaming"
     GUEST = "guest"
+    IOT = "IoT"
+    KIDS = "Kids"
     LEGACY = "LEGACY"
     MAINBH = "MAINBH"
     MAINFH = "MAINFH"
     MLO = "MLO"
+    PORTAL = "Portal"
+    SCHED = "Sched"
+    VPN = "VPN"
 
 
 class ARSDNCapability(FromStrMixin, StrEnum):

@@ -47,6 +47,7 @@ _DATA = {
     "wl0.1_auth_mode_x": "open",
     "wl0.1_bss_enabled": "1",
     "wl0.1_lanaccess": "off",
+    "wl0.1_maclist_x": f"&#60{_MAC}&#62",
     "wl0.1_expire": "3600",
     "wl0.1_expire_tmp": "1200",
     "wl0.1_bw_enabled": "1",
@@ -168,6 +169,8 @@ class TestTranslate:
         assert guest[ARNetworkField.EXPIRE_REMAINING] == 1200
         assert guest[ARNetworkField.BANDWIDTH_LIMIT_DOWNLOAD] == 5120 * 1024
         assert guest[ARNetworkField.BANDWIDTH_LIMIT_UPLOAD] == 2048 * 1024
+        # Guests read the web UI list `maclist_x`, as the main network
+        assert guest[ARNetworkField.MAC_FILTER_LIST] == [MacAddress(_MAC)]
         assert (
             guest[ARNetworkField.SECURITY][ARWiFiBand.BAND_2G1][
                 ARNetworkField.AUTH
@@ -294,6 +297,7 @@ class TestBuildTogglePayload:
         assert services == [
             ARService.WIRELESS_RESTART,
             ARService.FIREWALL_RESTART,
+            ARService.QOS_RESTART,
         ]
         assert arguments == {
             "wl0.1_bss_enabled": 1,
@@ -306,8 +310,12 @@ class TestBuildTogglePayload:
         handle = ARNetworkHandle(
             backend=ARNetworkBackend.LEGACY, units=((0, 1),)
         )
-        _, arguments = legacy.build_toggle_payload(handle, False)
+        services, arguments = legacy.build_toggle_payload(handle, False)
 
+        assert services == [
+            ARService.WIRELESS_RESTART,
+            ARService.FIREWALL_RESTART,
+        ]
         assert arguments == {"wl0.1_bss_enabled": 0}
 
 

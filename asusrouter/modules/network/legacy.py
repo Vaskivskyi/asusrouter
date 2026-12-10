@@ -40,13 +40,13 @@ _SHARED_KEYS = (
     ARNvramIndexType.WL_AUTH_MODE,
     ARNvramIndexType.WL_CLOSED,
     ARNvramIndexType.WL_CRYPTO,
+    ARNvramIndexType.WL_MACLIST_X,
     ARNvramIndexType.WL_MACMODE,
     ARNvramIndexType.WL_SSID,
     ARNvramIndexType.WL_WPA_PSK,
 )
 _MAIN_KEYS = (
     *_SHARED_KEYS,
-    ARNvramIndexType.WL_MACLIST_X,
     ARNvramIndexType.WL_RADIO,
 )
 _GUEST_KEYS = (
@@ -58,7 +58,6 @@ _GUEST_KEYS = (
     ARNvramIndexType.WL_EXPIRE,
     ARNvramIndexType.WL_EXPIRE_TMP,
     ARNvramIndexType.WL_LANACCESS,
-    ARNvramIndexType.WL_MACLIST,
 )
 # Guest slots of a band come from `wl{unit}_vifnames` (`wl0.1 wl0.2 ...`);
 # the web UI shows only the first 3
@@ -140,7 +139,6 @@ def _new_network(
     data: dict[Any, Any],
     index: int | str,
     ssid: Ssid,
-    maclist: ARNvramIndexType,
 ) -> dict[ARNetworkField, Any]:
     """Build the network-level fields for a new SSID group."""
 
@@ -176,7 +174,7 @@ def _new_network(
     mode = mac_filter_mode(_get(ARNvramIndexType.WL_MACMODE))
     if mode is not None:
         fields[ARNetworkField.MAC_FILTER_MODE] = mode
-    macs = read_mac_list(_get(maclist))
+    macs = read_mac_list(_get(ARNvramIndexType.WL_MACLIST_X))
     if macs:
         fields[ARNetworkField.MAC_FILTER_LIST] = macs
 
@@ -187,7 +185,6 @@ def _group(
     data: dict[Any, Any],
     band_specs: list[tuple[ARWiFiBand, int, int | None]],
     enable_key: ARNvramIndexType,
-    maclist: ARNvramIndexType,
 ) -> dict[ARNetworkKey, dict[ARNetworkField, Any]]:
     """Group per-band configs by SSID into networks by their key."""
 
@@ -211,7 +208,7 @@ def _group(
         if network is None:
             # Network-level fields come from the first band of the group;
             # bands sharing an SSID share these settings
-            network = _new_network(data, index, ssid, maclist)
+            network = _new_network(data, index, ssid)
             groups[key] = network
             order.append(key)
             units[key] = []
@@ -257,7 +254,6 @@ def translate(
         data,
         [(band, unit, None) for band, unit in wifi.items()],
         ARNvramIndexType.WL_RADIO,
-        ARNvramIndexType.WL_MACLIST_X,
     )
     if main:
         result[ARNetworkType.MAINFH] = main
@@ -273,7 +269,6 @@ def translate(
             if slot in slots[unit]
         ],
         ARNvramIndexType.WL_BSS_ENABLED,
-        ARNvramIndexType.WL_MACLIST,
     )
     if guests:
         result[ARNetworkType.GUEST] = guests
@@ -297,9 +292,12 @@ def build_toggle_payload(
         if state:
             arguments[ARNvramIndexType.WL_EXPIRE.key(index)] = 0
 
-    # Guest networks also need the firewall rules refreshed
+    # Guest networks also need the firewall rules refreshed; enabling one
+    # also rebuilds its bandwidth limiter, which only `restart_qos` sets up
     if any(slot is not None for _, slot in handle.units):
         services.append(ARService.FIREWALL_RESTART)
+        if state:
+            services.append(ARService.QOS_RESTART)
     return services, arguments
 
 

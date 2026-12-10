@@ -28,6 +28,9 @@ _SDN_HANDLE = ARNetworkHandle(
 _LEGACY_HANDLE = ARNetworkHandle(
     backend=ARNetworkBackend.LEGACY, units=((0, 1),)
 )
+_LEGACY_REPLY = {
+    "run_service": "restart_wireless;restart_firewall;restart_qos"
+}
 
 
 class TestARNetworkAction:
@@ -133,9 +136,7 @@ class TestRunAction:
     async def test_legacy_pushes_via_callback(self) -> None:
         """Legacy builds its payload and pushes via the plain callback."""
 
-        callback = AsyncMock(
-            return_value={"run_service": "restart_wireless;restart_firewall"}
-        )
+        callback = AsyncMock(return_value=_LEGACY_REPLY)
         action = ARNetworkAction(_LEGACY_HANDLE, True)
 
         result = await run_action(callback, action)
@@ -188,11 +189,7 @@ class TestRunActionExpire:
 
         expire = AsyncMock()
         await run_action(
-            AsyncMock(
-                return_value={
-                    "run_service": "restart_wireless;restart_firewall"
-                }
-            ),
+            AsyncMock(return_value=_LEGACY_REPLY),
             ARNetworkAction(_LEGACY_HANDLE, True),
             expire_callback=expire,
         )
