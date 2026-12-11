@@ -45,6 +45,14 @@ AURA_COLOR_SCHEMES = frozenset(
     }
 )
 
+# Schemes only read, never written
+AURA_READ_ONLY_SCHEMES = frozenset(
+    {
+        ARAuraScheme.BLINKING,
+        ARAuraScheme.CUSTOM,
+    }
+)
+
 
 class ARAuraField(FromStrMixin, StrEnum):
     """Keys of the Aura data dict."""

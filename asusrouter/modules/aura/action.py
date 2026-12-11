@@ -15,6 +15,7 @@ from asusrouter.modules.aura.effect import (
 )
 from asusrouter.modules.aura.enums import (
     AURA_COLOR_SCHEMES,
+    AURA_READ_ONLY_SCHEMES,
     ARAuraField,
     ARAuraScheme,
 )
@@ -38,9 +39,6 @@ if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
 
 _LOGGER = logging.getLogger(__name__)
-
-# Schemes only read, never written
-_READ_ONLY_SCHEMES = frozenset({ARAuraScheme.BLINKING, ARAuraScheme.CUSTOM})
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
@@ -90,7 +88,7 @@ def _resolve_scheme(
         ARAuraScheme.UNKNOWN,
         ARAuraScheme.OFF,
         ARAuraScheme.ON,
-        *_READ_ONLY_SCHEMES,
+        *AURA_READ_ONLY_SCHEMES,
     ):
         return ARAuraScheme.STATIC
     return scheme
@@ -147,9 +145,9 @@ async def run_action(
 
     # Read-only schemes are never written: setting one is refused, and an
     # edit while one is shown would rewrite it
-    if action.scheme in _READ_ONLY_SCHEMES or (
+    if action.scheme in AURA_READ_ONLY_SCHEMES or (
         action.scheme is None
-        and current[ARAuraField.SCHEME] in _READ_ONLY_SCHEMES
+        and current[ARAuraField.SCHEME] in AURA_READ_ONLY_SCHEMES
     ):
         _LOGGER.debug("Aura scheme is read-only; ignoring action")
         return ARServiceResult(success=False)
