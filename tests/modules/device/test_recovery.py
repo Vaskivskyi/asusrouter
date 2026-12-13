@@ -32,6 +32,8 @@ _MB = ARWiFiMultiBand
         ("RT-AX88U", _G.WIFI_6),
         ("GT-AXE16000", _G.WIFI_6),
         ("GT-BE98", _G.WIFI_7),
+        ("GT-BN98", _G.WIFI_8),
+        ("GT-BN98 Pro", _G.WIFI_8),
         # No marker in the name
         ("ZenWiFi-XT8", _G.UNKNOWN),
         (None, _G.UNKNOWN),

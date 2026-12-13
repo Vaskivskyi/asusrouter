@@ -150,6 +150,7 @@ class ARWiFiGeneration(FromIntMixin, IntEnum):
     WIFI_5 = 5
     WIFI_6 = 6
     WIFI_7 = 7
+    WIFI_8 = 8
 
 
 class ARWiFiMacFilterMode(FromStrMixin, StrEnum):
