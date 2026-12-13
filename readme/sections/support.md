@@ -1,17 +1,11 @@
 ## Support the library
 
-### Issues and Pull requests
+### Issues and pull requests
 
-If you have found an issue working with the library or just want to ask for a new feature, please fill in a new [issue](https://github.com/Vaskivskyi/asusrouter/issues).
-
-You are also welcome to submit [pull requests](https://github.com/Vaskivskyi/asusrouter/pulls) to the repository!
-
-### Check it with your device
-
-Testing the library with different devices would help a lot in the development process. Unfortunately, currently, I have only one device available, so your help would be much appreciated.
+If you have found an issue or want to ask for a new feature, open an [issue](https://github.com/Vaskivskyi/asusrouter/issues/new/choose). [Pull requests](https://github.com/Vaskivskyi/asusrouter/pulls) are welcome as well
 
 ### Other support
 
-This library is a free-time project. If you like it, you can support me by buying a coffee.
+This library is a free-time project. If you like it, you can [buy me a coffee](https://www.buymeacoffee.com/vaskivskyi)
 
-<a href="https://www.buymeacoffee.com/vaskivskyi" target="_blank"><img src="https://asusrouter.vaskivskyi.com/BuyMeACoffee.png" alt="Buy Me A Coffee" height="60"></a>
+You can also support the library by using the Amazon links in the device list. Any purchase, even one not related to the product, might bring a small commission to the project

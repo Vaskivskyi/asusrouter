@@ -1,5 +1,9 @@
 <!-- include: sections/header.md -->
 
+<!-- include: sections/logo.md -->
+
+<!-- include: sections/links.md -->
+
 <!-- include: sections/intro.md -->
 
 <!-- include: sections/installation.md -->
