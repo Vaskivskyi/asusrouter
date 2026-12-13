@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 # Model marker -> WiFi generation
 _MODEL_WIFI_GENERATION: tuple[tuple[str, ARWiFiGeneration], ...] = (
+    ("bn", ARWiFiGeneration.WIFI_8),
     ("be", ARWiFiGeneration.WIFI_7),
     ("ax", ARWiFiGeneration.WIFI_6),
     ("ac", ARWiFiGeneration.WIFI_5),
