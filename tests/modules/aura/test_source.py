@@ -254,3 +254,61 @@ class TestTranslateState:
         data = {"ledg_scheme": "5", _rgb(5): "10,0,64"}  # rainbow
         result = translate_state(data, identity=_identity())
         assert ARAuraField.COLOR not in result
+
+
+class TestLegacy:
+    """Tests for the legacy backend through the source."""
+
+    async def test_fetch(self) -> None:
+        """A legacy device requests the legacy items."""
+
+        identity = make_identity(
+            support={
+                ARSupportType.AURA_CAPABILITIES: {
+                    ARAuraCapability.LEGACY: True
+                },
+            }
+        )
+        get_data = AsyncMock(return_value={})
+
+        await fetch_state(
+            AsyncMock(),
+            ARAuraSourceUniversal,
+            fetch_data_callback=get_data,
+            identity=identity,
+        )
+
+        request = get_data.await_args.args[0]
+        assert ARNvramType.AURA_LEGACY_VALUE in request
+        assert ARNvramType.AURA_SCHEME not in request
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            pytest.param({"aurargb_enable": "1"}, id="state"),
+            pytest.param({"aurargb_val": "255,0,0,1,0,0"}, id="value"),
+        ],
+    )
+    def test_translate(self, data: dict[str, str]) -> None:
+        """Legacy nvram is translated by the legacy backend."""
+
+        identity = make_identity(
+            support={
+                ARSupportType.AURA_CAPABILITIES: {
+                    ARAuraCapability.LEGACY: True
+                },
+            }
+        )
+
+        result = translate_state(data, identity=identity)
+        assert result[ARAuraField.ZONES] == 1
+        assert ARAuraScheme.FLASH in result[ARAuraField.SCHEMES]
+        assert ARAuraScheme.FLASH in result[ARAuraField.COLOR_SCHEMES]
+
+
+def test_ledg_legacy_code_unknown() -> None:
+    """A `ledg_scheme` code of a legacy-only scheme is unknown."""
+
+    result = translate_state({"ledg_scheme": "104"}, identity=_identity())
+    assert result[ARAuraField.SCHEME] is ARAuraScheme.UNKNOWN
+    assert ARAuraScheme.COMET not in result[ARAuraField.SCHEMES]

@@ -120,6 +120,8 @@ class ARNvramType(ARDataType):
     # LED
     AURA = "AllLED"
     AURA_COUNT = "ledg_count"
+    AURA_LEGACY = "aurargb_enable"
+    AURA_LEGACY_VALUE = "aurargb_val"  # `R,G,B,mode,speed,direction`
     AURA_NIGHT_MODE = "ledg_night_mode"
     AURA_NIGHT_RGB = "ledg_night_rgb"
     AURA_RGB = "ledg_rgb"

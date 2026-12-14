@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
+from asusrouter.modules.aura import legacy
 from asusrouter.modules.aura.action import (
     ARAuraAction,
     _resolve_scheme,
     run_action,
 )
-from asusrouter.modules.aura.enums import ARAuraField, ARAuraScheme
-from asusrouter.modules.aura.source import AURA_REQUEST, ARAuraSourceUniversal
+from asusrouter.modules.aura.enums import (
+    ARAuraCapability,
+    ARAuraField,
+    ARAuraScheme,
+)
+from asusrouter.modules.aura.ledg import REQUEST as AURA_REQUEST
+from asusrouter.modules.aura.source import ARAuraSourceUniversal
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.tools.color import Color
 from tests.helpers import make_identity
@@ -442,3 +450,86 @@ class TestRunActionExpire:
         )
 
         assert [call.args[0] for call in expire.await_args_list] == expected
+
+
+class TestRunActionLegacy:
+    """Tests for run_action on the legacy backend."""
+
+    _LEGACY = make_identity(
+        support={
+            ARSupportType.AURA: False,
+            ARSupportType.AURA_CAPABILITIES: {ARAuraCapability.LEGACY: True},
+        }
+    )
+
+    @pytest.mark.parametrize(
+        ("reply", "success"),
+        [('{"run_service":"start_aurargb"}', True), (None, False)],
+        ids=["success", "failure"],
+    )
+    async def test_run(self, reply: str | None, success: bool) -> None:
+        """The values are applied with the legacy service."""
+
+        current = {
+            ARAuraField.SCHEME: ARAuraScheme.STATIC,
+            ARAuraField.ZONES: 1,
+        }
+        get_data = AsyncMock(
+            side_effect=[
+                {ARAuraSourceUniversal: current},
+                {ARNvramType.AURA_LEGACY_VALUE: "255,0,0,1,0,0"},
+            ]
+        )
+        raw = AsyncMock(return_value=reply)
+        expire = AsyncMock()
+
+        result = await run_action(
+            AsyncMock(),
+            ARAuraAction(scheme=ARAuraScheme.COMET),
+            fetch_data_callback=get_data,
+            fetch_raw_callback=raw,
+            expire_callback=expire,
+            identity=self._LEGACY,
+        )
+
+        assert result.success is success
+        assert raw.await_args.kwargs["endpoint"] is AREndpoint.PUSH_DATA
+        assert json.loads(raw.await_args.kwargs["request"]) == {
+            "action_mode": "apply",
+            "rc_service": "start_aurargb",
+            "aurargb_enable": 1,
+            "aurargb_val": "255,0,0,8,0,0",
+        }
+        expected = [ARAuraSourceUniversal, *legacy.REQUEST] if success else []
+        assert [call.args[0] for call in expire.await_args_list] == expected
+
+    async def test_ledg_scheme_refused(self) -> None:
+        """A scheme of the other backend is not set."""
+
+        raw = AsyncMock()
+        result = await run_action(
+            AsyncMock(),
+            ARAuraAction(scheme=ARAuraScheme.GRADIENT),
+            fetch_data_callback=_fetch({ARAuraField.SCHEME: ARAuraScheme.OFF}),
+            fetch_raw_callback=raw,
+            identity=self._LEGACY,
+        )
+
+        assert result.success is False
+        raw.assert_not_awaited()
+
+
+async def test_legacy_scheme_refused_on_ledg() -> None:
+    """A legacy-only scheme is not set on a `ledg` device."""
+
+    raw = AsyncMock()
+    result = await run_action(
+        AsyncMock(),
+        ARAuraAction(scheme=ARAuraScheme.COMET),
+        fetch_data_callback=_fetch({ARAuraField.SCHEME: ARAuraScheme.OFF}),
+        fetch_raw_callback=raw,
+        identity=_ID,
+    )
+
+    assert result.success is False
+    raw.assert_not_awaited()

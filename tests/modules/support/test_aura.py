@@ -33,6 +33,10 @@ def test_translate_aura(data: Any, expected: bool) -> None:
     [
         ({}, {}),
         (
+            {ARSupportValue.AURA_LEGACY.value: 1},
+            {ARAuraCapability.LEGACY: True},
+        ),
+        (
             {ARSupportValue.AURA_NIGHT_MODE.value: 1},
             {ARAuraCapability.NIGHT_MODE: True},
         ),

@@ -7,7 +7,9 @@ from typing import Any
 import pytest
 
 from asusrouter.modules.aura import ARAuraCapability
+from asusrouter.modules.aura.enums import ARAuraBackend
 from asusrouter.modules.aura.support import (
+    aura_backend,
     aura_supported,
     night_mode_supported,
     zone_count,
@@ -91,3 +93,41 @@ def test_zone_count_no_identity() -> None:
     """A missing identity has no zone count."""
 
     assert zone_count(None) is None
+
+
+@pytest.mark.parametrize(
+    ("support", "expected"),
+    [
+        pytest.param(
+            {ARSupportType.AURA: True}, ARAuraBackend.LEDG, id="ledg"
+        ),
+        pytest.param(
+            {ARSupportType.AURA_CAPABILITIES: {ARAuraCapability.LEGACY: True}},
+            ARAuraBackend.LEGACY,
+            id="legacy",
+        ),
+        pytest.param(
+            {
+                ARSupportType.AURA: True,
+                ARSupportType.AURA_CAPABILITIES: {
+                    ARAuraCapability.LEGACY: True
+                },
+            },
+            ARAuraBackend.LEDG,
+            id="both",
+        ),
+        pytest.param({}, None, id="none"),
+    ],
+)
+def test_aura_backend(
+    support: dict[ARSupportType, Any], expected: ARAuraBackend | None
+) -> None:
+    """The newer format wins when a device reports both."""
+
+    assert aura_backend(make_identity(support=support)) is expected
+
+
+def test_aura_backend_no_identity() -> None:
+    """A missing identity has no backend."""
+
+    assert aura_backend(None) is None
