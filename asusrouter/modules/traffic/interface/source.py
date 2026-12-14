@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import asyncio
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Any
 
+from asusrouter.modules.common.connection import ARConnectionMethod
 from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint, get_endpoint_request_type
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request
+from asusrouter.modules.nvram import (
+    ARNvramIndexSource,
+    ARNvramIndexType,
+    async_fetch_values,
+)
 from asusrouter.modules.traffic.base import ARTrafficLink, ARTrafficSource
 from asusrouter.modules.traffic.enums import ARTrafficType
 from asusrouter.modules.wifi import ARWiFiBand
@@ -44,6 +51,18 @@ _WIRELESS_PREFIX = "WIRELESS"
 # Interfaces summed into the cumulative LACP link
 _LACP_PARTS = ("LACP1", "LACP2")
 
+# A repeated name (PPPoE: the WAN port, then `ppp0`) loses an entry or
+# reads 0 while the connection restarts. Such samples are dropped until
+# the name goes this long without a repeat, then it counts as single
+_REPEAT_GRACE = timedelta(minutes=5)
+
+# WAN unit behind each WAN name; a new protocol ends the repeat at once
+_WAN_UNITS: dict[str, int] = {"INTERNET": 0, "INTERNET1": 1}
+_WAN_PROTOCOLS = {
+    name: ARNvramIndexSource(ARNvramIndexType.WAN_PROTO, unit)
+    for name, unit in _WAN_UNITS.items()
+}
+
 
 # Module organisation, not a data structure. No mixin
 class _FetchKey(Enum):
@@ -55,6 +74,7 @@ class _FetchKey(Enum):
 
 
 _Counters = dict[str, dict[str, int]]
+_Entries = dict[str, list[dict[str, int]]]
 
 # Counter and speed metric per netdev direction
 _COUNTERS: dict[str, ARMetricType] = {
@@ -86,6 +106,39 @@ class ARTrafficInterfaceSource(ARTrafficSource):
 
         self._prev: _Counters | None = None
         self._prev_ts: datetime | None = None
+        # Name -> when it was last seen repeated
+        self._repeated: dict[str, datetime] = {}
+        # WAN name -> its last known protocol
+        self._protocols: dict[str, ARConnectionMethod] = {}
+
+    def pick(
+        self,
+        entries: _Entries,
+        timestamp: datetime,
+        protocols: dict[str, ARConnectionMethod],
+    ) -> _Counters:
+        """Pick the first entry per name, dropping one caught mid-restart."""
+
+        for iface, protocol in protocols.items():
+            if protocol is ARConnectionMethod.UNKNOWN:
+                continue
+            if self._protocols.get(iface, protocol) is not protocol:
+                self._repeated.pop(iface, None)
+            self._protocols[iface] = protocol
+
+        result: _Counters = {}
+        for iface, items in entries.items():
+            if len(items) > 1:
+                self._repeated[iface] = timestamp
+            elif iface in self._repeated:
+                if timestamp - self._repeated[iface] < _REPEAT_GRACE:
+                    continue
+                del self._repeated[iface]
+            first = items[0]
+            if iface in self._repeated and not any(first.values()):
+                continue
+            result[iface] = first
+        return result
 
     def stash(
         self, counters: _Counters, timestamp: datetime
@@ -100,12 +153,12 @@ class ARTrafficInterfaceSource(ARTrafficSource):
 async def _fetch(
     callback: ARCallbackType,
     fetch_raw_callback: ARCallbackType | None,
-) -> _Counters:
+) -> _Entries:
     """Fetch counters from `update.cgi`, falling back to appGet.
 
     The fallback reads the raw appGet content (not the shared JSON reader,
-    which would collapse the dual-WAN duplicates) and runs it through the
-    same netdev parser, so duplicates are summed in both paths.
+    which would collapse the repeated names) and runs it through the same
+    netdev parser, so both paths keep every entry.
     """
 
     request = dict_to_request(
@@ -130,13 +183,22 @@ async def fetch_state(
     source: ARTrafficInterfaceSource,
     *,
     identity: ARDeviceIdentity | None = None,
+    fetch_data_callback: ARCallbackType | None = None,
     fetch_raw_callback: ARCallbackType | None = None,
     **kwargs: Any,
 ) -> dict[_FetchKey, Any]:
     """Fetch interface counters and stash them for the next speed delta."""
 
-    now = await _fetch(callback, fetch_raw_callback)
+    entries, values = await asyncio.gather(
+        _fetch(callback, fetch_raw_callback),
+        async_fetch_values(fetch_data_callback, _WAN_PROTOCOLS.values()),
+    )
+    protocols = {
+        name: values.get(item, ARConnectionMethod.UNKNOWN)
+        for name, item in _WAN_PROTOCOLS.items()
+    }
     now_ts = datetime.now(UTC)
+    now = source.pick(entries, now_ts, protocols)
     prev, prev_ts = source.stash(now, now_ts)
     delta_time = (
         (now_ts - prev_ts).total_seconds() if prev_ts is not None else None

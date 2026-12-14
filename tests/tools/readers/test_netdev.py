@@ -19,22 +19,24 @@ class TestReadNetdev:
         )
 
         assert read_netdev(content) == {
-            "WIRED": {"rx": 10, "tx": 20},
-            "WIRELESS0": {"rx": 255, "tx": 1},
+            "WIRED": [{"rx": 10, "tx": 20}],
+            "WIRELESS0": [{"rx": 255, "tx": 1}],
         }
 
-    def test_sums_duplicate_internet(self) -> None:
-        """Duplicate INTERNET entries (dual-WAN) are summed."""
+    def test_keeps_repeated_entries(self) -> None:
+        """A repeated name (PPPoE INTERNET) keeps every entry in order."""
 
         content = (
             "netdev = {\n 'INTERNET':{rx:0x10,tx:0x20}\n"
             ",'INTERNET':{rx:0x01,tx:0x02}\n}"
         )
 
-        assert read_netdev(content) == {"INTERNET": {"rx": 17, "tx": 34}}
+        assert read_netdev(content) == {
+            "INTERNET": [{"rx": 16, "tx": 32}, {"rx": 1, "tx": 2}]
+        }
 
     def test_parses_flat_appget_form(self) -> None:
-        """The flat appGet `IFACE_rx` form is parsed, duplicates summed."""
+        """The flat appGet `IFACE_rx` form pairs the n-th rx and tx."""
 
         content = (
             '{"netdev":{"INTERNET_rx":"0x0a","INTERNET_tx":"0x14",'
@@ -42,8 +44,8 @@ class TestReadNetdev:
         )
 
         assert read_netdev(content) == {
-            "INTERNET": {"rx": 11, "tx": 22},
-            "WIRED": {"rx": 5},
+            "INTERNET": [{"rx": 10, "tx": 20}, {"rx": 1, "tx": 2}],
+            "WIRED": [{"rx": 5}],
         }
 
     @pytest.mark.parametrize(
