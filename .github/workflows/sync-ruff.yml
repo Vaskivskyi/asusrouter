@@ -17,7 +17,7 @@ on:
 
 concurrency:
   group: sync-ruff
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   sync-ruff:
