@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from asusrouter.modules.aura.enums import ARAuraField
 from asusrouter.tools.color import COLOR_SCALE_ASUS_DAY, Color
 
 # Default color pattern, repeated across zones when no colors are stored
@@ -84,9 +87,29 @@ def apply_brightness(
     return result
 
 
+def summarize(
+    active: list[Color] | None, zones: int
+) -> dict[ARAuraField, Any]:
+    """Summarize the colors the active scheme shows in each zone."""
+
+    summary: dict[ARAuraField, Any] = {
+        ARAuraField.ZONE_COLORS: [
+            active[zone] if active and zone < len(active) else None
+            for zone in range(zones)
+        ]
+    }
+    if active:
+        color = Color.blend(active)
+        summary[ARAuraField.COLOR] = color
+        summary[ARAuraField.BRIGHTNESS] = color.brightness
+
+    return summary
+
+
 __all__ = [
     "apply_brightness",
     "apply_color",
     "default_colors",
     "fit_zones",
+    "summarize",
 ]

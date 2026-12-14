@@ -16,6 +16,7 @@ translate_aura = make_bool_translator(ARSupportValue.AURA.value)
 
 
 _CAPABILITY_FLAGS: dict[str, ARAuraCapability] = {
+    ARSupportValue.AURA_LEGACY.value: ARAuraCapability.LEGACY,
     ARSupportValue.AURA_NIGHT_MODE.value: ARAuraCapability.NIGHT_MODE,
 }
 _CAPABILITY_INTS: dict[str, ARAuraCapability] = {

@@ -102,6 +102,7 @@ class ARSupportValue(FromStrMixin, StrEnum):
 
     # Aura
     AURA = "ledg"
+    AURA_LEGACY = "aura_rgb"
     AURA_NIGHT_MODE = "ledg_night_mode"
     AURA_ZONE = "ledg_count"
 
