@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 import importlib
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from asusrouter.modules.common.connection import ARConnectionMethod as C
 from asusrouter.modules.common.metrics import ARMetricType as M
 from asusrouter.modules.device.identity import ARDeviceIdentity
+from asusrouter.modules.nvram import ARNvramIndexSource, ARNvramIndexType
 from asusrouter.modules.traffic.base import ARTrafficSource, ARTrafficType as T
 from asusrouter.modules.traffic.interface import (
     ARTrafficInterfaceSource,
@@ -17,7 +20,10 @@ from asusrouter.modules.traffic.interface import (
     source as interface,
     translate_state,
 )
-from asusrouter.modules.traffic.interface.source import _FetchKey
+from asusrouter.modules.traffic.interface.source import (
+    _REPEAT_GRACE,
+    _FetchKey,
+)
 from asusrouter.modules.wifi import ARWiFiBand
 from tests.helpers import make_identity
 
@@ -70,18 +76,104 @@ class TestSource:
         assert prev_ts == "t1"
 
 
+_T0 = datetime(2026, 1, 1, tzinfo=UTC)
+_PORT = {"rx": 30, "tx": 40}
+_PPP = {"rx": 10, "tx": 20}
+_ZERO = {"rx": 0, "tx": 0}
+
+
+class TestPick:
+    """Tests for ARTrafficInterfaceSource.pick."""
+
+    def test_single_names_kept(self) -> None:
+        """A name with one entry is kept, zeros included."""
+
+        source = ARTrafficInterfaceSource()
+
+        assert source.pick(
+            {"WIRED": [_PORT], "WIRELESS3": [_ZERO]}, _T0, {}
+        ) == {"WIRED": _PORT, "WIRELESS3": _ZERO}
+
+    def test_repeated_takes_first(self) -> None:
+        """A repeated name (PPPoE) gives its first entry, the WAN port."""
+
+        source = ARTrafficInterfaceSource()
+
+        assert source.pick({"INTERNET": [_PORT, _PPP]}, _T0, {}) == {
+            "INTERNET": _PORT
+        }
+
+    @pytest.mark.parametrize(
+        "entries",
+        [[_PPP], [_ZERO, _PPP], [_ZERO]],
+        ids=["one_left", "zero_first", "zero_single"],
+    )
+    def test_restart_dropped(self, entries: list[dict[str, int]]) -> None:
+        """A repeated name caught mid-restart is dropped."""
+
+        source = ARTrafficInterfaceSource()
+        source.pick({"INTERNET": [_PORT, _PPP]}, _T0, {"INTERNET": C.PPPOE})
+
+        assert source.pick(
+            {"INTERNET": entries, "WIRED": [_PORT]},
+            _T0 + timedelta(minutes=1),
+            {"INTERNET": C.PPPOE},
+        ) == {"WIRED": _PORT}
+
+    def test_single_after_grace(self) -> None:
+        """A name single past the grace counts as single again."""
+
+        source = ARTrafficInterfaceSource()
+        source.pick({"INTERNET": [_PORT, _PPP]}, _T0, {})
+
+        late = _T0 + _REPEAT_GRACE
+        assert source.pick({"INTERNET": [_PPP]}, late, {}) == {
+            "INTERNET": _PPP
+        }
+        assert source.pick({"INTERNET": [_ZERO]}, late, {}) == {
+            "INTERNET": _ZERO
+        }
+
+    def test_new_protocol_ends_repeat(self) -> None:
+        """A new WAN protocol (PPPoE to DHCP) takes a single entry at once."""
+
+        source = ARTrafficInterfaceSource()
+        source.pick({"INTERNET": [_PORT, _PPP]}, _T0, {"INTERNET": C.PPPOE})
+
+        assert source.pick(
+            {"INTERNET": [_PORT]},
+            _T0 + timedelta(seconds=30),
+            {"INTERNET": C.DHCP},
+        ) == {"INTERNET": _PORT}
+
+    def test_unknown_protocol_keeps_repeat(self) -> None:
+        """An unread protocol is no change: the restart is still dropped."""
+
+        source = ARTrafficInterfaceSource()
+        source.pick({"INTERNET": [_PORT, _PPP]}, _T0, {"INTERNET": C.PPPOE})
+
+        assert (
+            source.pick(
+                {"INTERNET": [_PPP]},
+                _T0 + timedelta(seconds=30),
+                {"INTERNET": C.UNKNOWN},
+            )
+            == {}
+        )
+
+
 class TestFetch:
     """Tests for _fetch."""
 
     async def test_modern_used(self) -> None:
         """A non-empty update.cgi result is used without fallback."""
 
-        callback = AsyncMock(return_value={"WIRED": {"rx": 1, "tx": 2}})
+        callback = AsyncMock(return_value={"WIRED": [{"rx": 1, "tx": 2}]})
         fetch_raw_callback = AsyncMock()
 
         result = await interface._fetch(callback, fetch_raw_callback)
 
-        assert result == {"WIRED": {"rx": 1, "tx": 2}}
+        assert result == {"WIRED": [{"rx": 1, "tx": 2}]}
         callback.assert_awaited_once()
         fetch_raw_callback.assert_not_awaited()
 
@@ -90,14 +182,14 @@ class TestFetch:
         [{}, None],
         ids=["empty", "not_found"],
     )
-    async def test_falls_back_summing_duplicates(
+    async def test_falls_back_keeping_repeats(
         self, modern_outcome: dict[str, Any] | None
     ) -> None:
-        """A missing update.cgi falls back to raw appGet, summing dual-WAN."""
+        """A missing update.cgi falls back to raw appGet, keeping repeats."""
 
         callback = AsyncMock(return_value=modern_outcome)
 
-        # Raw appGet content with the duplicate INTERNET keys preserved
+        # Raw appGet content with the repeated INTERNET keys preserved
         fetch_raw_callback = AsyncMock(
             return_value=(
                 '{"netdev":{"INTERNET_rx":"0x0a","INTERNET_tx":"0x14",'
@@ -107,7 +199,9 @@ class TestFetch:
 
         result = await interface._fetch(callback, fetch_raw_callback)
 
-        assert result == {"INTERNET": {"rx": 11, "tx": 22}}
+        assert result == {
+            "INTERNET": [{"rx": 10, "tx": 20}, {"rx": 1, "tx": 2}]
+        }
 
     async def test_no_raw_callback(self) -> None:
         """Without a raw callback the fallback yields nothing."""
@@ -132,15 +226,36 @@ class TestGetState:
         """First call has no previous; the second carries the first."""
 
         source = ARTrafficInterfaceSource()
-        callback = AsyncMock(return_value={"WIRED": {"rx": 1, "tx": 2}})
+        callback = AsyncMock(
+            return_value={
+                "WIRED": [{"rx": 1, "tx": 2}],
+                "INTERNET": [{"rx": 5, "tx": 6}, {"rx": 1, "tx": 1}],
+            }
+        )
 
-        first = await fetch_state(callback, source, identity=None)
-        assert first[_FetchKey.NOW] == {"WIRED": {"rx": 1, "tx": 2}}
+        wan0 = ARNvramIndexSource(ARNvramIndexType.WAN_PROTO, 0)
+        fetch_data_callback = AsyncMock(return_value={wan0: C.PPPOE})
+
+        first = await fetch_state(
+            callback,
+            source,
+            identity=None,
+            fetch_data_callback=fetch_data_callback,
+        )
+        assert first[_FetchKey.NOW] == {
+            "WIRED": {"rx": 1, "tx": 2},
+            "INTERNET": {"rx": 5, "tx": 6},
+        }
         assert first[_FetchKey.PREV] is None
         assert first[_FetchKey.DELTA_TIME] is None
 
-        second = await fetch_state(callback, source, identity=None)
-        assert second[_FetchKey.PREV] == {"WIRED": {"rx": 1, "tx": 2}}
+        second = await fetch_state(
+            callback,
+            source,
+            identity=None,
+            fetch_data_callback=fetch_data_callback,
+        )
+        assert second[_FetchKey.PREV] == first[_FetchKey.NOW]
         assert isinstance(second[_FetchKey.DELTA_TIME], float)
         assert second[_FetchKey.DELTA_TIME] >= 0
 
