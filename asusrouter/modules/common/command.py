@@ -145,6 +145,9 @@ class ARService(FromStrMixin, StrEnum):
     WIREGUARD_CLIENT_START = "start_wgc"  # unit argument
     WIREGUARD_CLIENT_STOP = "stop_wgc"
 
+    # VPN routing
+    VPN_ROUTING_START = "start_vpnrouting"  # unit suffix, no space
+
     # VPN server
     OPENVPN_SERVER_START = "start_vpnserver"  # unit suffix, no space
     OPENVPN_SERVER_STOP = "stop_vpnserver"
