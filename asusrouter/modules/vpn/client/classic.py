@@ -140,7 +140,13 @@ def _status_data(data: dict[str, Any]) -> dict[str, Any]:
 def _enabled_units(data: dict[str, Any]) -> set[int]:
     """Parse `vpn_clientx_eas` into the set of active OpenVPN units."""
 
-    text = raw_to_str(data.get(ARNvramType.VPN_CLIENT_EAS.value))
+    return _eas_units(data.get(ARNvramType.VPN_CLIENT_EAS.value))
+
+
+def _eas_units(value: Any) -> set[int]:
+    """Parse a `vpn_clientx_eas` value into its set of units."""
+
+    text = raw_to_str(value)
     if text is None:
         return set()
     return {n for part in text.split(",") if (n := raw_to_int(part))}
@@ -274,21 +280,39 @@ def translate(
 
 
 def build_toggle_payload(
-    protocol: ARVpnProtocol, unit: int, state: bool
+    protocol: ARVpnProtocol, unit: int, state: bool, eas: Any = None
 ) -> tuple[list[ARServiceInput], dict[str, Any]] | None:
     """Build the `(services, arguments)` to toggle a classic client, or None.
 
-    OpenVPN clients use the per-unit `OPENVPN_CLIENT_*` service; WireGuard
+    OpenVPN clients use the per-unit `OPENVPN_CLIENT_*` service and the
+    enabled units in `eas`, the current `vpn_clientx_eas`; WireGuard
     clients use `WIREGUARD_CLIENT_*` with the unit and the enable flag.
+    Both reapply their routing rules, as the web panel does.
     """
 
     if protocol is ARVpnProtocol.OPENVPN:
+        # Without the current list the other units would be lost
+        if eas is None:
+            return None
+        current = _eas_units(eas)
+        units = current | {unit} if state else current - {unit}
         service = (
             ARService.OPENVPN_CLIENT_START
             if state
             else ARService.OPENVPN_CLIENT_STOP
         )
-        return [service_with_arg(service, unit, separator="")], {ID_KEY: unit}
+        arguments = nvram_arguments(
+            {
+                ARNvramType.VPN_CLIENT_EAS: "".join(
+                    f"{n}," for n in sorted(units)
+                ),
+                ID_KEY: unit,
+            }
+        )
+        return [
+            service_with_arg(service, unit, separator=""),
+            service_with_arg(ARService.VPN_ROUTING_START, unit, separator=""),
+        ], arguments
 
     if protocol is ARVpnProtocol.WIREGUARD:
         service = (
@@ -303,6 +327,10 @@ def build_toggle_payload(
                 ID_KEY: unit,
             }
         )
-        return [service_with_arg(service, unit)], arguments
+        # The web panel reapplies the rules of all units for WireGuard
+        return [
+            service_with_arg(service, unit),
+            service_with_arg(ARService.VPN_ROUTING_START, 0, separator=""),
+        ], arguments
 
     return None

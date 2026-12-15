@@ -255,42 +255,87 @@ def test_wireguard_empty_unit() -> None:
 
 
 @pytest.mark.parametrize(
-    ("protocol", "unit", "state", "expected"),
+    ("protocol", "unit", "state", "eas", "expected"),
     [
         pytest.param(
             ARVpnProtocol.OPENVPN,
             2,
             True,
-            (["start_vpnclient2"], {"id": 2}),
+            "3,1,",
+            (
+                ["start_vpnclient2", "start_vpnrouting2"],
+                {"vpn_clientx_eas": "1,2,3,", "id": 2},
+            ),
             id="openvpn_on",
+        ),
+        pytest.param(
+            ARVpnProtocol.OPENVPN,
+            2,
+            True,
+            "2,",
+            (
+                ["start_vpnclient2", "start_vpnrouting2"],
+                {"vpn_clientx_eas": "2,", "id": 2},
+            ),
+            id="openvpn_on_already",
         ),
         pytest.param(
             ARVpnProtocol.OPENVPN,
             1,
             False,
-            (["stop_vpnclient1"], {"id": 1}),
+            "1,4,",
+            (
+                ["stop_vpnclient1", "start_vpnrouting1"],
+                {"vpn_clientx_eas": "4,", "id": 1},
+            ),
             id="openvpn_off",
+        ),
+        pytest.param(
+            ARVpnProtocol.OPENVPN,
+            1,
+            False,
+            "1,",
+            (
+                ["stop_vpnclient1", "start_vpnrouting1"],
+                {"vpn_clientx_eas": "", "id": 1},
+            ),
+            id="openvpn_off_last",
+        ),
+        pytest.param(
+            ARVpnProtocol.OPENVPN, 1, True, None, None, id="openvpn_no_eas"
         ),
         pytest.param(
             ARVpnProtocol.WIREGUARD,
             3,
             True,
-            (["start_wgc 3"], {"wgc_enable": 1, "wgc_unit": 3, "id": 3}),
+            None,
+            (
+                ["start_wgc 3", "start_vpnrouting0"],
+                {"wgc_enable": 1, "wgc_unit": 3, "id": 3},
+            ),
             id="wireguard_on",
         ),
         pytest.param(
             ARVpnProtocol.WIREGUARD,
             1,
             False,
-            (["stop_wgc 1"], {"wgc_enable": 0, "wgc_unit": 1, "id": 1}),
+            None,
+            (
+                ["stop_wgc 1", "start_vpnrouting0"],
+                {"wgc_enable": 0, "wgc_unit": 1, "id": 1},
+            ),
             id="wireguard_off",
         ),
-        pytest.param(ARVpnProtocol.PPTP, 1, True, None, id="unsupported"),
+        pytest.param(ARVpnProtocol.PPTP, 1, True, "", None, id="unsupported"),
     ],
 )
 def test_build_toggle_payload(
-    protocol: ARVpnProtocol, unit: int, state: bool, expected: Any
+    protocol: ARVpnProtocol,
+    unit: int,
+    state: bool,
+    eas: str | None,
+    expected: Any,
 ) -> None:
-    """OpenVPN units suffix the service, WireGuard passes the unit as arg."""
+    """OpenVPN rewrites the enabled list, WireGuard its flag; both reroute."""
 
-    assert classic.build_toggle_payload(protocol, unit, state) == expected
+    assert classic.build_toggle_payload(protocol, unit, state, eas) == expected

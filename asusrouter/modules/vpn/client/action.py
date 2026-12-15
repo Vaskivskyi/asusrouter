@@ -8,7 +8,7 @@ from asusrouter.modules.action import ARAction
 from asusrouter.modules.nvram import (
     ARNvramType,
     async_expire_state,
-    async_get_value,
+    async_fetch_values,
 )
 from asusrouter.modules.service.action import (
     ARServiceInput,
@@ -23,6 +23,10 @@ from asusrouter.tools.types import ARCallbackType
 
 if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
+
+
+# Read before a toggle: either backend rewrites one of them
+_ITEMS = (ARNvramType.VPNC_CLIENTLIST, ARNvramType.VPN_CLIENT_EAS)
 
 
 class ARVpnClientAction(ARAction):
@@ -65,9 +69,8 @@ async def run_action(
         return ARServiceResult(success=False)
 
     identity: ARDeviceIdentity | None = kwargs.get("identity")
-    clientlist = await async_get_value(
-        fetch_data_callback, ARNvramType.VPNC_CLIENTLIST
-    )
+    values = await async_fetch_values(fetch_data_callback, _ITEMS)
+    clientlist = values.get(ARNvramType.VPNC_CLIENTLIST)
     payload: tuple[list[ARServiceInput], dict[str, Any]] | None
     if fusion.in_use(clientlist, identity):
         payload = fusion.build_toggle_payload(
@@ -75,7 +78,10 @@ async def run_action(
         )
     else:
         payload = classic.build_toggle_payload(
-            action.protocol, action.unit, action.state
+            action.protocol,
+            action.unit,
+            action.state,
+            values.get(ARNvramType.VPN_CLIENT_EAS),
         )
 
     if payload is None:
@@ -94,7 +100,7 @@ async def run_action(
         await async_expire_state(
             expire_callback,
             ARVpnClientSourceUniversal,
-            items=ARNvramType.VPNC_CLIENTLIST,
+            items=_ITEMS,
         )
 
     return result

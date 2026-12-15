@@ -19,6 +19,7 @@ from asusrouter.registry import ARCallableRegistry as ARCallReg
 from tests.helpers import make_identity
 
 # Real device clientlist (entity-encoded): WG Proton + OVPN, both server 5
+_ITEMS = (ARNvramType.VPNC_CLIENTLIST, ARNvramType.VPN_CLIENT_EAS)
 _CLIENTLIST = (
     "Proton&#62WireGuard&#625&#62&#62&#621&#625&#62&#62&#620&#620&#62Web"
     "&#60Prtn&#62OpenVPN&#625&#62u&#62p&#621&#626&#62&#62&#620&#620&#62Web"
@@ -88,9 +89,7 @@ class TestRunAction:
         )
 
         assert result.success is True
-        fetch_data_callback.assert_awaited_once_with(
-            ARNvramType.VPNC_CLIENTLIST
-        )
+        fetch_data_callback.assert_awaited_once_with(_ITEMS)
         push = fetch_raw_callback.await_args.kwargs
         assert push["endpoint"] is AREndpoint.PUSH_DATA
         assert '"rc_service":"stop_vpnc"' in push["request"]
@@ -99,7 +98,9 @@ class TestRunAction:
     async def test_classic_openvpn(self) -> None:
         """Without a clientlist, OpenVPN uses the per-unit service."""
 
-        fetch_data_callback = AsyncMock(return_value={})
+        fetch_data_callback = AsyncMock(
+            return_value={ARNvramType.VPN_CLIENT_EAS: "1,"}
+        )
         fetch_raw_callback = AsyncMock(return_value="NOT MODIFIED")
         action = ARVpnClientAction(ARVpnProtocol.OPENVPN, True, unit=2)
 
@@ -112,7 +113,22 @@ class TestRunAction:
 
         assert result.success is True
         request = fetch_raw_callback.await_args.kwargs["request"]
-        assert '"rc_service":"start_vpnclient2"' in request
+        assert '"rc_service":"start_vpnclient2;start_vpnrouting2"' in request
+        assert '"vpn_clientx_eas":"1,2,"' in request
+
+    async def test_classic_openvpn_without_eas_fails(self) -> None:
+        """Without the enabled list OpenVPN is not toggled."""
+
+        fetch_raw_callback = AsyncMock()
+        result = await run_action(
+            AsyncMock(),
+            ARVpnClientAction(ARVpnProtocol.OPENVPN, True, unit=2),
+            fetch_data_callback=AsyncMock(return_value={}),
+            fetch_raw_callback=fetch_raw_callback,
+        )
+
+        assert result == ARServiceResult(success=False)
+        fetch_raw_callback.assert_not_awaited()
 
     async def test_classic_list_without_fusion_flag(self) -> None:
         """A pre-Fusion clientlist without the flag keeps the classic path."""
@@ -126,7 +142,8 @@ class TestRunAction:
                 return_value={
                     ARNvramType.VPNC_CLIENTLIST: (
                         "Office>PPTP>vpn.example.com>user>pass"
-                    )
+                    ),
+                    ARNvramType.VPN_CLIENT_EAS: "",
                 }
             ),
             fetch_raw_callback=fetch_raw_callback,
@@ -141,7 +158,7 @@ class TestRunAction:
 
         assert result.success is True
         request = fetch_raw_callback.await_args.kwargs["request"]
-        assert '"rc_service":"start_vpnclient2"' in request
+        assert '"vpn_clientx_eas":"2,"' in request
 
     async def test_classic_wireguard(self) -> None:
         """Classic WireGuard flips the enable flag with `start_wgc`."""
@@ -158,7 +175,7 @@ class TestRunAction:
         )
 
         request = fetch_raw_callback.await_args.kwargs["request"]
-        assert '"rc_service":"start_wgc 3"' in request
+        assert '"rc_service":"start_wgc 3;start_vpnrouting0"' in request
         assert '"wgc_enable":1' in request
 
     async def test_unknown_client_fails(self) -> None:
@@ -183,7 +200,7 @@ class TestRunAction:
 
         fetch_data_callback = AsyncMock(return_value="not-a-dict")
         callback = AsyncMock(return_value="NOT MODIFIED")
-        action = ARVpnClientAction(ARVpnProtocol.OPENVPN, True, unit=1)
+        action = ARVpnClientAction(ARVpnProtocol.WIREGUARD, True, unit=1)
 
         result = await run_action(
             callback, action, fetch_data_callback=fetch_data_callback
@@ -191,7 +208,7 @@ class TestRunAction:
 
         assert result.success is True
         assert (
-            '"rc_service":"start_vpnclient1"'
+            '"rc_service":"start_wgc 1;start_vpnrouting0"'
             in callback.await_args.kwargs["request"]
         )
 
@@ -224,7 +241,9 @@ class TestRunAction:
     async def test_falls_back_to_callback(self) -> None:
         """Without a raw callback the plain callback posts the request."""
 
-        fetch_data_callback = AsyncMock(return_value={})
+        fetch_data_callback = AsyncMock(
+            return_value={ARNvramType.VPN_CLIENT_EAS: "1,3,"}
+        )
         callback = AsyncMock(return_value="NOT MODIFIED")
         action = ARVpnClientAction(ARVpnProtocol.OPENVPN, False, unit=1)
 
@@ -234,10 +253,9 @@ class TestRunAction:
 
         assert result.success is True
         callback.assert_awaited_once()
-        assert (
-            '"rc_service":"stop_vpnclient1"'
-            in callback.await_args.kwargs["request"]
-        )
+        request = callback.await_args.kwargs["request"]
+        assert '"rc_service":"stop_vpnclient1;start_vpnrouting1"' in request
+        assert '"vpn_clientx_eas":"3,"' in request
 
 
 class TestRunActionExpire:
@@ -248,7 +266,7 @@ class TestRunActionExpire:
         [
             (
                 "NOT MODIFIED",
-                [ARVpnClientSourceUniversal, ARNvramType.VPNC_CLIENTLIST],
+                [ARVpnClientSourceUniversal, *_ITEMS],
             ),
             (None, []),
         ],
@@ -257,7 +275,7 @@ class TestRunActionExpire:
     async def test_expire(
         self, reply: str | None, expected: list[Any]
     ) -> None:
-        """Only a successful action expires the clients and the clientlist."""
+        """Only a successful action expires the clients and the items read."""
 
         expire = AsyncMock()
         await run_action(
