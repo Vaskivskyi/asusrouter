@@ -166,9 +166,10 @@ class TestGetState:
 
     @pytest.mark.asyncio
     async def test_stable_update_fetches_note(self) -> None:
-        """A newer available firmware triggers the release-note fetch."""
+        """An offered newer firmware triggers the release-note fetch."""
 
-        callback = AsyncMock(return_value={"webs_state_info": _NEWER})
+        update = {"webs_state_info": _NEWER, "webs_state_flag": "1"}
+        callback = AsyncMock(return_value=update)
         fetch_raw_callback = AsyncMock(return_value="Release Note\n- Fix\n")
         result = await fetch_state(
             callback,
@@ -176,10 +177,27 @@ class TestGetState:
             identity=_identity(_OLDER),
             fetch_raw_callback=fetch_raw_callback,
         )
-        assert result[_FetchKey.UPDATE] == {"webs_state_info": _NEWER}
+        assert result[_FetchKey.UPDATE] == update
         assert result[_FetchKey.NOTE] == "- Fix"
         assert result[_FetchKey.AVAILABLE] is not None
         fetch_raw_callback.assert_awaited()
+
+    @pytest.mark.asyncio
+    async def test_not_offered_skips_note(self) -> None:
+        """A newer firmware the device does not offer skips the note fetch."""
+
+        callback = AsyncMock(
+            return_value={"webs_state_info": _NEWER, "webs_state_flag": "0"}
+        )
+        fetch_raw_callback = AsyncMock()
+        result = await fetch_state(
+            callback,
+            ARFirmwareSourceUniversal,
+            identity=_identity(_OLDER),
+            fetch_raw_callback=fetch_raw_callback,
+        )
+        assert result[_FetchKey.NOTE] is None
+        fetch_raw_callback.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_no_stable_update_skips_note(self) -> None:
@@ -268,6 +286,29 @@ class TestTranslateState:
         state = translate_state(data, identity=_identity(_NEWER))
         assert state.web.available is None
         assert state.web.state is False
+
+    @pytest.mark.parametrize(
+        ("flag", "info", "expected"),
+        [
+            ("1", _NEWER, True),
+            ("2", _NEWER, True),
+            ("0", _NEWER, False),
+            (None, _NEWER, False),
+            ("1", _OLDER, False),
+        ],
+        ids=["available", "force", "not_offered", "no_flag", "stale_flag"],
+    )
+    def test_follows_device_flag(
+        self, flag: str | None, info: str, *, expected: bool
+    ) -> None:
+        """An update is offered only on the device flag and a newer version."""
+
+        update = {"webs_state_info": info, "webs_state_flag": flag}
+        state = translate_state(
+            {_FetchKey.UPDATE: update}, identity=_identity(_OLDER)
+        )
+        assert state.web.state is expected
+        assert (state.web.available is not None) is expected
 
     def test_beta_newer(self) -> None:
         """A reported beta newer than the installed firmware is available."""

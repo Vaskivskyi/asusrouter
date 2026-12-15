@@ -108,6 +108,12 @@ _INFO = "webs_state_info"
 _INFO_BETA = "webs_state_info_beta"
 _INFO_REQUIRED = "webs_state_REQinfo"
 
+# Update signal of the device and the values that offer an update
+_NOTIFY = "webs_state_flag"
+_NOTIFY_OFFERED = frozenset(
+    {ARFirmwareWebNotify.AVAILABLE, ARFirmwareWebNotify.FORCE}
+)
+
 
 # Module organisation, not a data structure. No mixin
 class _FetchKey(Enum):
@@ -121,7 +127,7 @@ class _FetchKey(Enum):
 # Raw key -> ARFirmwareWeb field
 _WEB: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
     ("webs_state_error", "error", ARFirmwareWebError.from_value),
-    ("webs_state_flag", "notify", ARFirmwareWebNotify.from_value),
+    (_NOTIFY, "notify", ARFirmwareWebNotify.from_value),
     ("webs_state_level", "level", raw_to_int),
     ("webs_state_update", "fetch", ARFirmwareWebFetch.from_value),
     ("webs_state_upgrade", "upgrade", ARFirmwareWebUpgrade.from_value),
@@ -156,6 +162,18 @@ def _available(raw: Any) -> ARFirmware | None:
     return firmware if firmware.major is not None else None
 
 
+def _offered(
+    update: dict[str, Any],
+    current: ARFirmware | None,
+    available: ARFirmware | None,
+) -> bool:
+    """Whether the device offers the available firmware as an update."""
+
+    # The web panel shows an update only on the device's own signal
+    notify = ARFirmwareWebNotify.from_value(update.get(_NOTIFY))
+    return notify in _NOTIFY_OFFERED and is_newer(current, available)
+
+
 async def _fetch_note(fetch_raw_callback: ARCallbackType) -> str | None:
     """Fetch the release note from the first endpoint that returns one."""
 
@@ -186,7 +204,7 @@ async def fetch_state(
     note: str | None = None
     current = identity.firmware
     available = _available(update.get(_INFO))
-    if fetch_raw_callback is not None and is_newer(current, available):
+    if fetch_raw_callback is not None and _offered(update, current, available):
         note = await _fetch_note(fetch_raw_callback)
 
     return {
@@ -215,7 +233,7 @@ def translate_state(
     if available is None:
         available = _available(update.get(_INFO))
     available_beta = _available(update.get(_INFO_BETA))
-    state = is_newer(current, available)
+    state = _offered(update, current, available)
     # A reported beta can be older than the installed firmware
     state_beta = is_newer(current, available_beta)
 
