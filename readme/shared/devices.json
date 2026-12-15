@@ -116,6 +116,24 @@
       "amazon": "https://link.amazon/B0fG9a8bY"
     },
     {
+      "name": "GS7",
+      "slug": "GS7",
+      "wifi": "be",
+      "status": "expected"
+    },
+    {
+      "name": "GS7 Air",
+      "slug": "GS7Air",
+      "wifi": "be",
+      "status": "expected"
+    },
+    {
+      "name": "GS7 Pro Max",
+      "slug": "GS7ProMax",
+      "wifi": "be",
+      "status": "expected"
+    },
+    {
       "name": "GS-BE7200",
       "slug": "GS-BE7200",
       "wifi": "be",
@@ -236,6 +254,18 @@
       "amazon": "https://link.amazon/B06mQFjW9"
     },
     {
+      "name": "GT-BE96",
+      "slug": "GT-BE96",
+      "wifi": "be",
+      "status": "expected"
+    },
+    {
+      "name": "GT-BE96_AI",
+      "slug": "GT-BE96AI",
+      "wifi": "be",
+      "status": "expected"
+    },
+    {
       "name": "GT-BE98",
       "slug": "GT-BE98",
       "wifi": "be",
@@ -282,6 +312,12 @@
         ]
       },
       "amazon": "https://link.amazon/B0aWY1dRN"
+    },
+    {
+      "name": "GT-BN96X",
+      "slug": "GT-BN96X",
+      "wifi": "bn",
+      "status": "expected"
     },
     {
       "name": "GT-BN98",
@@ -1141,6 +1177,12 @@
       "amazon": "https://link.amazon/B0cCbF45w"
     },
     {
+      "name": "TUF-BE3600 V2",
+      "slug": "TUF-BE3600V2",
+      "wifi": "be",
+      "status": "expected"
+    },
+    {
       "name": "TUF-BE6500",
       "slug": "TUF-BE6500",
       "wifi": "be",
@@ -1198,11 +1240,23 @@
       "amazon": "https://link.amazon/B087I93XG"
     },
     {
+      "name": "ZenWiFi BE5000 Pro",
+      "slug": "ZenWiFiBE5000Pro",
+      "wifi": "be",
+      "status": "expected"
+    },
+    {
       "name": "ZenWiFi BN12",
       "slug": "ZenWiFiBN12",
       "wifi": "bn",
       "status": "expected",
       "amazon": "https://link.amazon/B01e3QH3b"
+    },
+    {
+      "name": "ZenWiFi BN12X",
+      "slug": "ZenWiFiBN12X",
+      "wifi": "bn",
+      "status": "expected"
     },
     {
       "name": "ZenWiFi BQ16",
@@ -1249,6 +1303,12 @@
       "wifi": "be",
       "status": "expected",
       "amazon": "https://link.amazon/B06IMYxFo"
+    },
+    {
+      "name": "ZenWiFi BT8P",
+      "slug": "ZenWiFiBT8P",
+      "wifi": "be",
+      "status": "expected"
     },
     {
       "name": "ZenWiFi BT10",
@@ -1313,6 +1373,12 @@
         ]
       },
       "amazon": "https://link.amazon/B07ukVn9q"
+    },
+    {
+      "name": "ZenWiFi XC5",
+      "slug": "ZenWiFiAXHybrid(XC5)",
+      "wifi": "ax",
+      "status": "expected"
     },
     {
       "name": "ZenWiFi XD4",
