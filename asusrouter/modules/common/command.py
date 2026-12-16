@@ -9,6 +9,7 @@ from asusrouter.tools.enum import FromStrMixin
 
 # Keys of the apply/command request body
 ACTION_MODE_KEY = "action_mode"
+DEVICE_LIST_KEY = "device_list"
 RC_SERVICE_KEY = "rc_service"
 
 
@@ -25,7 +26,7 @@ class ARActionMode(FromStrMixin, StrEnum):
     AIMESH_ADD_NODE = "ob_selection"
     AIMESH_NODE_CONFIG_CHANGE = "config_changed"
     AIMESH_ONBOARDING = "onboarding"
-    AIMESH_REBOOT = "device_reboot"  # reboots the router and all nodes
+    AIMESH_REBOOT = "device_reboot"  # without device_list: router + nodes
     AIMESH_REBUILD = "re_reconnect"
 
     # Client
@@ -202,6 +203,7 @@ class ARService(FromStrMixin, StrEnum):
 
 __all__ = [
     "ACTION_MODE_KEY",
+    "DEVICE_LIST_KEY",
     "RC_SERVICE_KEY",
     "ARActionMode",
     "ARService",

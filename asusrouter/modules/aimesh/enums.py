@@ -19,6 +19,15 @@ class ARAiMeshCapability(FromStrMixin, StrEnum):
     ROUTER = "router"
 
 
+class ARAiMeshCommand(FromStrMixin, StrEnum):
+    """Command an AiMesh action runs on the nodes."""
+
+    UNKNOWN = UNKNOWN_MEMBER_STR
+
+    REBOOT = "reboot"
+    RECONNECT = "reconnect"
+
+
 class ARAiMeshConnectionPriority(FromIntMixin, IntEnum):
     """Node backhaul connection priority (`amas_ethernet`, FW `CONN_PRI_*`)."""
 
@@ -152,6 +161,7 @@ class ARAiMeshRole(FromStrMixin, StrEnum):
 
 __all__ = [
     "ARAiMeshCapability",
+    "ARAiMeshCommand",
     "ARAiMeshConnectionPriority",
     "ARAiMeshDirection",
     "ARAiMeshFeature",
