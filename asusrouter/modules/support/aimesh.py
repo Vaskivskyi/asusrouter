@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from asusrouter.modules.aimesh import ARAiMeshCapability
+from asusrouter.modules.aimesh.enums import ARAiMeshCapability
 from asusrouter.modules.support.flag import ARSupportValue
 from asusrouter.modules.support.helpers import (
     make_bool_translator,
