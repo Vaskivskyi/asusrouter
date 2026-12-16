@@ -698,3 +698,24 @@ class TestUsername:
         identity.update_username(None)
 
         assert identity.username is None
+
+
+class TestApi:
+    """The API values injected into the identity after login."""
+
+    def test_absent_by_default(self) -> None:
+        """An identity built from device data knows no API values."""
+
+        identity = ARDeviceIdentity()
+
+        assert identity.api_level is None
+        assert identity.httpd_version is None
+
+    def test_updated(self) -> None:
+        """Both values are injected together."""
+
+        identity = ARDeviceIdentity()
+        identity.update_api(23, 0)
+
+        assert identity.api_level == 23
+        assert identity.httpd_version == 0

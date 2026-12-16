@@ -69,6 +69,8 @@ def write_device_snapshot(
         "brand": identity.brand,
         "firmware": str(firmware),
         "firmware_type": firmware.firmware_type.name,
+        "api_level": identity.api_level,
+        "httpd_version": identity.httpd_version,
         "support": {
             getattr(key, "name", str(key)): value
             for key, value in identity.support.items()

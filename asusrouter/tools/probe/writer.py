@@ -27,6 +27,12 @@ PROBE_SENSITIVE_WARNING: Final[str] = (
 _LABEL_WIDTH: Final[int] = 26
 
 
+def _or_unknown(value: int | None) -> str:
+    """Render an optional number, unknown when missing."""
+
+    return UNKNOWN_IDENTITY if value is None else str(value)
+
+
 def format_report(report: ARProbeReport, identity: ARDeviceIdentity) -> str:
     """Render a report as the text a user can read or attach to a report."""
 
@@ -38,6 +44,8 @@ def format_report(report: ARProbeReport, identity: ARDeviceIdentity) -> str:
         f"library   : {__version__}",
         f"model     : {identity.model or UNKNOWN_IDENTITY}",
         f"firmware  : {identity.firmware}",
+        f"api level : {_or_unknown(identity.api_level)}",
+        f"httpd ver : {_or_unknown(identity.httpd_version)}",
         f"source    : {report.source}",
         f"security  : {report.level.name}",
         "",
