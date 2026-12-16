@@ -8,7 +8,7 @@ import logging
 from typing import Any
 
 from asusrouter.modules.action import ARAction
-from asusrouter.modules.common.command import ARActionMode, ARService
+from asusrouter.modules.common.command import ARService
 from asusrouter.modules.ddns.enums import (
     ARDdnsCommand,
     ARDdnsField,
@@ -263,11 +263,10 @@ async def run_action(
             )
         )
     elif action.command is ARDdnsCommand.UPDATE:
-        # The web UI forces an update outside the apply flow
+        # The device skips it when IP, server and hostname are unchanged
         result = await async_run_service(
             callback,
-            ARService.DDNS_CLIENT,
-            action_mode=ARActionMode.UPDATE,
+            ARService.DDNS_RESTART,
             fetch_raw_callback=fetch_raw_callback,
         )
     else:

@@ -223,16 +223,16 @@ class TestUpdate:
     """Forced update command."""
 
     async def test_update(self) -> None:
-        """An UPDATE command runs ddnsclient outside the apply flow."""
+        """An UPDATE command restarts the DDNS service."""
 
-        callback = service_poster("ddnsclient")
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(command=ARDdnsCommand.UPDATE)
         result = await run_action(callback, action)
 
         assert result.success is True
         payload = pushed_payload(callback)
-        assert payload["action_mode"] == "Update"
-        assert payload["rc_service"] == "ddnsclient"
+        assert payload["action_mode"] == "apply"
+        assert payload["rc_service"] == "restart_ddns"
 
 
 class TestDeregister:
@@ -391,7 +391,7 @@ class TestCommon:
     ) -> None:
         """State and config on UPDATE are ignored with a debug note."""
 
-        callback = service_poster("ddnsclient")
+        callback = service_poster("restart_ddns")
         action = ARDdnsAction(
             command=ARDdnsCommand.UPDATE,
             state=True,
