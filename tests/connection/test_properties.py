@@ -27,6 +27,13 @@ class TestConnectionProperties:
         conn._connected = True
         assert conn.connected is True
 
+    def test_api_values_unknown_before_login(self) -> None:
+        """API level and HTTPD version are unknown until a login."""
+
+        conn = Connection(TCONST_HOST, TCONST_USER, TCONST_PASS)
+        assert conn.api_level is None
+        assert conn.httpd_version is None
+
     @pytest.mark.parametrize(
         ("use_ssl", "expected"),
         [(False, "http"), (True, "https")],

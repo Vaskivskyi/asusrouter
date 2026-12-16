@@ -193,11 +193,37 @@ async def test_identify_without_seed_keeps_the_boot_time(
     assert await router._async_identify() is True
 
     assert identity.boottime is None
+    assert identity.api_level is None
+    assert identity.httpd_version is None
     assert [call.args for call in fetch.await_args_list] == [
         (ARDeviceSourceUniversal,),
         (ARAiMeshSourceUniversal,),
         (ARClockSourceUniversal,),
     ]
+
+
+@pytest.mark.asyncio
+async def test_identify_injects_api_values(
+    router: AsusRouter,
+    monkeypatch: pytest.MonkeyPatch,
+    make_state: MakeStateFactory,
+) -> None:
+    """The identity gets the API values the login reply reported."""
+
+    identity = ARDeviceIdentity()
+    id_state = make_state(ARDeviceSourceUniversal)
+    cast(Any, id_state)._content = identity
+    router._data_states[ARDeviceSourceUniversal] = id_state
+    monkeypatch.setattr(router._connection, "_api_level", 23)
+    monkeypatch.setattr(router._connection, "_httpd_version", 0)
+    monkeypatch.setattr(
+        router, "async_fetch_data", AsyncMock(return_value={"x": 1})
+    )
+
+    assert await router._async_identify() is True
+
+    assert identity.api_level == 23
+    assert identity.httpd_version == 0
 
 
 @pytest.mark.asyncio

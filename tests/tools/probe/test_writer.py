@@ -66,6 +66,19 @@ class TestFormatReport:
         text = format_report(_REPORT, ARDeviceIdentity())
 
         assert f"model     : {UNKNOWN_IDENTITY}" in text
+        assert f"api level : {UNKNOWN_IDENTITY}" in text
+        assert f"httpd ver : {UNKNOWN_IDENTITY}" in text
+
+    def test_api_values(self) -> None:
+        """The API values reported at login reach the header."""
+
+        identity = ARDeviceIdentity()
+        identity.update_api(23, 0)
+
+        text = format_report(_REPORT, identity)
+
+        assert "api level : 23" in text
+        assert "httpd ver : 0" in text
 
 
 class TestWriteProbe:

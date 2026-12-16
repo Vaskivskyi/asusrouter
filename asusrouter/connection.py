@@ -25,10 +25,12 @@ from asusrouter.config.connection import (
     ARConnectionConfigKey as ARCCKey,
 )
 from asusrouter.const import (
+    API_LEVEL_HEADER,
     DEFAULT_PORT_HTTP,
     DEFAULT_PORT_HTTPS,
     DEFAULT_TIMEOUT,
     DEFAULT_TIMEOUT_FALLBACK,
+    HTTPD_VERSION_HEADER,
     USER_AGENT,
     HTTPStatus,
     RequestType,
@@ -52,7 +54,7 @@ from asusrouter.modules.endpoint import (
     get_endpoint_raw_payload,
 )
 from asusrouter.modules.endpoint.error import handle_access_error
-from asusrouter.tools.converters.raw import raw_to_str
+from asusrouter.tools.converters.raw import raw_to_int, raw_to_str
 from asusrouter.tools.identifiers import Hostname
 from asusrouter.tools.security import Sensitive
 from asusrouter.tools.security.log import render_for_log
@@ -182,6 +184,9 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         self._token: str | None = None
         self._header: dict[str, str] | None = None
         self._connected: bool = False
+        # API level and HTTPD version reported at the last login
+        self._api_level: int | None = None
+        self._httpd_version: int | None = None
         # Downgrade expected connection errors to debug
         self._suppress_errors: bool = False
         self._connection_lock: asyncio.Lock = asyncio.Lock()
@@ -269,6 +274,12 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         return self._config
 
     @property
+    def api_level(self) -> int | None:
+        """Return the API level reported at login."""
+
+        return self._api_level
+
+    @property
     def connected(self) -> bool:
         """Return connection status."""
 
@@ -279,6 +290,12 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         """Return HTTP scheme."""
 
         return "https" if self._config.get(ARCCKey.USE_SSL) else "http"
+
+    @property
+    def httpd_version(self) -> int | None:
+        """Return the HTTPD version reported at login."""
+
+        return self._httpd_version
 
     @property
     def password(self) -> str:
@@ -456,7 +473,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
 
         try:
             _LOGGER.debug("Requesting authorization")
-            _, _, resp_content = await self._send_request(
+            _, resp_headers, resp_content = await self._send_request(
                 AREndpoint.LOGIN, payload, headers
             )
             _LOGGER.debug("Received authorization response")
@@ -504,6 +521,12 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         async with self._connection_lock:
             if not self._connected:
                 self._token = token
+                self._api_level = raw_to_int(
+                    resp_headers.get(API_LEVEL_HEADER)
+                )
+                self._httpd_version = raw_to_int(
+                    resp_headers.get(HTTPD_VERSION_HEADER)
+                )
                 self._header = {
                     "user-agent": USER_AGENT,
                     "cookie": f"asus_token={token}",

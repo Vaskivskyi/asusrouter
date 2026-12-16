@@ -154,6 +154,9 @@ class ARDeviceIdentity:
         self._support: dict[ARSupportType, Any] = {}
         # Login name used to reach the device - injected
         self._username: Username | None = None
+        # API level and HTTPD version reported at login - injected
+        self._api_level: int | None = None
+        self._httpd_version: int | None = None
         self._wifi: dict[ARWiFiBand, int] = {}
         # Live AiMesh topology - the only mutable identity part, swapped
         # atomically as a whole snapshot by `update_aimesh`
@@ -244,6 +247,26 @@ class ARDeviceIdentity:
         """Set the login name used to reach the device."""
 
         self._username = username
+
+    @property
+    def api_level(self) -> int | None:
+        """Get the API level reported at login."""
+
+        return self._api_level
+
+    @property
+    def httpd_version(self) -> int | None:
+        """Get the HTTPD version reported at login."""
+
+        return self._httpd_version
+
+    def update_api(
+        self, api_level: int | None, httpd_version: int | None
+    ) -> None:
+        """Set the API level and HTTPD version reported at login."""
+
+        self._api_level = api_level
+        self._httpd_version = httpd_version
 
     def update_aimesh(self, topology: ARAiMeshTopology) -> None:
         """Replace the AiMesh topology snapshot atomically."""

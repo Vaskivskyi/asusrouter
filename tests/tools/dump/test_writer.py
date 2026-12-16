@@ -181,6 +181,7 @@ class TestWriteDeviceSnapshot:
         identity = _identity()
         identity._support = {ARSupportType.AI: True}
         identity._wifi = {ARWiFiBand.BAND_2G1: 0}
+        identity.update_api(23, 0)
 
         target = write_device_snapshot(tmp_path, identity)
 
@@ -190,6 +191,8 @@ class TestWriteDeviceSnapshot:
         assert data["firmware"] == _FIRMWARE
         assert data["support"] == {"AI": True}
         assert data["wifi"] == {"BAND_2G1": 0}
+        assert data["api_level"] == 23
+        assert data["httpd_version"] == 0
 
     def test_unknown_identity_snapshot(self, tmp_path: Path) -> None:
         """Falls back to `unknown` dirs when identity is empty."""

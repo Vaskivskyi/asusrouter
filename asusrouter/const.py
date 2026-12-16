@@ -49,6 +49,9 @@ class HTTPStatus(FromIntMixin, IntEnum):
 
 # Asus constants
 USER_AGENT = f"asusrouter-library-DUTUtil-{__version__}"
+# Login reply headers, sent only to the DUTUtil / MyASUS user agents
+API_LEVEL_HEADER = "AiHOMEAPILevel"
+HTTPD_VERSION_HEADER = "Httpd_AiHome_Ver"
 DEFAULT_PORT_HTTP = 80
 DEFAULT_PORT_HTTPS = 8443
 

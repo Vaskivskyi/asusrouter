@@ -619,6 +619,37 @@ class TestLogin:
             "cookie": "asus_token=tok123",
         }
 
+    @pytest.mark.parametrize(
+        ("headers", "api_level", "httpd_version"),
+        [
+            ({"AiHOMEAPILevel": "23", "Httpd_AiHome_Ver": "0"}, 23, 0),
+            ({}, None, None),
+            ({"AiHOMEAPILevel": "x", "Httpd_AiHome_Ver": ""}, None, None),
+        ],
+        ids=["reported", "missing", "invalid"],
+    )
+    async def test_reads_api_headers(
+        self,
+        headers: dict[str, str],
+        api_level: int | None,
+        httpd_version: int | None,
+        connection_factory: ConnectionFactory,
+        send_request: AsyncPatch,
+    ) -> None:
+        """The login reply headers give the API level and HTTPD version."""
+
+        conn = connection_factory()
+        send_request(conn).return_value = (
+            200,
+            headers,
+            '{"asus_token": "tok123"}',
+        )
+
+        await conn._login()
+
+        assert conn.api_level == api_level
+        assert conn.httpd_version == httpd_version
+
     async def test_refused_credentials_block_next_login(
         self,
         connection_factory: ConnectionFactory,

@@ -283,6 +283,10 @@ class AsusRouter:
 
         # Inject username
         self.description.update_username(self._username)
+        # Inject what the login reply reported
+        self.description.update_api(
+            self._connection.api_level, self._connection.httpd_version
+        )
         # Seed the live AiMesh topology before any user request, so it
         # is available on the identity right after connecting
         await self.async_fetch_data(ARAiMeshSourceUniversal, force=True)
