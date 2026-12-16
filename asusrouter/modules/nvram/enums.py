@@ -103,6 +103,9 @@ class ARNvramType(ARDataType):
     EULA_STATE = "ASUS_NEW_EULA"
     EULA_TIME = "ASUS_NEW_EULA_time"
 
+    # Firewall
+    FIREWALL_STATE = "fw_enable_x"
+
     # FTP
     FTP_MODE = "st_ftp_mode"
     FTP_STATE = "enable_ftp"
