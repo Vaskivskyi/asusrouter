@@ -33,6 +33,7 @@ from asusrouter.tools.identifiers.ip import IpAddress
 from asusrouter.tools.types import ARCallbackType
 
 __all__ = [
+    "WAN_UNITS",
     "ARDualWan",
     "ARWan",
     "ARWanAddress",
@@ -50,7 +51,7 @@ __all__ = [
 
 
 # Units fetched for WAN (primary and secondary)
-_WAN_UNITS = (0, 1)
+WAN_UNITS = (0, 1)
 
 _IPV4 = 4
 
@@ -371,7 +372,7 @@ _WAN_REQUEST: tuple[ARNvramItem, ...] = (
     *_WAN_FLAT,
     *(
         ARNvramIndexSource(kind, index)
-        for index in _WAN_UNITS
+        for index in WAN_UNITS
         for kind in _WAN_INDEXED
     ),
 )
@@ -575,7 +576,7 @@ def translate_state(data: Any, **kwargs: Any) -> ARWan:
     return ARWan(
         active_unit=data.get(ARNvramType.WAN_UNIT),
         units={
-            index: _build_unit(data, indexed, index) for index in _WAN_UNITS
+            index: _build_unit(data, indexed, index) for index in WAN_UNITS
         },
         dualwan=_build_dualwan(data),
         aggregation=_build_aggregation(data),

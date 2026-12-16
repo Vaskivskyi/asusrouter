@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from asusrouter.modules.wan.action import ARWanAction, run_action
 from asusrouter.modules.wan.enums import (
     ARDualWanMode,
     ARWanAutoDetectState,
@@ -12,6 +13,7 @@ from asusrouter.modules.wan.enums import (
     ARWanStopReason,
 )
 from asusrouter.modules.wan.source import (
+    WAN_UNITS,
     ARDualWan,
     ARWan,
     ARWanAddress,
@@ -28,11 +30,13 @@ from asusrouter.modules.wan.source import (
 )
 
 __all__ = [
+    "WAN_UNITS",
     "ARDualWan",
     "ARDualWanMode",
     "ARWANCapability",
     "ARWan",
     "ARWanAddress",
+    "ARWanAction",
     "ARWanAggregation",
     "ARWanAuxState",
     "ARWanRealIpState",
@@ -47,5 +51,6 @@ __all__ = [
     "ARWanVlan",
     "ARWanWatchdog",
     "fetch_state",
+    "run_action",
     "translate_state",
 ]
