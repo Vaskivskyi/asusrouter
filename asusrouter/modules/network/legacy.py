@@ -301,6 +301,31 @@ def build_toggle_payload(
     return services, arguments
 
 
+def build_hidden_payload(
+    handle: ARNetworkHandle, hidden: bool
+) -> tuple[list[ARServiceInput], dict[str, Any]]:
+    """Build the `(services, arguments)` to hide/show a network's SSID."""
+
+    arguments: dict[str, Any] = {
+        ARNvramIndexType.WL_CLOSED.key(_index(unit, slot)): int(hidden)
+        for unit, slot in handle.units
+    }
+    services: list[ARServiceInput] = [ARService.WIRELESS_RESTART]
+    # The guest network page restarts QoS and the firewall as well
+    if any(slot is not None for _, slot in handle.units):
+        services += [ARService.QOS_RESTART, ARService.FIREWALL_RESTART]
+    return services, arguments
+
+
+def hidden_items(handle: ARNetworkHandle) -> list[ARNvramIndexSource]:
+    """List the nvram items a hide/show of the network changes."""
+
+    return [
+        ARNvramIndexSource(ARNvramIndexType.WL_CLOSED, _index(unit, slot))
+        for unit, slot in handle.units
+    ]
+
+
 def toggled_items(handle: ARNetworkHandle) -> list[ARNvramIndexSource]:
     """List the nvram items a toggle of the network can change."""
 

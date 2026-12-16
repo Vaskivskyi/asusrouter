@@ -343,6 +343,36 @@ def build_toggle_payload(
     return services, arguments
 
 
+def build_hidden_payload(
+    handle: ARNetworkHandle, hidden: bool
+) -> tuple[list[ARServiceInput], dict[str, Any]]:
+    """Build the `(services, arguments)` to hide/show an SDN profile's SSID."""
+
+    services: list[ARServiceInput] = [
+        ARService.WIRELESS_RESTART,
+        service_with_arg(ARService.SDN_RESTART, handle.sdn_idx),
+    ]
+    arguments = nvram_arguments(
+        {
+            ARNvramIndexType.AP_HIDE_SSID.key(
+                _ap_index(handle.ap_prefix, handle.ap_idx)
+            ): hidden
+        }
+    )
+    return services, arguments
+
+
+def hidden_items(handle: ARNetworkHandle) -> list[ARNvramIndexSource]:
+    """List the nvram items a hide/show of the profile changes."""
+
+    return [
+        ARNvramIndexSource(
+            ARNvramIndexType.AP_HIDE_SSID,
+            _ap_index(handle.ap_prefix, handle.ap_idx),
+        )
+    ]
+
+
 def toggled_items(handle: ARNetworkHandle) -> list[Any]:
     """List the nvram items a toggle of the profile can change."""
 
