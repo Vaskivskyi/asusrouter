@@ -79,7 +79,7 @@ class ARService(FromStrMixin, StrEnum):
     CLOUDSYNC_RESTART = "restart_cloudsync"
 
     # DDNS
-    DDNS_CLIENT = "ddnsclient"  # force a DDNS update
+    DDNS_CLIENT = "ddnsclient"  # not an rc service, ignored
     DDNS_LE_RESTART = "restart_ddns_le"  # DDNS restart incl. Let's Encrypt
     DDNS_RESTART = "restart_ddns"
 
@@ -168,7 +168,7 @@ class ARService(FromStrMixin, StrEnum):
 
     # WebDAV
     WEBDAV_RESTART = "restart_webdav"
-    WEBDAV_SETTINGS_RESTART = "restart_settings_webdav"
+    WEBDAV_SETTINGS_RESTART = "restart_setting_webdav"
 
     # WireGuard server
     WIREGUARD_SERVER_RESTART = "restart_wgs"
