@@ -1,14 +1,13 @@
-"""Endpoint-specific content translators.
-
-Readers that are tied to a single endpoint and are not meant to be
-reused elsewhere live here, next to the endpoint definitions.
-"""
+"""Endpoint-specific content translators."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from asusrouter.tools.readers import read_json_content
+
+# Readers tied to a single endpoint and not reused elsewhere live here,
+# next to the endpoint definitions
 
 
 def read_wan_lan_status(content: str) -> dict[str, Any]:

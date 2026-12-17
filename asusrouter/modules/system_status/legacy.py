@@ -1,8 +1,4 @@
-"""Legacy appGet cpu/ram parsing for AsusRouter.
-
-CPU values are cumulative tick counters (usage = delta between samples);
-memory values are absolute KiB.
-"""
+"""Legacy appGet cpu/ram parsing for AsusRouter."""
 
 from __future__ import annotations
 
@@ -12,6 +8,8 @@ from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.endpoint.hooks import ARHook, hook_request
 from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.units import UnitOfData, read_data
+
+# CPU values are cumulative tick counters (usage = delta between samples)
 
 # appGet hook request for legacy cpu/ram data (connected router only)
 LEGACY_REQUEST = hook_request(

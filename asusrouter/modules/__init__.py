@@ -36,3 +36,9 @@ def load_all_sources() -> None:
     """Import every module's source registrations."""
 
     _load_modules(_SOURCE_MODULE)
+
+
+__all__ = [
+    "load_all_probes",
+    "load_all_sources",
+]

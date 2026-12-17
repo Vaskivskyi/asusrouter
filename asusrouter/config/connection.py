@@ -1,8 +1,4 @@
-"""Connection configuration module.
-
-This module handles the configuration of the connection settings
-for the library.
-"""
+"""Connection configuration module."""
 
 from __future__ import annotations
 

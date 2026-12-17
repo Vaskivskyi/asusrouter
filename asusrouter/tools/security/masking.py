@@ -1,13 +1,4 @@
-"""Deterministic masking engine.
-
-Keyed HMAC-SHA256 backend used by identifier types to derive stable
-pseudo-values from real ones. Operates on raw bytes only - the identifier
-types own the conversion to and from their own representations.
-
-This engine exists to avoid leaking sensitive information in logs and
-during debugging. It does not guarantee that masked values are unique or
-non-reversible and provides no security guarantees.
-"""
+"""Deterministic masking engine."""
 
 from __future__ import annotations
 
@@ -15,6 +6,14 @@ import hashlib
 import hmac
 import os
 import threading
+
+# Keyed HMAC-SHA256 backend used by identifier types to derive stable
+# pseudo-values from real ones. Operates on raw bytes only - the identifier
+# types own the conversion to and from their own representations
+#
+# This engine exists to avoid leaking sensitive information in logs and
+# during debugging. It does not guarantee that masked values are unique or
+# non-reversible and provides no security guarantees
 
 # Environment variable name for the mask key
 _ENV_KEY_NAME = "ASUSROUTER_MASK_KEY"

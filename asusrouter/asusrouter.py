@@ -1,7 +1,4 @@
-"""AsusRouter module.
-
-This module contains the main class for interacting with an Asus device.
-"""
+"""AsusRouter module."""
 
 from __future__ import annotations
 
