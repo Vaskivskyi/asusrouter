@@ -9,7 +9,7 @@ from asusrouter.modules.clients.source import ARClientsSourceUniversal
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.diagnostics import diag_request
-from asusrouter.modules.source import ARTargetedSource
+from asusrouter.modules.source import ARTargetedSource, async_fetch_source
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.support.helpers import support_value
 from asusrouter.registry import ARCallableRegistry as ARCallReg
@@ -86,9 +86,9 @@ async def _fetch_legacy(
 ) -> dict[MacAddress, int]:
     """Count the online clients per node from the clients source."""
 
-    if fetch_data_callback is None:
-        return {}
-    clients = await fetch_data_callback(ARClientsSourceUniversal)
+    clients = await async_fetch_source(
+        fetch_data_callback, ARClientsSourceUniversal
+    )
     if not isinstance(clients, dict):
         return {}
 

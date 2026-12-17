@@ -196,7 +196,10 @@ class TestLegacyFallback:
     ) -> dict[MacAddress, int]:
         """Count with empty diagnostics and the given clients source state."""
 
-        fetch_data_callback = AsyncMock(return_value=clients)
+        # The data callback answers keyed by the source, as async_fetch_data
+        fetch_data_callback = AsyncMock(
+            return_value={ARClientsSourceUniversal: clients}
+        )
         result = await fetch_state(
             AsyncMock(return_value={"count": []}),
             ARClientsCountSource(),
@@ -231,9 +234,21 @@ class TestLegacyFallback:
         assert await self._count(clients) == {MacAddress(_ROUTER): 1}
 
     async def test_non_dict_state_is_empty(self) -> None:
-        """A failed clients fetch reports no counts."""
+        """A clients state that is not a dict reports no counts."""
 
         assert await self._count(None) == {}
+
+    async def test_failed_fetch_is_empty(self) -> None:
+        """A failed clients fetch reports no counts."""
+
+        result = await fetch_state(
+            AsyncMock(return_value={"count": []}),
+            ARClientsCountSource(),
+            identity=_identity(),
+            fetch_data_callback=AsyncMock(return_value=None),
+        )
+
+        assert result.nodes == {}
 
     async def test_no_data_callback_is_empty(self) -> None:
         """Without a data callback there is nothing to count."""
@@ -267,7 +282,9 @@ class TestDiagnosticsGate:
 
         callback = AsyncMock(return_value={"count": [3]})
         fetch_data_callback = AsyncMock(
-            return_value={_C1: _client(_C1, node=_ROUTER)}
+            return_value={
+                ARClientsSourceUniversal: {_C1: _client(_C1, node=_ROUTER)}
+            }
         )
 
         result = await fetch_state(
