@@ -36,12 +36,23 @@ class ARWANCapability(FromStrMixin, StrEnum):
     REAL_IP = "real_ip"
 
 
+class ARWanCommand(FromStrMixin, StrEnum):
+    """Command a WAN action runs on a WAN unit."""
+
+    UNKNOWN = UNKNOWN_MEMBER_STR
+
+    DISABLE = "disable"
+    ENABLE = "enable"
+    RESTART = "restart"
+
+
 __all__ = [
     "ARDualWanMode",
     "ARWANCapability",
     "ARWanAuxState",
     "ARWanRealIpState",
     "ARWanAutoDetectState",
+    "ARWanCommand",
     "ARWanState",
     "ARWanStopReason",
 ]

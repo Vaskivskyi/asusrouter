@@ -159,6 +159,7 @@ class ARService(FromStrMixin, StrEnum):
     WAN_DEFAULT_RESTART = "restart_default_wan"
     WAN_DNS_RESTART = "restart_wan_dns"
     WAN_INTERFACE_RESTART = "restart_wan_if"
+    WAN_REAL_IP_START = "start_getrealip"  # unit argument, ignored on start
     WAN_RESTART = "restart_wan"
 
     # Web server
