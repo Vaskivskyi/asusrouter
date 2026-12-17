@@ -76,12 +76,22 @@ class TestGetState:
         )
 
         assert result == {
-            # AiMesh speed wins, interface counter kept
-            T.WIRED: {M.RX: 10, M.RX_SPEED: 100.0},
+            # AiMesh speed wins, interface counter kept, directions follow
+            T.WIRED: {
+                M.RX: 10,
+                M.RX_SPEED: 100.0,
+                M.UPLOAD: 10,
+                M.UPLOAD_SPEED: 100.0,
+            },
             # interface-only link
-            T.WAN: {M.RX: 5, M.RX_SPEED: 7.0},
+            T.WAN: {
+                M.RX: 5,
+                M.RX_SPEED: 7.0,
+                M.DOWNLOAD: 5,
+                M.DOWNLOAD_SPEED: 7.0,
+            },
             # AiMesh-only link
-            ARWiFiBand.BAND_2G1: {M.RX_SPEED: 50.0},
+            ARWiFiBand.BAND_2G1: {M.RX_SPEED: 50.0, M.UPLOAD_SPEED: 50.0},
         }
         types = {type(s) for s in requested}
         assert types == {ARTrafficAiMeshSource, ARTrafficInterfaceSource}
@@ -98,7 +108,7 @@ class TestGetState:
             fetch_data_callback=callback,
         )
 
-        assert result == {T.WAN: {M.RX: 1}}
+        assert result == {T.WAN: {M.RX: 1, M.DOWNLOAD: 1}}
         assert any(isinstance(s, ARTrafficInterfaceSource) for s in requested)
 
     async def test_remote_aimesh_only(self) -> None:
@@ -116,7 +126,9 @@ class TestGetState:
             fetch_data_callback=callback,
         )
 
-        assert result == {ARWiFiBand.BAND_5G1: {M.RX_SPEED: 12.0}}
+        assert result == {
+            ARWiFiBand.BAND_5G1: {M.RX_SPEED: 12.0, M.UPLOAD_SPEED: 12.0}
+        }
         assert not any(
             isinstance(s, ARTrafficInterfaceSource) for s in requested
         )
@@ -139,7 +151,7 @@ class TestGetState:
         )
 
         # Filtered to the requested link
-        assert result == {T.WAN: {M.RX: 5}}
+        assert result == {T.WAN: {M.RX: 5, M.DOWNLOAD: 5}}
         assert not any(isinstance(s, ARTrafficAiMeshSource) for s in requested)
 
     async def test_interface_only_link_remote_empty(self) -> None:
@@ -172,6 +184,7 @@ class TestGetState:
             fetch_data_callback=callback,
         )
 
+        # No direction for the backhaul
         assert result == {T.BACKHAUL: {M.RX_SPEED: 80.0}}
         assert not any(
             isinstance(s, ARTrafficInterfaceSource) for s in requested
@@ -195,7 +208,14 @@ class TestGetState:
             fetch_data_callback=callback,
         )
 
-        assert result == {T.WIRED: {M.RX: 10, M.RX_SPEED: 100.0}}
+        assert result == {
+            T.WIRED: {
+                M.RX: 10,
+                M.RX_SPEED: 100.0,
+                M.UPLOAD: 10,
+                M.UPLOAD_SPEED: 100.0,
+            }
+        }
 
     async def test_overlap_link_absent_in_interface(self) -> None:
         """A link missing from the interface result is dropped from it."""
@@ -212,7 +232,62 @@ class TestGetState:
             fetch_data_callback=callback,
         )
 
-        assert result == {ARWiFiBand.BAND_6G1: {M.RX_SPEED: 5.0}}
+        assert result == {
+            ARWiFiBand.BAND_6G1: {M.RX_SPEED: 5.0, M.UPLOAD_SPEED: 5.0}
+        }
+
+    @pytest.mark.parametrize(
+        ("link", "download", "upload"),
+        [
+            (T.BRIDGE, M.TX, M.RX),
+            (T.LACP, M.TX, M.RX),
+            (T.LACP1, M.TX, M.RX),
+            (T.LACP2, M.TX, M.RX),
+            (T.USB, M.RX, M.TX),
+            (T.WAN, M.RX, M.TX),
+            (T.WIRED, M.TX, M.RX),
+            (ARWiFiBand.BAND_5G1, M.TX, M.RX),
+        ],
+        ids=lambda value: getattr(value, "name", None),
+    )
+    async def test_directions(self, link: Any, download: M, upload: M) -> None:
+        """Download is toward the clients, upload from them, on every link."""
+
+        raw = {
+            M.PHY_RX_SPEED: 7.0,
+            M.PHY_TX_SPEED: 8.0,
+            M.RX: 1,
+            M.RX_SPEED: 2.0,
+            M.RX_SPEED_AVG: 3.0,
+            M.TX: 4,
+            M.TX_SPEED: 5.0,
+            M.TX_SPEED_AVG: 6.0,
+        }
+        callback, _ = _callback(interface={link: raw})
+
+        result = await fetch_state(
+            AsyncMock(),
+            ARTrafficSource(link=link, target=_ROUTER),
+            identity=make_identity(mac=_ROUTER),
+            fetch_data_callback=callback,
+        )
+
+        phy = {M.RX: M.PHY_RX_SPEED, M.TX: M.PHY_TX_SPEED}
+        speed = {M.RX: M.RX_SPEED, M.TX: M.TX_SPEED}
+        average = {M.RX: M.RX_SPEED_AVG, M.TX: M.TX_SPEED_AVG}
+        assert result == {
+            link: {
+                **raw,
+                M.DOWNLOAD: raw[download],
+                M.DOWNLOAD_SPEED: raw[speed[download]],
+                M.DOWNLOAD_SPEED_AVG: raw[average[download]],
+                M.PHY_DOWNLOAD_SPEED: raw[phy[download]],
+                M.PHY_UPLOAD_SPEED: raw[phy[upload]],
+                M.UPLOAD: raw[upload],
+                M.UPLOAD_SPEED: raw[speed[upload]],
+                M.UPLOAD_SPEED_AVG: raw[average[upload]],
+            }
+        }
 
     @pytest.mark.parametrize(
         "value",
@@ -236,7 +311,7 @@ class TestGetState:
 
 
 class TestTrafficPaths:
-    """Tests for traffic_paths and TRAFFIC_METRICS."""
+    """Tests for traffic_paths, traffic_metrics and TRAFFIC_METRICS."""
 
     @pytest.mark.parametrize(
         ("link", "expected"),
@@ -275,6 +350,119 @@ class TestTrafficPaths:
             },
             ARTrafficPath.INTERFACE: {M.RX, M.RX_SPEED, M.TX, M.TX_SPEED},
         } == traffic_source.TRAFFIC_METRICS
+
+    @pytest.mark.parametrize(
+        ("link", "expected"),
+        [
+            (
+                T.BACKHAUL,
+                {
+                    M.PHY_RX_SPEED,
+                    M.PHY_TX_SPEED,
+                    M.RX_SPEED,
+                    M.RX_SPEED_AVG,
+                    M.TX_SPEED,
+                    M.TX_SPEED_AVG,
+                },
+            ),
+            (
+                T.WAN,
+                {
+                    M.DOWNLOAD,
+                    M.DOWNLOAD_SPEED,
+                    M.RX,
+                    M.RX_SPEED,
+                    M.TX,
+                    M.TX_SPEED,
+                    M.UPLOAD,
+                    M.UPLOAD_SPEED,
+                },
+            ),
+            (
+                T.WIRED,
+                {
+                    M.DOWNLOAD,
+                    M.DOWNLOAD_SPEED,
+                    M.DOWNLOAD_SPEED_AVG,
+                    M.PHY_DOWNLOAD_SPEED,
+                    M.PHY_RX_SPEED,
+                    M.PHY_TX_SPEED,
+                    M.PHY_UPLOAD_SPEED,
+                    M.RX,
+                    M.RX_SPEED,
+                    M.RX_SPEED_AVG,
+                    M.TX,
+                    M.TX_SPEED,
+                    M.TX_SPEED_AVG,
+                    M.UPLOAD,
+                    M.UPLOAD_SPEED,
+                    M.UPLOAD_SPEED_AVG,
+                },
+            ),
+        ],
+        ids=lambda value: getattr(value, "name", None),
+    )
+    def test_link_metrics(self, link: Any, expected: set[M]) -> None:
+        """Every link lists its metrics, directions where known."""
+
+        assert traffic_source.traffic_metrics(link) == expected
+
+    @pytest.mark.parametrize(
+        ("link", "path", "expected"),
+        [
+            (
+                T.BACKHAUL,
+                None,
+                {
+                    M.PHY_RX_SPEED,
+                    M.PHY_TX_SPEED,
+                    M.RX_SPEED,
+                    M.RX_SPEED_AVG,
+                    M.TX_SPEED,
+                    M.TX_SPEED_AVG,
+                },
+            ),
+            (T.BACKHAUL, ARTrafficPath.INTERFACE, set()),
+            (
+                T.WAN,
+                None,
+                {M.DOWNLOAD, M.DOWNLOAD_SPEED, M.UPLOAD, M.UPLOAD_SPEED},
+            ),
+            (
+                T.WIRED,
+                ARTrafficPath.INTERFACE,
+                {M.DOWNLOAD, M.DOWNLOAD_SPEED, M.UPLOAD, M.UPLOAD_SPEED},
+            ),
+            (
+                ARWiFiBand.BAND_5G1,
+                ARTrafficPath.AIMESH,
+                {
+                    M.DOWNLOAD_SPEED,
+                    M.DOWNLOAD_SPEED_AVG,
+                    M.PHY_DOWNLOAD_SPEED,
+                    M.PHY_UPLOAD_SPEED,
+                    M.UPLOAD_SPEED,
+                    M.UPLOAD_SPEED_AVG,
+                },
+            ),
+        ],
+        ids=lambda value: getattr(value, "name", None),
+    )
+    def test_link_metrics_directed(
+        self, link: Any, path: ARTrafficPath | None, expected: set[M]
+    ) -> None:
+        """Without raw, only directions where known, limited to the path."""
+
+        assert (
+            traffic_source.traffic_metrics(link, path, raw=False) == expected
+        )
+
+    def test_link_metrics_path_raw(self) -> None:
+        """A path keeps the raw metrics by default."""
+
+        assert traffic_source.traffic_metrics(
+            T.WAN, ARTrafficPath.INTERFACE
+        ) == traffic_source.traffic_metrics(T.WAN)
 
 
 def test_registers_dispatcher(monkeypatch: pytest.MonkeyPatch) -> None:

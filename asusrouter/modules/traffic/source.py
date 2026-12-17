@@ -17,6 +17,7 @@ from asusrouter.modules.traffic.interface import (
     INTERFACE_METRICS,
     ARTrafficInterfaceSource,
 )
+from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.types import ARCallbackType
 
@@ -24,6 +25,7 @@ __all__ = [
     "TRAFFIC_METRICS",
     "ARTrafficSource",
     "fetch_state",
+    "traffic_metrics",
     "traffic_paths",
 ]
 
@@ -48,11 +50,108 @@ _LINK_PATHS: dict[ARTrafficLink, frozenset[ARTrafficPath]] = {
     ARTrafficType.WAN: _INTERFACE,
 }
 
+# IMPORTANT
+# Router always counts traffic for itself, not for clients
+# This causes confusion since WebUI reshuffles them to be "user-friendly"
+# So we provide both the raw RX/TX values and the processed
+# download/upload for convenience
+
+# Links where the router receives the download
+_WAN_SIDE: frozenset[ARTrafficLink] = frozenset(
+    {
+        ARTrafficType.USB,
+        ARTrafficType.WAN,
+    }
+)
+# Client-side links besides the WiFi bands
+# BRIDGE as measured on GT-BE19000AI, the WebUI does not swap it
+_CLIENT_SIDE: frozenset[ARTrafficLink] = frozenset(
+    {
+        ARTrafficType.BRIDGE,
+        ARTrafficType.LACP,
+        ARTrafficType.LACP1,
+        ARTrafficType.LACP2,
+        ARTrafficType.WIRED,
+    }
+)
+
+# Router-side metric -> download or upload metric on a WAN-side link
+_WAN_SIDE_DIRECTIONS: dict[ARMetricType, ARMetricType] = {
+    ARMetricType.PHY_RX_SPEED: ARMetricType.PHY_DOWNLOAD_SPEED,
+    ARMetricType.PHY_TX_SPEED: ARMetricType.PHY_UPLOAD_SPEED,
+    ARMetricType.RX: ARMetricType.DOWNLOAD,
+    ARMetricType.RX_SPEED: ARMetricType.DOWNLOAD_SPEED,
+    ARMetricType.RX_SPEED_AVG: ARMetricType.DOWNLOAD_SPEED_AVG,
+    ARMetricType.TX: ARMetricType.UPLOAD,
+    ARMetricType.TX_SPEED: ARMetricType.UPLOAD_SPEED,
+    ARMetricType.TX_SPEED_AVG: ARMetricType.UPLOAD_SPEED_AVG,
+}
+# Router-side metric -> download or upload metric on a client-side link
+_CLIENT_SIDE_DIRECTIONS: dict[ARMetricType, ARMetricType] = {
+    ARMetricType.PHY_RX_SPEED: ARMetricType.PHY_UPLOAD_SPEED,
+    ARMetricType.PHY_TX_SPEED: ARMetricType.PHY_DOWNLOAD_SPEED,
+    ARMetricType.RX: ARMetricType.UPLOAD,
+    ARMetricType.RX_SPEED: ARMetricType.UPLOAD_SPEED,
+    ARMetricType.RX_SPEED_AVG: ARMetricType.UPLOAD_SPEED_AVG,
+    ARMetricType.TX: ARMetricType.DOWNLOAD,
+    ARMetricType.TX_SPEED: ARMetricType.DOWNLOAD_SPEED,
+    ARMetricType.TX_SPEED_AVG: ARMetricType.DOWNLOAD_SPEED_AVG,
+}
+
 
 def traffic_paths(link: ARTrafficLink) -> frozenset[ARTrafficPath]:
     """Get the paths reading the traffic of a link."""
 
     return _LINK_PATHS.get(link, _BOTH)
+
+
+def _directions(
+    link: ARTrafficLink,
+) -> dict[ARMetricType, ARMetricType] | None:
+    """Get the download and upload table of a link, or None if unknown."""
+
+    if link in _WAN_SIDE:
+        return _WAN_SIDE_DIRECTIONS
+    if isinstance(link, ARWiFiBand) or link in _CLIENT_SIDE:
+        return _CLIENT_SIDE_DIRECTIONS
+    return None
+
+
+def traffic_metrics(
+    link: ARTrafficLink,
+    path: ARTrafficPath | None = None,
+    *,
+    raw: bool = True,
+) -> frozenset[ARMetricType]:
+    """Get the metrics of a link, download and upload included."""
+
+    paths = traffic_paths(link)
+    if path is not None:
+        # A path that never reads the link has no metrics for it
+        paths &= {path}
+    metrics = frozenset().union(*(TRAFFIC_METRICS[item] for item in paths))
+    directions = _directions(link)
+    if directions is None:
+        return metrics
+    directed = {
+        directions[metric] for metric in metrics if metric in directions
+    }
+    # Without raw, the router-side metrics copied to a direction are left out
+    return (metrics if raw else metrics - directions.keys()) | directed
+
+
+def _add_directions(
+    link: ARTrafficLink, metrics: dict[ARMetricType, Any]
+) -> dict[ARMetricType, Any]:
+    """Add download and upload, copied from the router-side metrics."""
+
+    directions = _directions(link)
+    if directions is None:
+        return metrics
+    for metric, directed in directions.items():
+        if metric in metrics:
+            metrics[directed] = metrics[metric]
+    return metrics
 
 
 def _content(value: Any) -> dict[ARTrafficLink, Any]:
@@ -113,7 +212,8 @@ async def fetch_state(
     }
     for key, value in aimesh.items():
         merged[key] = {**merged.get(key, {}), **value}
-    return merged
+    # Directions only after the merge, so they follow the winning source
+    return {key: _add_directions(key, value) for key, value in merged.items()}
 
 
 ARCallReg.register_source(ARTrafficSource, fetch_state=fetch_state)
