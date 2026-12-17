@@ -9,6 +9,7 @@ from asusrouter.modules.traffic.interface import ARTrafficInterfaceSource
 from asusrouter.modules.traffic.source import (
     TRAFFIC_METRICS,
     fetch_state,
+    traffic_metrics,
     traffic_paths,
 )
 
@@ -21,5 +22,6 @@ __all__ = [
     "ARTrafficSource",
     "ARTrafficType",
     "fetch_state",
+    "traffic_metrics",
     "traffic_paths",
 ]
