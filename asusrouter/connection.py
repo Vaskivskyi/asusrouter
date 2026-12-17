@@ -1,8 +1,4 @@
-"""Connection module.
-
-This module handles the connection between the library and the router
-as well as all the data transfer.
-"""
+"""Connection module."""
 
 from __future__ import annotations
 
@@ -1035,3 +1031,10 @@ class Connection:  # pylint: disable=too-many-instance-attributes
     # ---------------------------
     # <-- Fallback handling
     # ---------------------------
+
+
+__all__ = [
+    "Connection",
+    "ConnectionFallback",
+    "generate_credentials",
+]

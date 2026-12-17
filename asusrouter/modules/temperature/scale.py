@@ -1,8 +1,4 @@
-"""Temperature scaling for AsusRouter.
-
-Helpers for rescaling temperature values that some routers report
-orders of magnitude off, plus the one-time user notification.
-"""
+"""Temperature scaling for AsusRouter."""
 
 from __future__ import annotations
 
@@ -13,6 +9,8 @@ from asusrouter.config import ARConfigKey as ARConfKey
 
 _LOGGER = logging.getLogger(__name__)
 
+# Some routers report temperatures orders of magnitude off: values out
+# of the expected range are rescaled, with a one-time user notification
 EXPECTED_DECIMAL_PLACES = 2
 EXPECTED_TEMPERATURE_MIN = 10.0
 EXPECTED_TEMPERATURE_MAX = 150.0

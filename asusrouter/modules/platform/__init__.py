@@ -17,3 +17,8 @@ class ARPlatform(FromStrMixin, StrEnum):
     LANTIQ = "lantiq"
     MEDIATEK = "mediatek"
     QUALCOMM = "qualcomm"
+
+
+__all__ = [
+    "ARPlatform",
+]

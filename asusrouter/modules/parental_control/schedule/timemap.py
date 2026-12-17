@@ -1,15 +1,4 @@
-"""Timemap model and codec for parental control schedules.
-
-A timemap is a `<`-joined string of 12-char entries, each encoding one
-weekly window as `[mode][enable][weekday_hex][sH][sM][eH][eM]`:
-
-- `mode`  - `W` offline / `M` online, per-rule (see the schedule mode enum)
-- `enable`- per-entry `0`/`1`
-- `weekday_hex` - 2 hex digits, one bit per day (bit 0 Sun .. bit 6 Sat)
-- `sH sM eH eM` - zero-padded start/end hour and minute; a window that spans
-  midnight is stored as a single entry with the end earlier than the start,
-  and `eH` may be `24`
-"""
+"""Timemap model and codec for parental control schedules."""
 
 from __future__ import annotations
 
@@ -28,6 +17,14 @@ _LOGGER = logging.getLogger(__name__)
 # Default weekly schedule the web UI seeds a new rule with
 DEFAULT_TIMEMAP = "W03E21000700<W04122000800"
 
+# A timemap is a `<`-joined string of 12-char entries, each encoding one
+# weekly window as `[mode][enable][weekday_hex][sH][sM][eH][eM]`:
+# - `mode` - `W` offline / `M` online, per-rule (see the schedule mode enum)
+# - `enable` - per-entry `0`/`1`
+# - `weekday_hex` - 2 hex digits, one bit per day (bit 0 Sun .. bit 6 Sat)
+# - `sH sM eH eM` - zero-padded start/end hour and minute; a window that
+#   spans midnight is stored as a single entry with the end earlier than
+#   the start, and `eH` may be `24`
 _TOKEN_LEN = 12
 
 # Every real weekday, in bit order (UNKNOWN is not a bitmap position)
