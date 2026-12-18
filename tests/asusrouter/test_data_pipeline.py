@@ -830,10 +830,11 @@ class TestAsyncFetchData:
         make_state: MakeStateFactory,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The reboot handler clears the identity flag."""
+        """The reboot handler resets identity and endpoint state."""
 
         identity = self._seed_identity(router, make_state, rebooted=True)
         router._identity_stale = True
+        router._unavailable_endpoints.add(AREndpoint.FETCH_TEMPERATURE)
         monkeypatch.setattr(
             router, "_async_identify", AsyncMock(return_value=True)
         )
@@ -842,6 +843,7 @@ class TestAsyncFetchData:
 
         assert identity.rebooted is False
         assert router._identity_stale is False
+        assert router._unavailable_endpoints == set()
 
     @pytest.mark.asyncio
     async def test_handle_reboot_failed_identify_retries(

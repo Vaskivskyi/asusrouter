@@ -305,14 +305,17 @@ def test_drop_connection_resets_connection(
     router: AsusRouter,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """_drop_connection calls reset_auth on the connection."""
+    """_drop_connection resets auth and endpoint availability."""
 
     conn = Mock()
     monkeypatch.setattr(router, "_connection", conn)
 
+    router._unavailable_endpoints.add(AREndpoint.FETCH_TEMPERATURE)
+
     router._drop_connection()
 
     conn.reset_auth.assert_called_once()
+    assert router._unavailable_endpoints == set()
 
 
 def test_current_credentials_reads_from_connection(

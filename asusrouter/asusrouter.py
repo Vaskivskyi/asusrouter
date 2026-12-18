@@ -323,6 +323,8 @@ class AsusRouter:
         _LOGGER.debug("Triggered method _drop_connection")
 
         self._connection.reset_auth()
+        # A new session re-evaluates endpoint availability
+        self._unavailable_endpoints.clear()
 
     # ---------------------------
     # <-- Connection-related methods
@@ -992,6 +994,9 @@ class AsusRouter:
         # Cleared first, so concurrent fetches do not handle it again
         self._identity_stale = False
         self.description.clear_rebooted()
+
+        # Endpoints can answer 404 or redirect while the device boots
+        self._unavailable_endpoints.clear()
 
         # A firmware upgrade changes the firmware and support flags
         identified = False
