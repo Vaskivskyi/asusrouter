@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from asusrouter.modules.firmware.enums import ARFirmwareType
+from asusrouter.modules.firmware.enums import ARFirmwareType, ARFirmwareUI
 from asusrouter.modules.firmware.translate import (
     translate_build,
+    translate_extendno,
     translate_major,
     translate_minor,
     translate_string,
@@ -38,7 +39,7 @@ class ARFirmware:
         minor: int | None = None,
         build: int | None = None,
         revision: int | str | None = None,
-        rog: bool = False,
+        ui: ARFirmwareUI | None = None,
     ) -> None:
         """Initialize the firmware."""
 
@@ -46,9 +47,9 @@ class ARFirmware:
         self._minor: int | None = minor
         self._build: int | None = build
         self._revision: int | str | None = revision
-        self._rog: bool = rog
+        self._ui: ARFirmwareUI | None = ui
         self._firmware_type: ARFirmwareType = translate_type(
-            major, minor, build, revision, rog
+            major, minor, build, revision, ui
         )
 
     @property
@@ -82,10 +83,10 @@ class ARFirmware:
         return self._revision
 
     @property
-    def rog(self) -> bool:
-        """Get the ROG flag."""
+    def ui(self) -> ARFirmwareUI | None:
+        """Get the custom UI build (ROG / TUF), None for the standard one."""
 
-        return self._rog
+        return self._ui
 
     @classmethod
     def from_nvram(
@@ -98,27 +99,29 @@ class ARFirmware:
 
         major = translate_major(fw_major)
         minor, minor_build = translate_minor(fw_minor)
-        build, revision, rog = translate_build(
-            str(fw_build) if fw_build is not None else None
-        )
-        # Older firmware packs the build into a dotted `buildno` (380.70),
-        # leaving `extendno` as the revision (e.g. `0`) - keep it
+        extendno = str(fw_build) if fw_build is not None else None
+        # Merlin and Gnuton keep the build in a dotted `buildno` (388.8),
+        # their whole `extendno` is the revision (`2`, `beta1`, `2_rog`)
         if minor_build is not None:
-            build, revision = (
-                minor_build,
-                revision if revision is not None else build,
-            )
+            build: int | None = minor_build
+            revision, ui = translate_extendno(extendno)
+        else:
+            build, revision, ui = translate_build(extendno)
         return cls(
-            major=major, minor=minor, build=build, revision=revision, rog=rog
+            major=major,
+            minor=minor,
+            build=build,
+            revision=revision,
+            ui=ui,
         )
 
     @classmethod
     def from_string(cls, fw_string: str | None) -> ARFirmware:
         """Build from a full firmware version string."""
 
-        major, minor, build, revision, rog = translate_string(fw_string)
+        major, minor, build, revision, ui = translate_string(fw_string)
         return cls(
-            major=major, minor=minor, build=build, revision=revision, rog=rog
+            major=major, minor=minor, build=build, revision=revision, ui=ui
         )
 
     def __str__(self) -> str:
@@ -136,8 +139,8 @@ class ARFirmware:
         if self._revision is not None:
             revision = str(self._revision)
             version = f"{version}_{revision}" if version else revision
-        if self._rog:
-            version = f"{version}_rog" if version else "rog"
+        if self._ui is not None:
+            version = f"{version}_{self._ui}" if version else str(self._ui)
 
         return version
 
@@ -150,7 +153,13 @@ class ARFirmware:
         """Return hash of the firmware."""
 
         return hash(
-            (self._major, self._minor, self._build, self._revision, self._rog)
+            (
+                self._major,
+                self._minor,
+                self._build,
+                self._revision,
+                self._ui,
+            )
         )
 
     def __eq__(self, other: object) -> bool:
@@ -163,7 +172,7 @@ class ARFirmware:
             and self._minor == other._minor
             and self._build == other._build
             and self._revision == other._revision
-            and self._rog == other._rog
+            and self._ui == other._ui
         )
 
     def __lt__(self, other: object) -> bool:

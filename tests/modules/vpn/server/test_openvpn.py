@@ -291,6 +291,11 @@ _MODERN = ARFirmware(major=(3, 0, 0, 4), minor=388, build=0)
             id="merlin",
         ),
         pytest.param(
+            ARFirmware.from_nvram("3.0.0.4", "388.8", "2"),
+            True,
+            id="merlin_release",
+        ),
+        pytest.param(
             ARFirmware(major=(3, 0, 0, 4), minor=384, build=0),
             True,
             id="stock_below_388",

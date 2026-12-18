@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from asusrouter.modules.firmware.enums import ARFirmwareType
+from asusrouter.modules.firmware.enums import ARFirmwareType, ARFirmwareUI
 from asusrouter.modules.firmware.version import (
     ARFirmware,
     _compare_revision,
@@ -23,9 +23,9 @@ _STOCK_BIG_BUILD = ARFirmware((3, 0, 0, 4), 388, 10, "gA")
 _STOCK_ALT_REV = ARFirmware((3, 0, 0, 4), 388, 8, "gB")
 _STOCK_NO_REV = ARFirmware((3, 0, 0, 4), 388, 8)
 _STOCK_BETA_NEWER = ARFirmware((9, 0, 0, 4), 388, 10, "gA")
-_MERLIN_BASE = ARFirmware((3, 0, 0, 4), 388, 8, 2, True)
-_MERLIN_BIG_REV = ARFirmware((3, 0, 0, 4), 388, 8, 7, True)
-_MERLIN_NO_ROG = ARFirmware((3, 0, 0, 4), 388, 8, 2, False)
+_MERLIN_BASE = ARFirmware((3, 0, 0, 4), 388, 8, 2, ARFirmwareUI.ROG)
+_MERLIN_BIG_REV = ARFirmware((3, 0, 0, 4), 388, 8, 7, ARFirmwareUI.ROG)
+_MERLIN_NO_ROG = ARFirmware((3, 0, 0, 4), 388, 8, 2)
 
 
 class TestCompareRevision:
@@ -66,7 +66,7 @@ class TestARFirmwareInit:
             "expected_minor",
             "expected_build",
             "expected_revision",
-            "expected_rog",
+            "expected_ui",
             "expected_type",
         ),
         [
@@ -76,7 +76,7 @@ class TestARFirmwareInit:
                 None,
                 None,
                 None,
-                False,
+                None,
                 ARFirmwareType.UNKNOWN,
             ),
             (
@@ -90,7 +90,7 @@ class TestARFirmwareInit:
                 388,
                 8,
                 "g8178ee0",
-                False,
+                None,
                 ARFirmwareType.STOCK,
             ),
             (
@@ -99,13 +99,13 @@ class TestARFirmwareInit:
                     "minor": 388,
                     "build": 8,
                     "revision": 2,
-                    "rog": True,
+                    "ui": ARFirmwareUI.ROG,
                 },
                 (3, 0, 0, 4),
                 388,
                 8,
                 2,
-                True,
+                ARFirmwareUI.ROG,
                 ARFirmwareType.MERLIN,
             ),
             (
@@ -119,7 +119,7 @@ class TestARFirmwareInit:
                 102,
                 4856,
                 "g8178ee0",
-                False,
+                None,
                 ARFirmwareType.STOCK,
             ),
             (
@@ -133,7 +133,7 @@ class TestARFirmwareInit:
                 388,
                 8,
                 "gnuton1",
-                False,
+                None,
                 ARFirmwareType.GNUTON,
             ),
         ],
@@ -145,7 +145,7 @@ class TestARFirmwareInit:
         expected_minor: int | None,
         expected_build: int | None,
         expected_revision: int | str | None,
-        expected_rog: bool,
+        expected_ui: ARFirmwareUI | None,
         expected_type: ARFirmwareType,
     ) -> None:
         """Test initialization stores all fields and derives firmware_type."""
@@ -155,7 +155,7 @@ class TestARFirmwareInit:
         assert fw.minor == expected_minor
         assert fw.build == expected_build
         assert fw.revision == expected_revision
-        assert fw.rog == expected_rog
+        assert fw.ui == expected_ui
         assert fw.firmware_type == expected_type
 
 
@@ -174,22 +174,108 @@ class TestARFirmwareFromNvram:
                     "minor": 388,
                     "build": 40456,
                     "revision": "g8178ee0",
-                    "rog": False,
+                    "ui": None,
                     "firmware_type": ARFirmwareType.STOCK,
                 },
             ),
-            (
+            # Merlin and Gnuton: build in a dotted buildno, extendno = revision
+            pytest.param(
                 "3.0.0.4",
-                388,
-                "8_2_rog",
+                "388.8",
+                "2",
                 {
                     "major": (3, 0, 0, 4),
                     "minor": 388,
                     "build": 8,
                     "revision": 2,
-                    "rog": True,
+                    "ui": None,
                     "firmware_type": ARFirmwareType.MERLIN,
                 },
+                id="merlin",
+            ),
+            pytest.param(
+                "3.0.0.4",
+                "388.8",
+                "2_rog",
+                {
+                    "major": (3, 0, 0, 4),
+                    "minor": 388,
+                    "build": 8,
+                    "revision": 2,
+                    "ui": ARFirmwareUI.ROG,
+                    "firmware_type": ARFirmwareType.MERLIN,
+                },
+                id="merlin_rog",
+            ),
+            pytest.param(
+                "3.0.0.4",
+                "388.8",
+                "2_tuf",
+                {
+                    "major": (3, 0, 0, 4),
+                    "minor": 388,
+                    "build": 8,
+                    "revision": 2,
+                    "ui": ARFirmwareUI.TUF,
+                    "firmware_type": ARFirmwareType.MERLIN,
+                },
+                id="merlin_tuf",
+            ),
+            pytest.param(
+                "3.0.0.4",
+                "388.8",
+                "beta1",
+                {
+                    "major": (3, 0, 0, 4),
+                    "minor": 388,
+                    "build": 8,
+                    "revision": "beta1",
+                    "ui": None,
+                    "firmware_type": ARFirmwareType.MERLIN,
+                },
+                id="merlin_beta",
+            ),
+            pytest.param(
+                "3.0.0.4",
+                "386.14",
+                "2",
+                {
+                    "major": (3, 0, 0, 4),
+                    "minor": 386,
+                    "build": 14,
+                    "revision": 2,
+                    "ui": None,
+                    "firmware_type": ARFirmwareType.MERLIN,
+                },
+                id="merlin_386",
+            ),
+            pytest.param(
+                "3.0.0.4",
+                "388.13",
+                "2-gnuton1",
+                {
+                    "major": (3, 0, 0, 4),
+                    "minor": 388,
+                    "build": 13,
+                    "revision": "2-gnuton1",
+                    "ui": None,
+                    "firmware_type": ARFirmwareType.GNUTON,
+                },
+                id="gnuton",
+            ),
+            pytest.param(
+                "3.0.0.4",
+                "388.13",
+                "2-gnuton0_beta1",
+                {
+                    "major": (3, 0, 0, 4),
+                    "minor": 388,
+                    "build": 13,
+                    "revision": "2-gnuton0_beta1",
+                    "ui": None,
+                    "firmware_type": ARFirmwareType.GNUTON,
+                },
+                id="gnuton_beta",
             ),
             (
                 "9.0.0.6",
@@ -200,7 +286,7 @@ class TestARFirmwareFromNvram:
                     "minor": 102,
                     "build": 4856,
                     "revision": "g8178ee0",
-                    "rog": False,
+                    "ui": None,
                     "firmware_type": ARFirmwareType.STOCK,
                 },
             ),
@@ -214,7 +300,7 @@ class TestARFirmwareFromNvram:
                     "minor": 380,
                     "build": 70,
                     "revision": 0,
-                    "rog": False,
+                    "ui": None,
                 },
             ),
             # Old firmware with an empty extendno keeps no revision
@@ -227,7 +313,7 @@ class TestARFirmwareFromNvram:
                     "minor": 380,
                     "build": 70,
                     "revision": None,
-                    "rog": False,
+                    "ui": None,
                 },
             ),
             (
@@ -239,7 +325,7 @@ class TestARFirmwareFromNvram:
                     "minor": None,
                     "build": None,
                     "revision": None,
-                    "rog": False,
+                    "ui": None,
                     "firmware_type": ARFirmwareType.UNKNOWN,
                 },
             ),
@@ -272,7 +358,7 @@ class TestARFirmwareFromString:
                     "minor": 388,
                     "build": 40456,
                     "revision": "g8178ee0",
-                    "rog": False,
+                    "ui": None,
                     "firmware_type": ARFirmwareType.STOCK,
                 },
             ),
@@ -283,7 +369,7 @@ class TestARFirmwareFromString:
                     "minor": 388,
                     "build": 8,
                     "revision": 2,
-                    "rog": True,
+                    "ui": ARFirmwareUI.ROG,
                     "firmware_type": ARFirmwareType.MERLIN,
                 },
             ),
@@ -294,7 +380,7 @@ class TestARFirmwareFromString:
                     "minor": 102,
                     "build": 4856,
                     "revision": "g8178ee0",
-                    "rog": False,
+                    "ui": None,
                     "firmware_type": ARFirmwareType.STOCK,
                 },
             ),
@@ -305,7 +391,7 @@ class TestARFirmwareFromString:
                     "minor": None,
                     "build": None,
                     "revision": None,
-                    "rog": False,
+                    "ui": None,
                     "firmware_type": ARFirmwareType.UNKNOWN,
                 },
             ),
@@ -316,7 +402,7 @@ class TestARFirmwareFromString:
                     "minor": None,
                     "build": None,
                     "revision": None,
-                    "rog": False,
+                    "ui": None,
                     "firmware_type": ARFirmwareType.UNKNOWN,
                 },
             ),
@@ -355,7 +441,7 @@ class TestARFirmwareStr:
                     "minor": 388,
                     "build": 8,
                     "revision": 2,
-                    "rog": True,
+                    "ui": ARFirmwareUI.ROG,
                 },
                 "3.0.0.4.388.8_2_rog",
             ),
@@ -418,8 +504,8 @@ class TestARFirmwareHash:
 
         assert hash(_STOCK_BASE) == hash(_STOCK_COPY)
 
-    def test_rog_flag_changes_hash(self) -> None:
-        """Different rog flag must produce a different hash."""
+    def test_ui_changes_hash(self) -> None:
+        """A different UI build must produce a different hash."""
 
         assert hash(_MERLIN_BASE) != hash(_MERLIN_NO_ROG)
 
@@ -568,3 +654,89 @@ class TestIsNewer:
         """Only a strictly newer known version counts."""
 
         assert is_newer(current, available) == expected
+
+
+class TestNvramMatchesUpdateInfo:
+    """The installed firmware (nvram) and the update info agree."""
+
+    @pytest.mark.parametrize(
+        ("nvram", "info", "expected_type"),
+        [
+            pytest.param(
+                ("3.0.0.4", "388", "24668-g1a2b3c4"),
+                "3004_388_24668-g1a2b3c4",
+                ARFirmwareType.STOCK,
+                id="stock",
+            ),
+            pytest.param(
+                ("3.0.0.4", "388.8", "2"),
+                "3004_388.8_2",
+                ARFirmwareType.MERLIN,
+                id="merlin",
+            ),
+            pytest.param(
+                ("3.0.0.4", "388.8", "2_rog"),
+                "3004_388.8_2_rog",
+                ARFirmwareType.MERLIN,
+                id="merlin_rog",
+            ),
+            pytest.param(
+                ("3.0.0.4", "388.8", "beta1"),
+                "3004_388.8_beta1",
+                ARFirmwareType.MERLIN,
+                id="merlin_beta",
+            ),
+            pytest.param(
+                ("3.0.0.4", "388.13", "2-gnuton1"),
+                "3004_388.13_2-gnuton1",
+                ARFirmwareType.GNUTON,
+                id="gnuton",
+            ),
+        ],
+    )
+    def test_same_firmware(
+        self,
+        nvram: tuple[str, str, str],
+        info: str,
+        expected_type: ARFirmwareType,
+    ) -> None:
+        """The same firmware reads equal and is not offered as newer."""
+
+        installed = ARFirmware.from_nvram(*nvram)
+        offered = ARFirmware.from_string(info)
+
+        assert installed == offered
+        assert installed.firmware_type is expected_type
+        assert is_newer(installed, offered) is False
+
+    @pytest.mark.parametrize(
+        ("nvram", "info"),
+        [
+            pytest.param(
+                ("3.0.0.4", "388", "24000-g1a2b3c4"),
+                "3004_388_24668-g5d6e7f8",
+                id="stock",
+            ),
+            pytest.param(
+                ("3.0.0.4", "388.8", "2"), "3004_388.9_0", id="merlin"
+            ),
+            pytest.param(
+                ("3.0.0.4", "388.8", "2_rog"),
+                "3004_388.9_0_rog",
+                id="merlin_rog",
+            ),
+            pytest.param(
+                ("3.0.0.4", "388.12", "0-gnuton1"),
+                "3004_388.13_2-gnuton1",
+                id="gnuton",
+            ),
+        ],
+    )
+    def test_newer_firmware(
+        self, nvram: tuple[str, str, str], info: str
+    ) -> None:
+        """A newer offered firmware of the same type is newer."""
+
+        installed = ARFirmware.from_nvram(*nvram)
+
+        assert is_newer(installed, ARFirmware.from_string(info)) is True

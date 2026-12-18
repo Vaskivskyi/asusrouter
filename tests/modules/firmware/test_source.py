@@ -33,8 +33,8 @@ from asusrouter.registry import ARCallableRegistry as ARCallReg
 from tests.helpers import make_identity
 
 # Firmware version strings reused across cases
-_OLDER = "3004_388_2_0"
-_NEWER = "3004_388_4_0"
+_OLDER = "3004_388_24000-g1a2b3c4"
+_NEWER = "3004_388_24668-g5d6e7f8"
 
 # A fully populated firmware detection payload
 _FULL_UPDATE: dict[str, Any] = {
@@ -313,7 +313,11 @@ class TestTranslateState:
     def test_beta_newer(self) -> None:
         """A reported beta newer than the installed firmware is available."""
 
-        data = {_FetchKey.UPDATE: {"webs_state_info_beta": "3004_388_5_0"}}
+        data = {
+            _FetchKey.UPDATE: {
+                "webs_state_info_beta": "3004_388_25000-g9a8b7c6"
+            }
+        }
         state = translate_state(data, identity=_identity(_OLDER))
         assert state.web.available_beta is not None
         assert state.web.state_beta is True
@@ -321,7 +325,11 @@ class TestTranslateState:
     def test_beta_prefix_newer(self) -> None:
         """A `9`-prefixed beta with a newer build is available."""
 
-        data = {_FetchKey.UPDATE: {"webs_state_info_beta": "9004_388_5_0"}}
+        data = {
+            _FetchKey.UPDATE: {
+                "webs_state_info_beta": "9004_388_25000-g9a8b7c6"
+            }
+        }
         state = translate_state(data, identity=_identity(_OLDER))
         assert state.web.available_beta is not None
         assert state.web.state_beta is True
@@ -330,7 +338,11 @@ class TestTranslateState:
         """A reported beta older than the installed firmware is dropped."""
 
         # Beta builds carry the `9` prefix, compared without it
-        data = {_FetchKey.UPDATE: {"webs_state_info_beta": "9004_388_1_0"}}
+        data = {
+            _FetchKey.UPDATE: {
+                "webs_state_info_beta": "9004_388_23000-g9a8b7c6"
+            }
+        }
         state = translate_state(data, identity=_identity(_NEWER))
         assert state.web.available_beta is None
         assert state.web.state_beta is False

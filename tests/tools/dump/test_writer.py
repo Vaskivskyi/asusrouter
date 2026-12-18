@@ -10,6 +10,7 @@ import pytest
 from asusrouter.const import RequestType, __version__
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.firmware.enums import ARFirmwareUI
 from asusrouter.modules.firmware.version import ARFirmware
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.support.flag import ARSupportType
@@ -205,11 +206,15 @@ class TestWriteDeviceSnapshot:
         """A ROG firmware keeps its `_rog` suffix in the path."""
 
         firmware = ARFirmware(
-            major=(3, 0, 0, 4), minor=388, build=24762, rog=True
+            major=(3, 0, 0, 4),
+            minor=388,
+            build=8,
+            revision=2,
+            ui=ARFirmwareUI.ROG,
         )
         target = write_device_snapshot(tmp_path, _identity(firmware=firmware))
 
-        assert target.parent.name == "3.0.0.4.388.24762_rog"
+        assert target.parent.name == "3.0.0.4.388.8_2_rog"
 
 
 class TestNextScenario:
