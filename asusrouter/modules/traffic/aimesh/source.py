@@ -111,7 +111,7 @@ def _resolve(
         }
     if link is ARTrafficType.BACKHAUL:
         return _resolve_backhaul(node_mac, identity)
-    # WAN / USB / LACP / UNKNOWN - not served by AiMesh
+    # WAN / WAN_SECONDARY / LACP / UNKNOWN - not served by AiMesh
     return None, {}
 
 

@@ -29,6 +29,7 @@ class ARTrafficType(FromStrMixin, StrEnum):
     LACP2 = "lacp2"
     USB = "usb"
     WAN = "wan"
+    WAN_SECONDARY = "wan_secondary"  # WAN unit 1, any type (Ethernet, USB)
     WIRED = "wired"
 
 

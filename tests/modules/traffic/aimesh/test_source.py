@@ -222,7 +222,7 @@ class TestResolve:
 
     @pytest.mark.parametrize(
         "link",
-        [ARTrafficType.WAN, ARTrafficType.USB, ARTrafficType.LACP],
+        [ARTrafficType.WAN, ARTrafficType.WAN_SECONDARY, ARTrafficType.LACP],
         ids=["wan", "usb", "lacp"],
     )
     def test_non_aimesh_link(self, link: ARTrafficType) -> None:

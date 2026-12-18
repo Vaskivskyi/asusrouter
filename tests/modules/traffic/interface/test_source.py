@@ -320,7 +320,7 @@ class TestTranslateState:
             M.RX_SPEED: 160.0,
             M.TX_SPEED: 192.0,
         }
-        assert result[T.USB] == {
+        assert result[T.WAN_SECONDARY] == {
             M.RX: 8,
             M.TX: 8,
             M.RX_SPEED: 32.0,

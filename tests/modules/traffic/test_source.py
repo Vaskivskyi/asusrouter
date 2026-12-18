@@ -243,7 +243,7 @@ class TestGetState:
             (T.LACP, M.TX, M.RX),
             (T.LACP1, M.TX, M.RX),
             (T.LACP2, M.TX, M.RX),
-            (T.USB, M.RX, M.TX),
+            (T.WAN_SECONDARY, M.RX, M.TX),
             (T.WAN, M.RX, M.TX),
             (T.WIRED, M.TX, M.RX),
             (ARWiFiBand.BAND_5G1, M.TX, M.RX),
@@ -321,7 +321,7 @@ class TestTrafficPaths:
             (T.LACP, {ARTrafficPath.INTERFACE}),
             (T.LACP1, {ARTrafficPath.INTERFACE}),
             (T.LACP2, {ARTrafficPath.INTERFACE}),
-            (T.USB, {ARTrafficPath.INTERFACE}),
+            (T.WAN_SECONDARY, {ARTrafficPath.INTERFACE}),
             (T.WAN, {ARTrafficPath.INTERFACE}),
             (T.WIRED, {ARTrafficPath.AIMESH, ARTrafficPath.INTERFACE}),
             (
