@@ -37,9 +37,10 @@ _read_byte_rate = read_data_rate(UnitOfDataRate.BYTE_PER_SECOND)
 _MIN_DELTA_TIME = 1.0
 
 # Raw interface name -> fixed traffic type
+# The firmware names WAN unit 1 `INTERNET1` whatever its type
 _STATIC_MAP: dict[str, ARTrafficType] = {
     "INTERNET": ARTrafficType.WAN,
-    "INTERNET1": ARTrafficType.USB,
+    "INTERNET1": ARTrafficType.WAN_SECONDARY,
     "WIRED": ARTrafficType.WIRED,
     "BRIDGE": ARTrafficType.BRIDGE,
     "LACP1": ARTrafficType.LACP1,

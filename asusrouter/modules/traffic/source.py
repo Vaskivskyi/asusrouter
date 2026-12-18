@@ -46,8 +46,8 @@ _LINK_PATHS: dict[ARTrafficLink, frozenset[ARTrafficPath]] = {
     ARTrafficType.LACP: _INTERFACE,
     ARTrafficType.LACP1: _INTERFACE,
     ARTrafficType.LACP2: _INTERFACE,
-    ARTrafficType.USB: _INTERFACE,
     ARTrafficType.WAN: _INTERFACE,
+    ARTrafficType.WAN_SECONDARY: _INTERFACE,
 }
 
 # IMPORTANT
@@ -59,8 +59,8 @@ _LINK_PATHS: dict[ARTrafficLink, frozenset[ARTrafficPath]] = {
 # Links where the router receives the download
 _WAN_SIDE: frozenset[ARTrafficLink] = frozenset(
     {
-        ARTrafficType.USB,
         ARTrafficType.WAN,
+        ARTrafficType.WAN_SECONDARY,
     }
 )
 # Client-side links besides the WiFi bands
