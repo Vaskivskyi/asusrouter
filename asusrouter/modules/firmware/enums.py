@@ -30,6 +30,15 @@ class ARFirmwareType(FromStrMixin, StrEnum):
     STOCK = "stock"
 
 
+class ARFirmwareUI(FromStrMixin, StrEnum):
+    """Custom UI build of the firmware (`_rog` / `_tuf` extendno suffix)."""
+
+    UNKNOWN = UNKNOWN_MEMBER_STR
+
+    ROG = "rog"
+    TUF = "tuf"
+
+
 class ARFirmwareWebError(FromIntMixin, IntEnum):
     """Firmware update error (`webs_state_error`)."""
 
@@ -80,6 +89,7 @@ __all__ = [
     "AR_FW_MERLIN_LIKE",
     "ARFirmwareCapability",
     "ARFirmwareType",
+    "ARFirmwareUI",
     "ARFirmwareWebError",
     "ARFirmwareWebFetch",
     "ARFirmwareWebNotify",

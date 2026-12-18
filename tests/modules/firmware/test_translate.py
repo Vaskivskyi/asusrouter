@@ -7,11 +7,12 @@ from typing import Any
 
 import pytest
 
-from asusrouter.modules.firmware.enums import ARFirmwareType
+from asusrouter.modules.firmware.enums import ARFirmwareType, ARFirmwareUI
 import asusrouter.modules.firmware.translate as translate_module
 from asusrouter.modules.firmware.translate import (
     _translate_revision,
     translate_build,
+    translate_extendno,
     translate_major,
     translate_minor,
     translate_string,
@@ -78,34 +79,66 @@ class TestTranslateBuild:
     @pytest.mark.parametrize(
         ("raw", "expected"),
         [
-            (None, (None, None, False)),
-            ("", (None, None, False)),
-            ("   ", (None, None, False)),
-            ("not_a_build", (None, None, False)),
-            # Bare build (old firmware extendno), no revision
-            ("70", (70, None, False)),
-            ("0", (0, None, False)),
-            # Merlin: numeric revision
-            ("8_2", (8, 2, False)),
-            ("7_120", (7, 120, False)),
+            (None, (None, None, None)),
+            ("", (None, None, None)),
+            ("   ", (None, None, None)),
+            ("not_a_build", (None, None, None)),
+            # Bare build, no revision
+            ("70", (70, None, None)),
+            ("0", (0, None, None)),
+            ("8_2", (8, 2, None)),
+            ("7_120", (7, 120, None)),
             # Stock: string revision
-            ("40456_g8178ee0", (40456, "g8178ee0", False)),
+            ("40456_g8178ee0", (40456, "g8178ee0", None)),
             (
                 "34713_g0d793c1_386-g45e48",
-                (34713, "g0d793c1_386-g45e48", False),
+                (34713, "g0d793c1_386-g45e48", None),
             ),
-            # ROG
-            ("8_2_rog", (8, 2, True)),
+            # Dash before the hash
+            ("34372-g1a2b", (34372, "g1a2b", None)),
+            # Custom UI builds
+            ("8_2_rog", (8, 2, ARFirmwareUI.ROG)),
+            ("8_2_tuf", (8, 2, ARFirmwareUI.TUF)),
         ],
     )
     def test_translate_build(
         self,
         raw: str | None,
-        expected: tuple[int | None, int | str | None, bool],
+        expected: tuple[int | None, int | str | None, ARFirmwareUI | None],
     ) -> None:
         """Test translate_build."""
 
         assert translate_build(raw) == expected
+
+
+class TestTranslateExtendno:
+    """Test translate_extendno."""
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            (None, (None, None)),
+            ("", (None, None)),
+            ("!", (None, None)),
+            ("0", (0, None)),
+            ("2", (2, None)),
+            ("2_rog", (2, ARFirmwareUI.ROG)),
+            ("2_tuf", (2, ARFirmwareUI.TUF)),
+            ("beta1", ("beta1", None)),
+            ("alpha2", ("alpha2", None)),
+            ("2-gnuton1", ("2-gnuton1", None)),
+            ("2-gnuton0_beta1", ("2-gnuton0_beta1", None)),
+            ("2-gnuton1_rog", ("2-gnuton1", ARFirmwareUI.ROG)),
+        ],
+    )
+    def test_translate_extendno(
+        self,
+        raw: str | None,
+        expected: tuple[int | str | None, ARFirmwareUI | None],
+    ) -> None:
+        """A Merlin extendno is the revision with an optional UI suffix."""
+
+        assert translate_extendno(raw) == expected
 
 
 class TestTranslateMinor:
@@ -135,38 +168,63 @@ class TestTranslateType:
     """Test translate_type."""
 
     @pytest.mark.parametrize(
-        ("major", "minor", "build", "revision", "rog", "expected"),
+        ("major", "minor", "build", "revision", "ui", "expected"),
         [
             # Unknown: missing major, minor, or build
-            (None, 388, 8, None, False, ARFirmwareType.UNKNOWN),
-            ((3, 0, 0, 6), None, 8, None, False, ARFirmwareType.UNKNOWN),
-            ((3, 0, 0, 6), 388, None, None, False, ARFirmwareType.UNKNOWN),
+            (None, 388, 8, None, None, ARFirmwareType.UNKNOWN),
+            ((3, 0, 0, 6), None, 8, None, None, ARFirmwareType.UNKNOWN),
+            ((3, 0, 0, 6), 388, None, None, None, ARFirmwareType.UNKNOWN),
             # Beta major → STOCK regardless of other fields
-            ((9, 0, 0, 6), 102, 8, None, False, ARFirmwareType.STOCK),
-            ((9, 0, 0, 6), 102, 8, "gnuton1", False, ARFirmwareType.STOCK),
-            ((9, 0, 0, 6), 102, 8, "alpha1", False, ARFirmwareType.STOCK),
-            ((9, 0, 0, 6), 102, 8, None, True, ARFirmwareType.STOCK),
+            ((9, 0, 0, 6), 102, 8, None, None, ARFirmwareType.STOCK),
+            ((9, 0, 0, 6), 102, 8, "gnuton1", None, ARFirmwareType.STOCK),
+            ((9, 0, 0, 6), 102, 8, "alpha1", None, ARFirmwareType.STOCK),
+            (
+                (9, 0, 0, 6),
+                102,
+                8,
+                None,
+                ARFirmwareUI.ROG,
+                ARFirmwareType.STOCK,
+            ),
             # Gnuton (must be checked before Merlin)
-            ((3, 0, 0, 6), 388, 8, "gnuton1", False, ARFirmwareType.GNUTON),
+            ((3, 0, 0, 6), 388, 8, "gnuton1", None, ARFirmwareType.GNUTON),
             (
                 (3, 0, 0, 6),
                 388,
                 8,
                 "1-gnuton0_beta2",
-                False,
+                None,
                 ARFirmwareType.GNUTON,
             ),
             # Merlin: alpha or beta string in revision
-            ((3, 0, 0, 6), 388, 8, "alpha1", False, ARFirmwareType.MERLIN),
-            ((3, 0, 0, 6), 388, 8, "beta2", False, ARFirmwareType.MERLIN),
-            ((3, 0, 0, 6), 388, 8, "2beta1", False, ARFirmwareType.MERLIN),
-            # Merlin: rog flag
-            ((3, 0, 0, 6), 388, 8, None, True, ARFirmwareType.MERLIN),
-            ((3, 0, 0, 6), 388, 8, "g8178ee0", True, ARFirmwareType.MERLIN),
+            ((3, 0, 0, 6), 388, 8, "alpha1", None, ARFirmwareType.MERLIN),
+            ((3, 0, 0, 6), 388, 8, "beta2", None, ARFirmwareType.MERLIN),
+            ((3, 0, 0, 6), 388, 8, "2beta1", None, ARFirmwareType.MERLIN),
+            # Merlin: ROG / TUF UI build
+            (
+                (3, 0, 0, 6),
+                388,
+                8,
+                None,
+                ARFirmwareUI.ROG,
+                ARFirmwareType.MERLIN,
+            ),
+            (
+                (3, 0, 0, 6),
+                388,
+                8,
+                "g8178ee0",
+                ARFirmwareUI.ROG,
+                ARFirmwareType.MERLIN,
+            ),
+            ((3, 0, 0, 6), 388, 8, 2, ARFirmwareUI.TUF, ARFirmwareType.MERLIN),
             # Stock: string revision with no known markers
-            ((3, 0, 0, 6), 388, 8, "g8178ee0", False, ARFirmwareType.STOCK),
-            # Stock: int revision (not a Merlin marker in this function)
-            ((3, 0, 0, 6), 388, 8, 2, False, ARFirmwareType.STOCK),
+            ((3, 0, 0, 6), 388, 8, "g8178ee0", None, ARFirmwareType.STOCK),
+            # Stock: no revision
+            ((3, 0, 0, 4), 388, 24668, None, None, ARFirmwareType.STOCK),
+            # Merlin: numeric revision (stock uses a hash)
+            ((3, 0, 0, 4), 388, 8, 2, None, ARFirmwareType.MERLIN),
+            ((3, 0, 0, 4), 380, 70, 0, None, ARFirmwareType.MERLIN),
         ],
     )
     def test_translate_type(
@@ -175,12 +233,12 @@ class TestTranslateType:
         minor: int | None,
         build: int | None,
         revision: int | str | None,
-        rog: bool,
+        ui: ARFirmwareUI | None,
         expected: ARFirmwareType,
     ) -> None:
         """Test translate_type."""
 
-        assert translate_type(major, minor, build, revision, rog) == expected
+        assert translate_type(major, minor, build, revision, ui) == expected
 
 
 class TestTranslateString:
@@ -196,42 +254,55 @@ class TestTranslateString:
         ("raw", "expected"),
         [
             # None / empty / sentinels
-            (None, (None, None, None, None, False)),
-            ("", (None, None, None, None, False)),
-            ("__", (None, None, None, None, False)),
-            ("___", (None, None, None, None, False)),
-            ("  __  ", (None, None, None, None, False)),
+            (None, (None, None, None, None, None)),
+            ("", (None, None, None, None, None)),
+            ("__", (None, None, None, None, None)),
+            ("___", (None, None, None, None, None)),
+            ("  __  ", (None, None, None, None, None)),
             # Standard Merlin
             (
                 "3.0.0.4.388.8_2",
-                ((3, 0, 0, 4), 388, 8, 2, False),
+                ((3, 0, 0, 4), 388, 8, 2, None),
             ),
             # ROG
             (
                 "3.0.0.4.388.7_0_rog",
-                ((3, 0, 0, 4), 388, 7, 0, True),
+                ((3, 0, 0, 4), 388, 7, 0, ARFirmwareUI.ROG),
             ),
             # Undotted major
             (
                 "3004.388.7_120",
-                ((3, 0, 0, 4), 388, 7, 120, False),
+                ((3, 0, 0, 4), 388, 7, 120, None),
             ),
             # Beta major
             (
                 "9006_102_4856-g8178ee0",
-                ((9, 0, 0, 6), 102, 4856, "g8178ee0", False),
+                ((9, 0, 0, 6), 102, 4856, "g8178ee0", None),
             ),
             # Long stock revision
             (
                 "3.0.0.6.102.34713_g0d793c1_386-g45e48",
-                ((3, 0, 0, 6), 102, 34713, "g0d793c1_386-g45e48", False),
+                ((3, 0, 0, 6), 102, 34713, "g0d793c1_386-g45e48", None),
+            ),
+            # Stock without a hash, build not split into a revision
+            (
+                "3.0.0.4.388_24668",
+                ((3, 0, 0, 4), 388, 24668, None, None),
+            ),
+            # Merlin update info (`firmver_buildno_extendno`)
+            ("3004_388.8_2", ((3, 0, 0, 4), 388, 8, 2, None)),
+            ("3004_388.8_beta1", ((3, 0, 0, 4), 388, 8, "beta1", None)),
+            ("3004_388.8_2_tuf", ((3, 0, 0, 4), 388, 8, 2, ARFirmwareUI.TUF)),
+            (
+                "3004_388.13_2-gnuton1",
+                ((3, 0, 0, 4), 388, 13, "2-gnuton1", None),
             ),
             # No major (partial)
-            (".386.7_120", (None, 386, 7, 120, False)),
+            (".386.7_120", (None, 386, 7, 120, None)),
             # Whitespace trimmed
             (
                 "  9006_102_4856-g8178ee0  ",
-                ((9, 0, 0, 6), 102, 4856, "g8178ee0", False),
+                ((9, 0, 0, 6), 102, 4856, "g8178ee0", None),
             ),
         ],
     )
@@ -243,7 +314,7 @@ class TestTranslateString:
             int | None,
             int | None,
             int | str | None,
-            bool,
+            ARFirmwareUI | None,
         ],
     ) -> None:
         """Test translate_string."""
