@@ -155,9 +155,27 @@ class TestARDataSource:
         assert ARDataSource().__eq__("x") is NotImplemented
         assert (ARDataSource() == "x") is False
 
+    def test_str(self) -> None:
+        """A source reads as its class name."""
+
+        assert str(ARDataSource()) == "ARDataSource"
+
 
 class TestARTargetedSource:
     """Class for testing ARTargetedSource."""
+
+    @pytest.mark.parametrize(
+        ("target", "expected"),
+        [
+            ("AA:BB:CC:00:00:01", "ARTargetedSource aa:bb:cc:00:00:01"),
+            (None, "ARTargetedSource"),
+        ],
+        ids=["target", "no_target"],
+    )
+    def test_str(self, target: str | None, expected: str) -> None:
+        """A source reads as its class name, with its target if set."""
+
+        assert str(ARTargetedSource(target)) == expected
 
     @pytest.mark.parametrize(
         ("value", "expected"),
