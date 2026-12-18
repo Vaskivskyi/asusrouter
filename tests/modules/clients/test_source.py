@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -17,6 +18,7 @@ from asusrouter.modules.clients import (
 )
 from asusrouter.modules.common.parental_control import ARParentalControlType
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.endpoint.hooks import ARHook
 from asusrouter.modules.source import ARDataSource
 from asusrouter.tools.identifiers import MacAddress
 from tests.helpers import make_identity
@@ -111,6 +113,34 @@ class TestTranslateState:
         result = translate_state(_RAW, previous=previous)
 
         assert result[MacAddress(_C1)].online is True
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            pytest.param(None, id="no_reply"),
+            pytest.param({}, id="no_live_list"),
+            pytest.param({ARHook.CLIENTLIST: "broken"}, id="broken_live_list"),
+        ],
+    )
+    def test_failed_read_keeps_previous(self, data: Any) -> None:
+        """A reply without the live list keeps the previous clients."""
+
+        previous = {
+            MacAddress(_C1): ARClient(mac=MacAddress(_C1), online=True)
+        }
+
+        assert translate_state(data, previous=previous) is previous
+
+    def test_empty_live_list_marks_offline(self) -> None:
+        """An empty live list is a real reply, clients go offline."""
+
+        previous = {
+            MacAddress(_C1): ARClient(mac=MacAddress(_C1), online=True)
+        }
+
+        result = translate_state({ARHook.CLIENTLIST: {}}, previous=previous)
+
+        assert result[MacAddress(_C1)].online is False
 
     def test_non_dict_previous_ignored(self) -> None:
         """A missing previous result adds nothing."""
