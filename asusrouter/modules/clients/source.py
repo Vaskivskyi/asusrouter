@@ -44,6 +44,14 @@ async def fetch_state(
     return await callback(endpoint=AREndpoint.FETCH_DATA, request=_REQUEST)
 
 
+def _has_live_list(data: Any) -> bool:
+    """Whether the reply carries the live client list."""
+
+    return isinstance(data, dict) and isinstance(
+        data.get(ARHook.CLIENTLIST), dict
+    )
+
+
 def translate_state(
     data: Any,
     *,
@@ -56,6 +64,10 @@ def translate_state(
     The history is the device's previous result, so every device keeps
     its own even though the source instance is shared.
     """
+
+    # A reply without the live list is a failed read, not every client gone
+    if isinstance(previous, dict) and not _has_live_list(data):
+        return previous
 
     result = build_clients(data, identity)
     if isinstance(previous, dict):
