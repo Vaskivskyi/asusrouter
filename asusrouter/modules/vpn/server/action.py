@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.action import ARAction
-from asusrouter.modules.nvram import async_expire_state
+from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.endpoint.hooks import hook_request, hook_value
+from asusrouter.modules.nvram import ARNvramType, async_expire_state
 from asusrouter.modules.service.action import (
     ARServiceInput,
     ARServiceResult,
@@ -41,8 +43,24 @@ class ARVpnServerAction(ARAction):
         return (self.protocol, self.unit, self.state)
 
 
-def _build_payload(
-    action: ARVpnServerAction, identity: ARDeviceIdentity | None
+async def _async_started(
+    callback: ARCallbackType, identity: ARDeviceIdentity | None
+) -> set[int] | None:
+    """Read the OpenVPN start list where the firmware uses one."""
+
+    if not openvpn.uses_start_list(identity):
+        return None
+    key = ARNvramType.VPN_SERVER_START
+    raw = await callback(
+        endpoint=AREndpoint.FETCH_DATA, request=hook_request(key)
+    )
+    return openvpn.started_units(hook_value(raw, key))
+
+
+async def _async_build_payload(
+    callback: ARCallbackType,
+    action: ARVpnServerAction,
+    identity: ARDeviceIdentity | None,
 ) -> tuple[list[ARServiceInput], dict[str, Any]] | None:
     """Build the `(services, arguments)` for the action's protocol, or None."""
 
@@ -50,7 +68,10 @@ def _build_payload(
         return wireguard.build_toggle_payload(action.unit, action.state)
     if action.protocol is ARVpnProtocol.OPENVPN:
         return openvpn.build_toggle_payload(
-            action.unit, action.state, identity
+            action.unit,
+            action.state,
+            identity,
+            started=await _async_started(callback, identity),
         )
     return None
 
@@ -66,7 +87,7 @@ async def run_action(
 ) -> ARServiceResult:
     """Toggle the action's VPN server on its protocol backend."""
 
-    payload = _build_payload(action, identity)
+    payload = await _async_build_payload(callback, action, identity)
     if payload is None:
         return ARServiceResult(success=False)
 

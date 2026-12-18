@@ -360,3 +360,120 @@ def test_build_toggle_payload(
         services,
         arguments,
     )
+
+
+_MERLIN = ARFirmware.from_nvram("3.0.0.4", "388.8", "2")
+
+
+@pytest.mark.parametrize(
+    ("firmware", "expected"),
+    [
+        pytest.param(None, False, id="no_identity"),
+        pytest.param(_MODERN, False, id="stock"),
+        pytest.param(_MERLIN, True, id="merlin"),
+        pytest.param(
+            ARFirmware.from_nvram("3.0.0.4", "388.13", "2-gnuton1"),
+            True,
+            id="gnuton",
+        ),
+    ],
+)
+def test_uses_start_list(firmware: ARFirmware | None, expected: bool) -> None:
+    """Merlin and Gnuton switch each server by the start list."""
+
+    identity = None if firmware is None else make_identity(firmware=firmware)
+    assert ovpn.uses_start_list(identity) is expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, set()),
+        ("", set()),
+        ("1,", {1}),
+        ("2,", {2}),
+        ("1,2,", {1, 2}),
+        ("1,5,", {1}),
+    ],
+)
+def test_started_units(raw: Any, expected: set[int]) -> None:
+    """The start list is read digit by digit, known units only."""
+
+    assert ovpn.started_units(raw) == expected
+
+
+class TestStartList:
+    """Merlin: each server is on/off by `vpn_serverx_start`."""
+
+    @pytest.mark.parametrize(
+        ("start", "expected"),
+        [("", False), ("2,", True)],
+    )
+    def test_server_enabled(self, start: str, expected: bool) -> None:
+        """The start list decides, not the global switch."""
+
+        data = {"VPNServer_enable": "1", "vpn_serverx_start": start}
+        identity = make_identity(firmware=_MERLIN)
+
+        assert ovpn.server_enabled(data, identity) is expected
+
+    def test_translate_per_unit(self) -> None:
+        """Every unit is on/off by the start list."""
+
+        data = {
+            **_DATA,
+            "VPNServer_enable": "1",
+            "vpn_serverx_start": "2,",
+        }
+        result = ovpn.translate(data, make_identity(firmware=_MERLIN))
+
+        assert result[1][ARVpnServerField.ENABLED] is False
+        assert result[1][ARVpnServerField.PORT] == 1194
+        assert result[2] == {ARVpnServerField.ENABLED: True}
+
+    @pytest.mark.parametrize(
+        ("unit", "state", "started", "services", "start"),
+        [
+            pytest.param(
+                1,
+                True,
+                {2},
+                [ARService.CHPASS_RESTART, "restart_vpnserver1"],
+                "1,2,",
+                id="on",
+            ),
+            pytest.param(
+                2, False, {1, 2}, ["stop_vpnserver2"], "1,", id="off"
+            ),
+            pytest.param(
+                1,
+                True,
+                None,
+                [ARService.CHPASS_RESTART, "restart_vpnserver1"],
+                "1,",
+                id="no_list",
+            ),
+        ],
+    )
+    def test_build_toggle_payload(
+        self,
+        unit: int,
+        state: bool,
+        started: set[int] | None,
+        services: list[Any],
+        start: str,
+    ) -> None:
+        """The toggle updates the start list and runs the unit service."""
+
+        identity = make_identity(firmware=_MERLIN)
+
+        assert ovpn.build_toggle_payload(
+            unit, state, identity, started=started
+        ) == (
+            services,
+            {
+                "VPNServer_enable": int(state),
+                "vpn_serverx_start": start,
+                "id": unit,
+            },
+        )

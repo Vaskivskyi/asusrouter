@@ -118,6 +118,29 @@ class TestRunAction:
         request = fetch_raw_callback.await_args.kwargs["request"]
         assert '"rc_service":"start_vpnserver2"' in request
 
+    async def test_openvpn_merlin_pushes(self) -> None:
+        """Merlin reads the start list, then updates it for the unit."""
+
+        callback = AsyncMock(return_value={"vpn_serverx_start": "1,"})
+        fetch_raw_callback = AsyncMock(return_value="NOT MODIFIED")
+        identity = make_identity(
+            firmware=ARFirmware.from_nvram("3.0.0.4", "388.8", "2")
+        )
+        action = ARVpnServerAction(ARVpnProtocol.OPENVPN, True, unit=2)
+
+        result = await run_action(
+            callback,
+            action,
+            fetch_raw_callback=fetch_raw_callback,
+            identity=identity,
+        )
+
+        assert result.success is True
+        assert callback.await_args.kwargs["endpoint"] is AREndpoint.FETCH_DATA
+        request = fetch_raw_callback.await_args.kwargs["request"]
+        assert '"rc_service":"restart_chpass;restart_vpnserver2"' in request
+        assert '"vpn_serverx_start":"1,2,"' in request
+
     async def test_unsupported_protocol_fails(self) -> None:
         """A protocol without a backend fails without a push."""
 

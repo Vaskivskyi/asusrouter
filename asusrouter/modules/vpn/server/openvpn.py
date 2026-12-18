@@ -8,7 +8,11 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.firmware import AR_FW_388, ARFirmwareType
+from asusrouter.modules.firmware import (
+    AR_FW_388,
+    AR_FW_MERLIN_LIKE,
+    ARFirmwareType,
+)
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
@@ -120,9 +124,41 @@ _SETTINGS: tuple[
 )
 
 
-def server_enabled(data: dict[str, Any]) -> bool:
-    """Whether the OpenVPN server is enabled (worth fetching live status)."""
+def uses_start_list(identity: ARDeviceIdentity | None) -> bool:
+    """Whether each server is on/off by the start list, as in the Merlin UI.
 
+    Merlin does not use the global switch: `vpn_serverx_start` lists the
+    started units, `1,2,`.
+    """
+
+    if identity is None:
+        return False
+    return identity.firmware.firmware_type in AR_FW_MERLIN_LIKE
+
+
+def started_units(raw: Any) -> set[int]:
+    """Read the started units from the start list, as the firmware does."""
+
+    return {
+        int(char) for char in raw_to_str(raw) or "" if char.isdigit()
+    } & set(UNITS)
+
+
+def _start_list(units: set[int]) -> str:
+    """Build the start list in the format the Merlin UI writes."""
+
+    return "".join(f"{unit}," for unit in sorted(units))
+
+
+def server_enabled(
+    data: dict[str, Any], identity: ARDeviceIdentity | None = None
+) -> bool:
+    """Whether any OpenVPN server is enabled (worth fetching live status)."""
+
+    if uses_start_list(identity):
+        return bool(
+            started_units(data.get(ARNvramType.VPN_SERVER_START.value))
+        )
     return raw_to_bool(data.get(ARNvramType.VPN_SERVER_ENABLE.value)) is True
 
 
@@ -194,9 +230,42 @@ def _is_legacy(identity: ARDeviceIdentity | None) -> bool:
 
 
 def build_toggle_payload(
-    unit: int, state: bool, identity: ARDeviceIdentity | None
+    unit: int,
+    state: bool,
+    identity: ARDeviceIdentity | None,
+    *,
+    started: set[int] | None = None,
 ) -> tuple[list[ARServiceInput], dict[str, Any]]:
-    """Build `(services, arguments)` to enable/disable the OpenVPN server."""
+    """Build `(services, arguments)` to enable/disable the OpenVPN server.
+
+    `started` is the current start list, used where `uses_start_list`.
+    """
+
+    if uses_start_list(identity):
+        units = set(started or ())
+        if state:
+            units.add(unit)
+            services: list[ARServiceInput] = [
+                ARService.CHPASS_RESTART,
+                service_with_arg(
+                    ARService.OPENVPN_SERVER_RESTART, unit, separator=""
+                ),
+            ]
+        else:
+            units.discard(unit)
+            services = [
+                service_with_arg(
+                    ARService.OPENVPN_SERVER_STOP, unit, separator=""
+                )
+            ]
+        arguments = nvram_arguments(
+            {
+                ARNvramType.VPN_SERVER_ENABLE: state,
+                ARNvramType.VPN_SERVER_START: _start_list(units),
+                ID_KEY: unit,
+            }
+        )
+        return services, arguments
 
     if _is_legacy(identity):
         service = (
@@ -206,7 +275,7 @@ def build_toggle_payload(
         )
         return [service_with_arg(service, unit, separator="")], {ID_KEY: unit}
 
-    services: list[ARServiceInput] = (
+    services = (
         [
             ARService.OPENVPN_RESTART,
             ARService.CHPASS_RESTART,
@@ -234,6 +303,7 @@ def nvram_items() -> list[ARNvramItem]:
 
     items: list[ARNvramItem] = [
         ARNvramType.VPN_SERVER_ENABLE,
+        ARNvramType.VPN_SERVER_START,
         ARNvramType.VPN_SERVER_UNIT,
         ARNvramType.VPN_SERVER_CLIENTLIST,
     ]
@@ -285,11 +355,15 @@ def _apply_status(
     return clients
 
 
-def translate(data: dict[str, Any]) -> dict[int, dict[ARVpnServerField, Any]]:
+def translate(
+    data: dict[str, Any], identity: ARDeviceIdentity | None = None
+) -> dict[int, dict[ARVpnServerField, Any]]:
     """Translate raw data into OpenVPN server profiles keyed by unit."""
 
     active = raw_to_int(data.get(ARNvramType.VPN_SERVER_UNIT.value))
     enabled = raw_to_bool(data.get(ARNvramType.VPN_SERVER_ENABLE.value))
+    per_unit = uses_start_list(identity)
+    started = started_units(data.get(ARNvramType.VPN_SERVER_START.value))
     settings = _settings(data)
 
     result: dict[int, dict[ARVpnServerField, Any]] = {}
@@ -309,9 +383,13 @@ def translate(data: dict[str, Any]) -> dict[int, dict[ARVpnServerField, Any]]:
         if errno is not None:
             fields[ARVpnServerField.ERRNO] = errno
 
+        # Each unit is on/off by the start list where the firmware uses it
+        if per_unit:
+            fields[ARVpnServerField.ENABLED] = unit in started
+
         # Settings, accounts and the enable flag belong to the active unit
         if unit == active:
-            if enabled is not None:
+            if enabled is not None and not per_unit:
                 fields[ARVpnServerField.ENABLED] = enabled
             fields.update(settings)
             clients = _apply_status(
