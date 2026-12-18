@@ -15,7 +15,7 @@ from asusrouter.tools.types import ARCallbackType
 if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
 
-# Protocol -> its backend module (each exposes `nvram_items` and `translate`)
+# Protocol -> its backend module (each exposes `nvram_items`)
 _BACKENDS = {
     ARVpnProtocol.WIREGUARD: wireguard,
     ARVpnProtocol.OPENVPN: openvpn,
@@ -53,7 +53,7 @@ async def fetch_state(
 
     # OpenVPN connected clients live in a separate endpoint; only worth
     # fetching when the server is enabled
-    if isinstance(data, dict) and openvpn.server_enabled(data):
+    if isinstance(data, dict) and openvpn.server_enabled(data, identity):
         data[openvpn.CLIENT_STATUS_KEY] = await callback(
             endpoint=AREndpoint.FETCH_VPN_OPENVPN_STATUS
         )
@@ -72,13 +72,15 @@ def translate_state(
     if not isinstance(data, dict):
         return {}
 
-    result: dict[ARVpnProtocol, dict[int, dict[ARVpnServerField, Any]]] = {}
-    for protocol, backend in _BACKENDS.items():
-        servers = backend.translate(data)
-        if servers:
-            result[protocol] = servers
-
-    return result
+    translated = {
+        ARVpnProtocol.WIREGUARD: wireguard.translate(data),
+        ARVpnProtocol.OPENVPN: openvpn.translate(data, identity),
+    }
+    return {
+        protocol: servers
+        for protocol, servers in translated.items()
+        if servers
+    }
 
 
 ARCallReg.register_source(

@@ -195,6 +195,7 @@ class ARNvramType(ARDataType):
     VPN_SERVER_RENEG = "vpn_server_reneg"
     VPN_SERVER_RGW = "vpn_server_rgw"
     VPN_SERVER_SN = "vpn_server_sn"
+    VPN_SERVER_START = "vpn_serverx_start"
     VPN_SERVER_TLS_KEYSIZE = "vpn_server_tls_keysize"
     VPN_SERVER_UNIT = "vpn_server_unit"
     WGC_ENABLE = "wgc_enable"

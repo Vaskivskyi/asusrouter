@@ -9,6 +9,7 @@ import pytest
 
 from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.firmware import ARFirmware
 from asusrouter.modules.vpn.enums import ARVpnProtocol, ARVpnServerField
 from asusrouter.modules.vpn.server.openvpn import CLIENT_STATUS_KEY
 from asusrouter.modules.vpn.server.source import (
@@ -18,6 +19,7 @@ from asusrouter.modules.vpn.server.source import (
     translate_state,
 )
 from asusrouter.registry import ARCallableRegistry as ARCallReg
+from tests.helpers import make_identity
 
 
 class TestGetState:
@@ -60,6 +62,21 @@ class TestGetState:
         assert result[CLIENT_STATUS_KEY] == (
             "<vpnserver>\n1.2.3.4:5 10.0.0.2 alice\n</vpnserver>"
         )
+
+    async def test_ovpn_merlin_start_list(self) -> None:
+        """On Merlin the start list decides on the status fetch."""
+
+        callback = AsyncMock(
+            return_value={"VPNServer_enable": "1", "vpn_serverx_start": ""}
+        )
+        identity = make_identity(
+            firmware=ARFirmware.from_nvram("3.0.0.4", "388.8", "2")
+        )
+        await fetch_state(
+            callback, ARVpnServerSourceUniversal, identity=identity
+        )
+
+        assert callback.call_count == 1
 
     async def test_non_dict_response(self) -> None:
         """A non-dict response is returned untouched, no extra call."""

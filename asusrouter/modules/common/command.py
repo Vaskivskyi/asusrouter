@@ -150,6 +150,7 @@ class ARService(FromStrMixin, StrEnum):
     VPN_ROUTING_START = "start_vpnrouting"  # unit suffix, no space
 
     # VPN server
+    OPENVPN_SERVER_RESTART = "restart_vpnserver"  # unit suffix, no space
     OPENVPN_SERVER_START = "start_vpnserver"  # unit suffix, no space
     OPENVPN_SERVER_STOP = "stop_vpnserver"
     VPN_SERVER_RESTART = "restart_vpnd"  # vpnd, legacy servers
