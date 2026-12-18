@@ -31,6 +31,11 @@ class ARDataSource(ARKeyedMixin):
     def __init__(self) -> None:
         """Initialize the data source."""
 
+    def __str__(self) -> str:
+        """Readable name of the source, for messages."""
+
+        return type(self).__name__
+
 
 class ARTargetedSource(ARDataSource):
     """Data source for an optional device, keyed by its MAC.
@@ -62,6 +67,12 @@ class ARTargetedSource(ARDataSource):
         """Key by the target MAC."""
 
         return (self._target,)
+
+    def __str__(self) -> str:
+        """Readable name of the source with its target, if any."""
+
+        name = type(self).__name__
+        return name if self._target is None else f"{name} {self._target}"
 
 
 async def async_fetch_source(
