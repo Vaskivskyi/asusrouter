@@ -135,6 +135,11 @@ def test_is_true_in_dict(
                 "get_clientlist_from_json_database": "",
             },
         ),
+        # Merlin 3006.102.10 leaves the last array unclosed
+        (
+            '{"conn_stats_arr":["1","2"],"cpu_stats_arr":["0.75", "0.62"}',
+            {"conn_stats_arr": ["1", "2"], "cpu_stats_arr": ["0.75", "0.62"]},
+        ),
         # A properly wrapped get_clientlist is left untouched
         (
             (
