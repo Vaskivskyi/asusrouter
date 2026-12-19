@@ -522,6 +522,11 @@ def process_vpnc(  # noqa: C901, PLR0912
             if len(part) < 7:  # noqa: PLR2004
                 continue
             vpnc_id = safe_int(part[6])
+            # VPN Fusion labels NordVPN WireGuard slots by provider.
+            # Keep the original client list unchanged for router writes.
+            if part[1] == "NordVPN":
+                part[1] = AsusVPNType.WIREGUARD.value
+                part[3] = part[4] = ""
             vpnc[vpnc_id] = {
                 "type": (
                     AsusVPNType(part[1])

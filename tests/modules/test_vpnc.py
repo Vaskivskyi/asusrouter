@@ -6,6 +6,7 @@ from unittest import mock
 import pytest
 
 from asusrouter.modules.data import AsusData, AsusDataState
+from asusrouter.modules.endpoint.hook import process_vpnc
 from asusrouter.modules.led import AsusLED
 from asusrouter.modules.openvpn import AsusOVPNClient
 from asusrouter.modules.vpnc import (
@@ -468,3 +469,49 @@ def test_find_vpnc_unit(
 
     # Check the result
     assert result == expected_result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("slot", "position", "state", "service"),
+    [
+        (5, 0, AsusWireGuardClient.ON, "restart_vpnc"),
+        (4, 1, AsusWireGuardClient.OFF, "stop_vpnc"),
+    ],
+)
+async def test_nordvpn_fusion_toggle(
+    slot: int, position: int, state: AsusWireGuardClient, service: str
+) -> None:
+    """Target the NordVPN row by WireGuard slot and preserve provider data."""
+
+    rows = ["first>NordVPN>5>user>secret>0>5", "second>NordVPN>4>>>1>6"]
+    vpn, raw = process_vpnc(
+        {
+            "vpnc_clientlist": "<".join(rows),
+            "get_vpnc_status": "2>0>6<5>0>5",
+        }
+    )
+    clients = vpn[AsusVPNType.WIREGUARD]
+    assert clients[4]["state"] == AsusVPNC.CONNECTED
+    assert clients[5]["state"] == AsusVPNC.DISCONNECTED
+    assert not clients[5]["login"]
+    assert not clients[5]["password"]
+    callback = mock.AsyncMock(return_value=True)
+    assert await set_state_other(
+        callback,
+        state,
+        id=slot,
+        router_state={
+            AsusData.VPNC: AsusDataState(vpn),
+            AsusData.VPNC_CLIENTLIST: AsusDataState(raw),
+        },
+    )
+    fields = rows[position].split(">")
+    fields[5] = str(state.value)
+    rows[position] = ">".join(fields)
+    callback.assert_awaited_once_with(
+        service=service,
+        arguments={"vpnc_unit": position, "vpnc_clientlist": "<".join(rows)},
+        apply=True,
+        expect_modify=False,
+    )
