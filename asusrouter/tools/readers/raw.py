@@ -29,6 +29,9 @@ _JSON_CLIENTLIST = re.compile(
     re.DOTALL,
 )
 
+# Merlin 3006.102.10 closes the last array of sysinfo with `}` only
+_JSON_UNCLOSED_ARRAY = re.compile(r"(\[[^\[\]{}]*?)\s*(\}\s*)$")
+
 # Consider a 200 with redirect meta-refresh as a bounce page, not real data
 _HTML_REDIRECT = re.compile(
     r"""http-equiv\s*=\s*["']?\s*refresh""", re.IGNORECASE
@@ -71,6 +74,9 @@ def read_json_content(content: str | None) -> dict[str, Any]:
 
     # Handle keys without values
     content = _JSON_EMPTY_VALUE.sub(r": null\1", content)
+
+    # Close an array cut short by the end of the object
+    content = _JSON_UNCLOSED_ARRAY.sub(r"\1]\2", content)
 
     # Rewrap an unwrapped get_clientlist value
     content = _JSON_CLIENTLIST.sub(r"\1{\2}\3", content)
