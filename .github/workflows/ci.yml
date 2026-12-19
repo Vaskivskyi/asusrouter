@@ -12,15 +12,8 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "readme/**"
+  # Every pull request: the checks are required to merge
   pull_request:
-    paths:
-      - "**/*.py"
-      - "tests/**/*.py"
-      - "pyproject.toml"
-      - "uv.lock"
-      - ".github/workflows/**"
-      - ".github/dependabot.yml"
-      - "readme/**"
   schedule:
     - cron: "0 0 * * *"
 
