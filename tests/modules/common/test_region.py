@@ -18,6 +18,8 @@ class TestTranslateRegion:
 
         assert translate_region("US/01") == (ARRegion.US, 1)
         assert translate_region("EU/02") == (ARRegion.EU, 2)
+        assert translate_region("UK/01") == (ARRegion.UK, 1)
+        assert translate_region("U2/01") == (ARRegion.U2, 1)
 
     @pytest.mark.parametrize(
         ("code", "region"),

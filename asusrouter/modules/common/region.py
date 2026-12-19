@@ -24,18 +24,28 @@ class ARRegion(FromStrMixin, StrEnum):
 
     # ASUS territory / SKU codes (from `in_territory_code`)
     AA = "aa"
+    AP = "ap"
+    AQ = "aq"
+    AU = "au"
+    CA = "ca"
     CH = "ch"
     CN = "cn"
     CT = "ct"
+    CX = "cx"
     EU = "eu"
     GD = "gd"
+    HK = "hk"
+    ID = "id"
+    JP = "jp"
     KR = "kr"
     OP = "op"
     RU = "ru"
     SG = "sg"
     TC = "tc"
     TW = "tw"
+    U2 = "u2"
     UA = "ua"
+    UK = "uk"
     US = "us"
 
 
