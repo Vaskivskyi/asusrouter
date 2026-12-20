@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 from unittest.mock import ANY, AsyncMock, Mock
 
 import pytest
@@ -28,17 +28,38 @@ from asusrouter.modules.source import (
     ARDataStateStatic,
     ARDataTypeGeneric,
 )
+from asusrouter.modules.system_status import ARSystemStatusSource
+from asusrouter.modules.traffic import ARTrafficInterfaceSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from tests.helpers import (
+    TCONST_HOST,
+    TCONST_PASS,
+    TCONST_USER,
     BindStateFactory,
     MakeStateFactory,
     assert_state_not_updated,
     assert_state_updated,
 )
 
+_S = TypeVar("_S", bound=ARDataSource)
+
 
 class _AltSource(ARDataSource):
     """A distinct source type (sources are equal by exact type)."""
+
+
+def _stored_copies(router: AsusRouter, source: _S) -> tuple[_S, _S]:
+    """Store one source in two routers and return both stored copies."""
+
+    other = AsusRouter(
+        hostname=TCONST_HOST, username=TCONST_USER, password=TCONST_PASS
+    )
+    for item in (router, other):
+        item._create_data_state(ARDataCollection([source]))
+    return (
+        cast(_S, router._data_states[source].source),
+        cast(_S, other._data_states[source].source),
+    )
 
 
 @pytest.fixture
@@ -99,6 +120,44 @@ class TestCreateDataState:
         assert router._data_states[existing] is sentinel
         new_state = router._data_states[new_source]
         assert isinstance(new_state, ARDataStateDynamic)
+
+    def test_copies_equal_sources(self, router: AsusRouter) -> None:
+        """Every default source is stored as an equal copy."""
+
+        sources = router._default_sources()
+        router._create_data_state(ARDataCollection(sources))
+
+        for source in sources:
+            stored = router._data_states[source].source
+            assert stored is not source
+            assert stored == source
+            assert hash(stored) == hash(source)
+
+    def test_keeps_cpu_counters_per_router(self, router: AsusRouter) -> None:
+        """A shared system status source keeps cpu counters per router."""
+
+        shared = ARSystemStatusSource()
+        first, second = _stored_copies(router, shared)
+
+        first.stash_cpu({1: (100, 50)})
+
+        assert second.stash_cpu({1: (200, 80)}) is None
+        assert shared.stash_cpu({}) is None
+
+    def test_keeps_interface_state_per_router(
+        self, router: AsusRouter
+    ) -> None:
+        """A shared interface source keeps repeated names per router."""
+
+        shared = ARTrafficInterfaceSource()
+        first, second = _stored_copies(router, shared)
+        now = datetime.now(UTC)
+
+        first.pick({"eth0": [{"rx": 1}, {"rx": 2}]}, now, {})
+
+        assert second.pick({"eth0": [{"rx": 3}]}, now, {}) == {
+            "eth0": {"rx": 3}
+        }
 
 
 class TestCommitState:
