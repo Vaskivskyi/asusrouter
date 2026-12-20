@@ -3,18 +3,15 @@ name: Auto Label
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
-  issues:
-    types: [opened, edited]
 
 concurrency:
-  group: auto-label-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: auto-label-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   label-pr:
     name: Label PR
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request_target'
 
     permissions:
       contents: read
@@ -79,115 +76,3 @@ jobs:
                 });
               } catch (e) {}
             }
-
-  label-issue:
-    name: Label Issue
-    runs-on: ubuntu-latest
-    if: github.event_name == 'issues'
-
-    permissions:
-      contents: read
-
-    steps:
-      - name: Generate bot token
-        id: bot-token
-        uses: actions/create-github-app-token@v3.4.0
-        with:
-          client-id: ${{ secrets.AR_APP_ID }}
-          private-key: ${{ secrets.AR_APP_KEY }}
-
-      - name: Assign maintainer
-        if: github.event.action == 'opened'
-        uses: actions/github-script@v9
-        with:
-          github-token: ${{ steps.bot-token.outputs.token }}
-          script: |
-            await github.rest.issues.addAssignees({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.payload.issue.number,
-              assignees: ['vaskivskyi'],
-            });
-
-      - name: Label by keywords
-        uses: actions/github-script@v9
-        with:
-          github-token: ${{ steps.bot-token.outputs.token }}
-          script: |
-            const issue = context.payload.issue;
-            const text = `${issue.title} ${issue.body || ''}`.toLowerCase();
-            const current = issue.labels.map(l => l.name);
-
-            const rules = [
-              { label: 'bug',           pattern: /\b(bug|error|fail|broken|crash|not working|incorrect|regression)\b/ },
-              { label: 'enhancement',   pattern: /\b(feature|request|add|improve|enhancement|suggestion)\b/ },
-              { label: 'documentation', pattern: /\b(docs?|documentation|readme|typo|contributing)\b/ },
-              { label: 'question',      pattern: /\?|\b(how to|what is|why|question|help|clarify)\b/ },
-            ];
-
-            const toAdd = rules
-              .filter(r => r.pattern.test(text) && !current.includes(r.label))
-              .map(r => r.label);
-
-            if (toAdd.length) {
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                labels: toAdd,
-              });
-            }
-
-      - name: Label by device model
-        uses: actions/github-script@v9
-        with:
-          github-token: ${{ steps.bot-token.outputs.token }}
-          script: |
-            const issue = context.payload.issue;
-
-            const { data: currentLabels } = await github.rest.issues.listLabelsOnIssue({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: issue.number,
-            });
-            const labelNames = currentLabels.map(l => l.name);
-
-            if (!labelNames.includes('bug') && !labelNames.includes('device-report')) return;
-
-            const body = (issue.body || '').replace(/\r/g, '');
-
-            // Text of a form section, up to the next heading
-            const section = (name) => {
-              const match = body.match(new RegExp(`### ${name}\\s*\\n+([\\s\\S]*?)(?=\\n### |$)`));
-              const text = match ? match[1].trim() : '';
-              return text === '_No response_' ? '' : text;
-            };
-
-            // The router, then one AiMesh node per line (model first)
-            const models = new Set();
-            const router = section('Device model').split('\n')[0].trim();
-            if (router) models.add(router);
-            for (const line of section('AiMesh nodes').split('\n')) {
-              const model = line.replace(/^[-*\s]+/, '').split(/[,;]/)[0].trim();
-              if (model) models.add(model);
-            }
-            if (!models.size) return;
-
-            const labels = [...models].map((model) => `device: ${model}`);
-            for (const name of labels) {
-              try {
-                await github.rest.issues.createLabel({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  name,
-                  color: 'ededed',
-                });
-              } catch (e) {}
-            }
-
-            await github.rest.issues.addLabels({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: issue.number,
-              labels,
-            });
