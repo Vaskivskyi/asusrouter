@@ -15,6 +15,8 @@ const COLORS = {
 const COMMAND = /^\s*\/model-correct\b/m;
 const MAINTAINER = 'vaskivskyi';
 const MARKER = '<!-- ar-device-check -->';
+// Answers that name no device
+const PLACEHOLDER = /^(n\/?a|none|no|unknown|-+)$/i;
 const PREFIX = 'device: ';
 const REGISTRY_URL = 'https://asusrouter.vaskivskyi.com/devices.json';
 const REVIEW = 'device-review';
@@ -96,13 +98,15 @@ const labelStyle = (device) => {
 
 // Router, then one AiMesh node per line; null without a device form
 const modelsOf = (body) => {
-  if (!/### Device model/i.test(body || '')) return null;
+  if (!/### (Your )?device model/i.test(body || '')) return null;
   const models = [];
-  const router = section(body, 'Device model').split('\n')[0].trim();
-  if (router) models.push(router);
+  // The older bug form asks for `Your device model`
+  const device = section(body, 'Device model') || section(body, 'Your device model');
+  const router = device.split('\n')[0].trim();
+  if (router && !PLACEHOLDER.test(router)) models.push(router);
   for (const line of section(body, 'AiMesh nodes').split('\n')) {
     const model = line.replace(/^[-*\s]+/, '').split(/[,;]/)[0].trim();
-    if (model) models.push(model);
+    if (model && !PLACEHOLDER.test(model)) models.push(model);
   }
   return models;
 };
@@ -144,7 +148,7 @@ class Registry {
       text,
       // Notes after the model: `BD4 (3 nodes)`
       text.replace(/\(.*$/, ''),
-      text.replace(/[+,;/&].*$/, ''),
+      text.replace(/[+,;/&|].*$/, ''),
     ];
     for (const attempt of tries) {
       const key = normalize(attempt);
