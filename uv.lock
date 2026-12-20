@@ -263,7 +263,7 @@ wheels = [
 
 [[package]]
 name = "asusrouter"
-version = "2.0.0b1"
+version = "2.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
