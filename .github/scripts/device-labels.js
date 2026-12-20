@@ -50,8 +50,9 @@ const ensureLabel = async (github, repo, name, style, cache) => {
   if (cache.has(name)) return;
   try {
     const { data } = await github.rest.issues.getLabel({ ...repo, name });
-    if (data.color !== style.color || (data.description || '') !== style.description) {
-      await github.rest.issues.updateLabel({ ...repo, name, ...style });
+    // Label names ignore case: a match in other case is renamed
+    if (data.name !== name || data.color !== style.color || (data.description || '') !== style.description) {
+      await github.rest.issues.updateLabel({ ...repo, name: data.name, new_name: name, ...style });
     }
   } catch (e) {
     if (e.status !== 404) throw e;
@@ -129,6 +130,7 @@ class Registry {
     }
     for (const key of taken) this.byKey.delete(key);
     this.labels = new Set(this.devices.map(labelOf));
+    this.byLower = new Map([...this.labels].map((label) => [label.toLowerCase(), label]));
   }
 
   static async load() {
@@ -142,7 +144,7 @@ class Registry {
       text,
       // Notes after the model: `BD4 (3 nodes)`
       text.replace(/\(.*$/, ''),
-      text.replace(/[+,;/].*$/, ''),
+      text.replace(/[+,;/&].*$/, ''),
     ];
     for (const attempt of tries) {
       const key = normalize(attempt);
@@ -160,6 +162,11 @@ class Registry {
   isDeviceLabel(name) {
     return this.labels.has(name);
   }
+
+  // The registry label of a name in any case, or undefined
+  labelLike(name) {
+    return this.byLower.get(name.toLowerCase());
+  }
 }
 
 // One-off: never comments, never removes a registry label
@@ -171,6 +178,16 @@ const relabelAll = async ({ github, context, core, registry, dryRun }) => {
   };
 
   const labels = await github.paginate(github.rest.issues.listLabelsForRepo, { ...repo, per_page: 100 });
+  // Label names ignore case: rename, never delete, a registry label in other case
+  for (const label of labels) {
+    const target = registry.labelLike(label.name);
+    if (!target || target === label.name) continue;
+    const style = labelStyle(registry.matchLabel(target));
+    await act(`rename ${label.name} -> ${target}`, () =>
+      github.rest.issues.updateLabel({ ...repo, name: label.name, new_name: target, ...style }),
+    );
+    Object.assign(label, { name: target, ...style });
+  }
   // Non-registry `device: ` labels and bare model labels
   const isOld = (name) =>
     !registry.isDeviceLabel(name) &&
@@ -183,7 +200,7 @@ const relabelAll = async ({ github, context, core, registry, dryRun }) => {
   const issues = await github.paginate(github.rest.issues.listForRepo, { ...repo, state: 'all', per_page: 100 });
   for (const issue of issues) {
     if (issue.pull_request) continue;
-    const current = issue.labels.map((l) => l.name);
+    const current = issue.labels.map((l) => registry.labelLike(l.name) || l.name);
     if (current.includes(REVIEW)) continue;
 
     const wanted = new Map();
