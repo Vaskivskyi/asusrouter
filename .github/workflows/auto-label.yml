@@ -156,29 +156,42 @@ jobs:
 
             if (!labelNames.includes('bug') && !labelNames.includes('device-report')) return;
 
-            const body = issue.body || '';
-            const match = body.match(/### Device model\s*\n+([^\n#]+)/);
-            if (!match) return;
+            const body = (issue.body || '').replace(/\r/g, '');
 
-            const model = match[1].trim();
-            if (!model || model === '_No response_') return;
+            // Text of a form section, up to the next heading
+            const section = (name) => {
+              const match = body.match(new RegExp(`### ${name}\\s*\\n+([\\s\\S]*?)(?=\\n### |$)`));
+              const text = match ? match[1].trim() : '';
+              return text === '_No response_' ? '' : text;
+            };
 
-            const labelName = `device: ${model}`;
+            // The router, then one AiMesh node per line (model first)
+            const models = new Set();
+            const router = section('Device model').split('\n')[0].trim();
+            if (router) models.add(router);
+            for (const line of section('AiMesh nodes').split('\n')) {
+              const model = line.replace(/^[-*\s]+/, '').split(/[,;]/)[0].trim();
+              if (model) models.add(model);
+            }
+            if (!models.size) return;
 
-            try {
-              await github.rest.issues.createLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                name: labelName,
-                color: 'ededed',
-              });
-            } catch (e) {}
+            const labels = [...models].map((model) => `device: ${model}`);
+            for (const name of labels) {
+              try {
+                await github.rest.issues.createLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  name,
+                  color: 'ededed',
+                });
+              } catch (e) {}
+            }
 
             await github.rest.issues.addLabels({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: issue.number,
-              labels: [labelName],
+              labels,
             });
 
   assign-discussion:
