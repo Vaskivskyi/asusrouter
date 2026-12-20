@@ -44,15 +44,7 @@ async def _fetch_modern_one(
     if not isinstance(counts, list) or not counts:
         return None
 
-    # A refresh can momentarily report 0; fall back one point only
-    last = raw_to_int(counts[-1])
-    if last == 0:
-        prev_point = counts[-2:-1]
-        prev = raw_to_int(prev_point[0]) if prev_point else None
-        if prev:
-            return prev
-
-    return last
+    return raw_to_int(counts[-1])
 
 
 def _target_macs(
@@ -119,13 +111,23 @@ async def fetch_state(
         return ARClientsCount()
 
     # Only a known missing `conndiag` skips the CGI (a certain 404); unknown
-    # support still tries it, an empty reply falls back below
+    # support still tries it
+    diag: dict[MacAddress, int] = {}
     if support_value(identity.support, ARSupportType.DIAGNOSTICS) is not False:
-        modern = await _fetch_modern(callback, macs)
-        if modern:
-            return ARClientsCount(nodes=modern)
+        diag = await _fetch_modern(callback, macs)
 
-    return ARClientsCount(nodes=await _fetch_legacy(fetch_data_callback, macs))
+    # A node without a non-zero diagnostics count is counted from the client
+    # list: some nodes keep reporting zero while clients are connected
+    pending = [mac for mac in macs if not diag.get(mac)]
+    listed = (
+        await _fetch_legacy(fetch_data_callback, pending) if pending else {}
+    )
+
+    # Client list wins for pending nodes; without it a diagnostics zero stays
+    counts = {**diag, **listed}
+    return ARClientsCount(
+        nodes={mac: counts[mac] for mac in macs if mac in counts}
+    )
 
 
 ARCallReg.register_source(ARClientsCountSource, fetch_state=fetch_state)

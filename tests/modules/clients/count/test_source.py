@@ -144,14 +144,14 @@ class TestModern:
         ("counts", "expected"),
         [
             ([20, 21, 22], 22),
-            ([20, 0], 20),
-            ([20, 0, 0], 0),
+            ([0, 5], 5),
+            ([20, 0], 0),
             ([0], 0),
         ],
-        ids=["newest", "zero-falls-back", "two-zeros", "lone-zero"],
+        ids=["newest", "after-zero", "trailing-zero", "lone-zero"],
     )
     async def test_points(self, counts: list[int], expected: int) -> None:
-        """The newest point wins; a single trailing zero falls back once."""
+        """The newest point wins; a zero stays without the client list."""
 
         callback = AsyncMock(return_value={"count": counts})
 
@@ -162,18 +162,21 @@ class TestModern:
         assert result.nodes == {MacAddress(_NODE): expected}
 
     async def test_all_nodes_queried(self) -> None:
-        """Every known node is queried and returned."""
+        """Every known node is queried, the client list is not needed."""
 
         callback = AsyncMock(return_value={"count": [7]})
+        fetch_data_callback = AsyncMock()
 
         result = await fetch_state(
             callback,
             ARClientsCountSource(),
             identity=_identity(nodes=(_ROUTER, _NODE)),
+            fetch_data_callback=fetch_data_callback,
         )
 
         assert result.nodes == {MacAddress(_ROUTER): 7, MacAddress(_NODE): 7}
         assert callback.await_count == 2
+        fetch_data_callback.assert_not_awaited()
 
     async def test_no_macs_returns_empty(self) -> None:
         """With nothing to report the result is empty and no call is made."""
@@ -260,6 +263,78 @@ class TestLegacyFallback:
         )
 
         assert result == ARClientsCount()
+
+
+class TestPerNodeFallback:
+    """A node without a non-zero diagnostics count uses the client list."""
+
+    @staticmethod
+    def _diag(router: list[int], node: list[int]) -> AsyncMock:
+        """Answer the diagnostics per queried node."""
+
+        by_node = {
+            "AA%3ABB%3ACC%3A00%3A00%3A01": router,
+            "AA%3ABB%3ACC%3A00%3A00%3A02": node,
+        }
+
+        async def _answer(*, endpoint: AREndpoint, request: str) -> Any:
+            return {
+                "count": next(
+                    counts
+                    for mac, counts in by_node.items()
+                    if f"node_mac={mac}" in request
+                )
+            }
+
+        return AsyncMock(side_effect=_answer)
+
+    @pytest.mark.parametrize(
+        ("node_counts", "listed", "expected"),
+        [
+            pytest.param([0, 0], [_C1, _C2], 2, id="zero-uses-list"),
+            pytest.param([7, 0], [_C1], 1, id="trailing-zero-uses-list"),
+            pytest.param([], [_C1], 1, id="no-points-uses-list"),
+            pytest.param([0], [], 0, id="really-empty"),
+        ],
+    )
+    async def test_node_falls_back(
+        self, node_counts: list[int], listed: list[str], expected: int
+    ) -> None:
+        """Only the node without a count falls back; the router keeps diag."""
+
+        fetch_data_callback = AsyncMock(
+            return_value={
+                ARClientsSourceUniversal: {
+                    mac: _client(mac, node=_NODE) for mac in listed
+                }
+            }
+        )
+
+        result = await fetch_state(
+            self._diag([16], node_counts),
+            ARClientsCountSource(),
+            identity=_identity(nodes=(_ROUTER, _NODE)),
+            fetch_data_callback=fetch_data_callback,
+        )
+
+        assert result.nodes == {
+            MacAddress(_ROUTER): 16,
+            MacAddress(_NODE): expected,
+        }
+        assert result.total == 16 + expected
+        fetch_data_callback.assert_awaited_once_with(ARClientsSourceUniversal)
+
+    async def test_zero_kept_without_list(self) -> None:
+        """A diagnostics zero stays when the client list is unavailable."""
+
+        result = await fetch_state(
+            self._diag([16], [0]),
+            ARClientsCountSource(),
+            identity=_identity(nodes=(_ROUTER, _NODE)),
+            fetch_data_callback=AsyncMock(return_value=None),
+        )
+
+        assert result.nodes == {MacAddress(_ROUTER): 16, MacAddress(_NODE): 0}
 
 
 class TestDiagnosticsGate:
