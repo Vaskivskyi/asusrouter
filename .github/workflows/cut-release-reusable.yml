@@ -133,10 +133,16 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
         run: |
-          # One commit on top of main with the tree of the tag, so it never conflicts
+          # One commit on top of main with the tree of the tag, so it never conflicts.
+          # Made through the API, so GitHub signs it, as main requires
           BRANCH="release/$VERSION"
-          COMMIT=$(git commit-tree "refs/tags/$VERSION^{tree}" -p origin/main -m "$VERSION")
-          git push origin "$COMMIT:refs/heads/$BRANCH"
+          COMMIT=$(gh api "repos/${{ github.repository }}/git/commits" \
+            -f message="$VERSION" \
+            -f tree="$(git rev-parse "refs/tags/$VERSION^{tree}")" \
+            -f "parents[]=$(git rev-parse origin/main)" \
+            --jq .sha)
+          gh api "repos/${{ github.repository }}/git/refs" \
+            -f ref="refs/heads/$BRANCH" -f sha="$COMMIT" >/dev/null
           gh pr create --repo "${{ github.repository }}" --base main --head "$BRANCH" \
             --title "$VERSION" --body "Release $VERSION"
           # Merge directly where main requires nothing to wait for
