@@ -5,11 +5,9 @@ on:
     types: [opened, synchronize, reopened]
   issues:
     types: [opened, edited]
-  discussion:
-    types: [created]
 
 concurrency:
-  group: auto-label-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.event.discussion.number }}
+  group: auto-label-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: true
 
 jobs:
@@ -192,37 +190,4 @@ jobs:
               repo: context.repo.repo,
               issue_number: issue.number,
               labels,
-            });
-
-  assign-discussion:
-    name: Assign Discussion
-    runs-on: ubuntu-latest
-    if: github.event_name == 'discussion'
-
-    permissions:
-      contents: read
-
-    steps:
-      - name: Generate bot token
-        id: bot-token
-        uses: actions/create-github-app-token@v3.4.0
-        with:
-          client-id: ${{ secrets.AR_APP_ID }}
-          private-key: ${{ secrets.AR_APP_KEY }}
-
-      - name: Assign maintainer
-        uses: actions/github-script@v9
-        with:
-          github-token: ${{ steps.bot-token.outputs.token }}
-          script: |
-            const { data: user } = await github.rest.users.getByUsername({ username: 'vaskivskyi' });
-            await github.graphql(`
-              mutation($assignableId: ID!, $assigneeIds: [ID!]!) {
-                addAssigneesToAssignable(input: { assignableId: $assignableId, assigneeIds: $assigneeIds }) {
-                  assignable { ... on Discussion { id } }
-                }
-              }
-            `, {
-              assignableId: context.payload.discussion.node_id,
-              assigneeIds: [user.node_id],
             });
