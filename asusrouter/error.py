@@ -6,66 +6,37 @@ from typing import Any
 
 import aiohttp
 
+from asusrouter.modules.common.access import ARAccessError
+
 
 class AsusRouterError(Exception):
     """Base class for errors in AsusRouter library."""
-
-    def __init__(
-        self, *args: Any, message: str | None = None, **_kwargs: Any
-    ) -> None:
-        """Initialise base error."""
-
-        super().__init__(*args, message)
-
-
-class AsusRouterDataError(AsusRouterError):
-    """Any error with received data."""
-
-
-class AsusRouterRequestFormatError(AsusRouterError):
-    """Request format error."""
-
-
-class AsusRouterConnectionError(
-    AsusRouterError, aiohttp.ClientConnectionError
-):
-    """Connection error."""
-
-
-class AsusRouterTimeoutError(AsusRouterError):
-    """Timeout error."""
-
-
-class AsusRouterSessionError(AsusRouterError):
-    """Session error."""
-
-
-class AsusRouterSSLCertificateError(AsusRouterError):
-    """SSL certificate error."""
 
 
 class AsusRouter404Error(AsusRouterError):
     """Page not found error."""
 
 
-class AsusRouterIdentityError(AsusRouterError):
-    """Identity error."""
-
-
 class AsusRouterAccessError(AsusRouterError):
-    """Access error."""
+    """Access error with the device access error code."""
+
+    def __init__(
+        self,
+        *args: Any,
+        error: ARAccessError = ARAccessError.UNKNOWN,
+        timeout: int | None = None,
+    ) -> None:
+        """Initialise access error."""
+
+        super().__init__(*args)
+        self.error = error
+        self.timeout = timeout  # seconds of a login lock, TRY_AGAIN only
 
 
-class AsusRouterLogoutError(AsusRouterError):
-    """Logout error."""
-
-
-class AsusRouterServiceError(AsusRouterError):
-    """Service error."""
-
-
-class AsusRouterNotImplementedError(AsusRouterError):
-    """Not implemented error."""
+class AsusRouterConnectionError(
+    AsusRouterError, aiohttp.ClientConnectionError
+):
+    """Connection error."""
 
 
 class AsusRouterFallbackError(AsusRouterError):
@@ -78,3 +49,19 @@ class AsusRouterFallbackForbiddenError(AsusRouterFallbackError):
 
 class AsusRouterFallbackLoopError(AsusRouterFallbackError):
     """Fallback loop error."""
+
+
+class AsusRouterLogoutError(AsusRouterError):
+    """Logout error."""
+
+
+class AsusRouterRequestFormatError(AsusRouterError):
+    """Request format error."""
+
+
+class AsusRouterSSLCertificateError(AsusRouterError):
+    """SSL certificate error."""
+
+
+class AsusRouterTimeoutError(AsusRouterError):
+    """Timeout error."""

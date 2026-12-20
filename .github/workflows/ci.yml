@@ -5,21 +5,15 @@ on:
     branches:
       - main
       - dev
+      - rc
     paths:
       - "**/*.py"
       - ".github/workflows/**"
       - "pyproject.toml"
-      - "setup.cfg"
-      - "requirements*.txt"
       - "uv.lock"
+      - "readme/**"
+  # Every pull request: the checks are required to merge
   pull_request:
-    paths:
-      - "**/*.py"
-      - "tests/**/*.py"
-      - "pyproject.toml"
-      - "setup.cfg"
-      - "requirements*.txt"
-      - "uv.lock"
   schedule:
     - cron: "0 0 * * *"
 
@@ -75,7 +69,7 @@ jobs:
         run: uv sync --all-groups
 
       - name: Run Ruff Format
-        run: uv run pre-commit run --hook-stage manual ruff-format --all-files --show-diff-on-failure
+        run: uv run prek run ruff-format --all-files --show-diff-on-failure
 
   ruff-check:
     name: Ruff Check
@@ -100,13 +94,64 @@ jobs:
         run: uv sync --all-groups
 
       - name: Run Ruff Check
-        run: uv run pre-commit run --hook-stage manual ruff-check --all-files --show-diff-on-failure
+        run: uv run prek run ruff-check --all-files --show-diff-on-failure
+
+  mypy:
+    name: Mypy
+    needs: prepare
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up UV and Python
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: 3.14
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Install the project
+        run: uv sync --all-groups
+
+      - name: Run Mypy
+        run: uv run prek run mypy --all-files
+
+  readme:
+    name: README
+    needs: prepare
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up UV and Python
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: 3.14
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Install the project
+        run: uv sync --all-groups
+
+      - name: Check README is up to date
+        run: uv run python scripts/build_readme.py --check
 
   unit-tests:
     name: Unit Tests
     needs:
       - ruff-format
       - ruff-check
+      - mypy
     runs-on: ubuntu-latest
 
     permissions:
@@ -131,7 +176,7 @@ jobs:
 
       - name: Run unit tests
         run: |
-          uv run pytest --cov=asusrouter --cov-report=xml:unit-tests-cov-${{ matrix.python-version }}.xml -k 'not test_devices'
+          uv run pytest --cov=asusrouter --cov-report=xml:unit-tests-cov-${{ matrix.python-version }}.xml
 
       - name: Upload coverage to artifacts
         uses: actions/upload-artifact@v7
@@ -139,49 +184,10 @@ jobs:
           name: unit-tests-cov-${{ matrix.python-version }}
           path: unit-tests-cov-${{ matrix.python-version }}.xml
 
-  device-tests:
-    name: Device Tests
-    needs:
-      - ruff-format
-      - ruff-check
-    runs-on: ubuntu-latest
-
-    permissions:
-      contents: read
-
-    strategy:
-      matrix:
-        python-version: [3.11, 3.12, 3.13, 3.14]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up UV and Python
-        uses: astral-sh/setup-uv@v7
-        with:
-          python-version: ${{ matrix.python-version }}
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Install the project
-        run: uv sync --all-groups
-
-      - name: Run real-data tests
-        run: |
-          uv run pytest tests/test_devices.py --cov=asusrouter --cov-report=xml:real-data-tests-cov-${{ matrix.python-version }}.xml --log-cli-level=INFO
-
-      - name: Upload coverage to artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: real-data-tests-cov-${{ matrix.python-version }}
-          path: real-data-tests-cov-${{ matrix.python-version }}.xml
-
   codecov:
     name: Codecov
-    needs: [unit-tests, device-tests]
+    needs: [unit-tests]
     runs-on: ubuntu-latest
-
-    if: ${{ github.actor != 'dependabot[bot]' }}
 
     permissions:
       contents: read
@@ -200,15 +206,9 @@ jobs:
           name: unit-tests-cov-${{ matrix.python-version }}
           path: .
 
-      - name: Download real-data-tests coverage from artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: real-data-tests-cov-${{ matrix.python-version }}
-          path: .
-
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: true
-          files: unit-tests-cov-${{ matrix.python-version }}.xml,real-data-tests-cov-${{ matrix.python-version }}.xml
+          files: unit-tests-cov-${{ matrix.python-version }}.xml

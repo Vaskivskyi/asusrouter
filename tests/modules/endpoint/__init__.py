@@ -1,1 +1,1 @@
-"""Tests for AsusRouter endpoint module."""
+"""Tests for endpoint module."""

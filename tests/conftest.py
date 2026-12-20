@@ -3,19 +3,27 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from asusrouter.asusrouter import AsusRouter
 from asusrouter.connection import Connection
+from asusrouter.modules.device import ARDeviceSourceUniversal
+from asusrouter.modules.firmware.version import ARFirmware
+from asusrouter.modules.source import ARDataSource, ARDataStateDynamic
 from tests.helpers import (
     TCONST_HOST,
     TCONST_PASS,
     TCONST_USER,
     AsyncPatch,
+    BindStateFactory,
     ConnectionFactory,
+    MakeStateFactory,
     SyncPatch,
+    UniversalMockPatcher,
+    make_identity,
 )
 
 
@@ -36,40 +44,6 @@ def connection_factory() -> ConnectionFactory:
     return _factory
 
 
-class UniversalMockPatcher:
-    """Universal mock patcher for async methods."""
-
-    def __init__(self) -> None:
-        """Initialize the UniversalMockPatcher."""
-
-        self.patches: list[Any] = []
-
-    def patch(
-        self,
-        obj: Any,
-        method_name: str,
-        side_effect: Any = None,
-        return_value: Any = None,
-        mock_type: type = AsyncMock,
-    ) -> AsyncMock | Mock:
-        """Patch a method on the provided object."""
-
-        patcher = patch.object(obj, method_name, new_callable=mock_type)
-        mock_method = patcher.start()
-        self.patches.append(patcher)
-        if side_effect is not None:
-            mock_method.side_effect = side_effect
-        elif return_value is not None:
-            mock_method.return_value = return_value
-        return mock_method
-
-    def stop(self) -> None:
-        """Stop all patches."""
-
-        for patcher in self.patches:
-            patcher.stop()
-
-
 @pytest.fixture
 def universal_mock() -> Generator[UniversalMockPatcher, None, None]:
     """Fixture for a universal mock patcher."""
@@ -81,7 +55,7 @@ def universal_mock() -> Generator[UniversalMockPatcher, None, None]:
 
 @pytest.fixture(name="async_connect")
 def mock_async_connect(
-    universal_mock: UniversalMockPatcher,  # noqa: F811
+    universal_mock: UniversalMockPatcher,
 ) -> AsyncPatch:
     """Fixture to patch the `async_connect` method."""
 
@@ -95,17 +69,17 @@ def mock_async_connect(
     return _patch
 
 
-@pytest.fixture(name="async_connect_with_lock")
-def mock_async_connect_with_lock(
-    universal_mock: UniversalMockPatcher,  # noqa: F811
+@pytest.fixture(name="login")
+def mock_login(
+    universal_mock: UniversalMockPatcher,
 ) -> AsyncPatch:
-    """Fixture to patch the `_async_connect_with_lock` method with a lock."""
+    """Fixture to patch the `_login` method."""
 
     def _patch(
         connection: Any, side_effect: Any = None, return_value: Any = None
     ) -> AsyncMock:
         return universal_mock.patch(
-            connection, "_async_connect_with_lock", side_effect, return_value
+            connection, "_login", side_effect, return_value
         )
 
     return _patch
@@ -113,15 +87,15 @@ def mock_async_connect_with_lock(
 
 @pytest.fixture(name="fallback")
 def mock_fallback(
-    universal_mock: UniversalMockPatcher,  # noqa: F811
+    universal_mock: UniversalMockPatcher,
 ) -> AsyncPatch:
-    """Fixture to patch the `_fallback` method."""
+    """Fixture to patch the `_apply_fallback` method."""
 
     def _patch(
         connection: Any, side_effect: Any = None, return_value: Any = None
     ) -> AsyncMock:
         return universal_mock.patch(
-            connection, "_fallback", side_effect, return_value
+            connection, "_apply_fallback", side_effect, return_value
         )
 
     return _patch
@@ -129,23 +103,28 @@ def mock_fallback(
 
 @pytest.fixture(name="log_request")
 def mock_log_request(
-    universal_mock: UniversalMockPatcher,  # noqa: F811
+    universal_mock: UniversalMockPatcher,
 ) -> SyncPatch:
-    """Fixture to patch the `_log_request` method."""
+    """Fixture to patch the module-level `_log_request` function."""
 
     def _patch(
         connection: Any, side_effect: Any = None, return_value: Any = None
     ) -> Mock:
-        return universal_mock.patch(
-            connection, "_log_request", side_effect, return_value, Mock
-        )
+        patcher = patch("asusrouter.connection._log_request")
+        mock = patcher.start()
+        universal_mock.patches.append(patcher)
+        if side_effect is not None:
+            mock.side_effect = side_effect
+        elif return_value is not None:
+            mock.return_value = return_value
+        return mock
 
     return _patch
 
 
 @pytest.fixture(name="make_request")
 def mock_make_request(
-    universal_mock: UniversalMockPatcher,  # noqa: F811
+    universal_mock: UniversalMockPatcher,
 ) -> AsyncPatch:
     """Fixture to patch the `_make_request` method."""
 
@@ -161,7 +140,7 @@ def mock_make_request(
 
 @pytest.fixture(name="new_session")
 def mock_new_session(
-    universal_mock: UniversalMockPatcher,  # noqa: F811
+    universal_mock: UniversalMockPatcher,
 ) -> SyncPatch:
     """Fixture to patch the `_new_session` method."""
 
@@ -169,39 +148,23 @@ def mock_new_session(
         connection: Any, side_effect: Any = None, return_value: Any = None
     ) -> Mock:
         return universal_mock.patch(
-            connection, "_new_session", side_effect, return_value, Mock
+            connection, "_create_session", side_effect, return_value, Mock
         )
 
     return _patch
 
 
-@pytest.fixture(name="payload_for_logging")
-def mock_payload_for_logging(
-    universal_mock: UniversalMockPatcher,  # noqa: F811
+@pytest.fixture(name="reset_auth")
+def mock_reset_auth(
+    universal_mock: UniversalMockPatcher,
 ) -> SyncPatch:
-    """Fixture to patch the `_payload_for_logging` method."""
+    """Fixture to patch the `reset_auth` method."""
 
     def _patch(
         connection: Any, side_effect: Any = None, return_value: Any = None
     ) -> Mock:
         return universal_mock.patch(
-            connection, "_payload_for_logging", side_effect, return_value, Mock
-        )
-
-    return _patch
-
-
-@pytest.fixture(name="reset_connection")
-def mock_reset_connection(
-    universal_mock: UniversalMockPatcher,  # noqa: F811
-) -> SyncPatch:
-    """Fixture to patch the `reset_connection` method."""
-
-    def _patch(
-        connection: Any, side_effect: Any = None, return_value: Any = None
-    ) -> Mock:
-        return universal_mock.patch(
-            connection, "reset_connection", side_effect, return_value, Mock
+            connection, "reset_auth", side_effect, return_value, Mock
         )
 
     return _patch
@@ -209,7 +172,7 @@ def mock_reset_connection(
 
 @pytest.fixture(name="send_request")
 def mock_send_request(
-    universal_mock: UniversalMockPatcher,  # noqa: F811
+    universal_mock: UniversalMockPatcher,
 ) -> AsyncPatch:
     """Fixture to patch the `_send_request` method."""
 
@@ -221,3 +184,84 @@ def mock_send_request(
         )
 
     return _patch
+
+
+@pytest.fixture
+def router() -> AsusRouter:
+    """Provide a fresh AsusRouter instance for each test."""
+
+    return AsusRouter(
+        hostname=TCONST_HOST,
+        username=TCONST_USER,
+        password=TCONST_PASS,
+    )
+
+
+@pytest.fixture
+def identified_router(router: AsusRouter) -> AsusRouter:
+    """Router with a complete device identity."""
+
+    identity = make_identity(
+        model="RT-AX88U",
+        firmware=ARFirmware(
+            major=(3, 0, 0, 4), minor=388, build=24762, revision=1
+        ),
+    )
+    router._data_states[ARDeviceSourceUniversal] = Mock(content=identity)
+    return router
+
+
+@pytest.fixture
+def source() -> ARDataSource:
+    """Provide a fresh data source for each test."""
+
+    return ARDataSource()
+
+
+@pytest.fixture
+def make_state() -> MakeStateFactory:
+    """Create a state object with mocked update behavior."""
+
+    def _make_state(
+        source: ARDataSource,
+        caller: Any = None,
+        translator: Any = None,
+        caller_multi: bool = False,
+        translator_multi: bool = False,
+    ) -> ARDataStateDynamic:
+        state = ARDataStateDynamic(source)
+        cast(Any, state).update = Mock()
+        state.state_caller = caller
+        state.state_caller_multi = caller_multi
+        state.translate_caller = translator
+        state.translate_caller_multi = translator_multi
+        return state
+
+    return _make_state
+
+
+@pytest.fixture
+def bind_state(
+    router: AsusRouter,
+    make_state: MakeStateFactory,
+) -> BindStateFactory:
+    """Create a state and bind it to the router."""
+
+    def _bind_state(
+        source: ARDataSource,
+        caller: Any = None,
+        translator: Any = None,
+        caller_multi: bool = False,
+        translator_multi: bool = False,
+    ) -> ARDataStateDynamic:
+        state = make_state(
+            source,
+            caller=caller,
+            translator=translator,
+            caller_multi=caller_multi,
+            translator_multi=translator_multi,
+        )
+        router._data_states[source] = state
+        return state
+
+    return _bind_state

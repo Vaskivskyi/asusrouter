@@ -1,6 +1,9 @@
 ### Python
 
 __pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
 
 dist/
 *.egg-info
@@ -17,5 +20,18 @@ pytest/
 local_test*.py
 local/
 
+# Default data dump output
+dumps/
+
+# Default device probe output
+probes/
+
 # VS Code
 .vscode/launch.json
+.vscode/settings.json
+
+# Work-in-progress files
+__test*.py
+
+# Claude Code local settings
+.claude/settings.local.json

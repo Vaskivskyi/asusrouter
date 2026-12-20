@@ -1,26 +1,25 @@
 """Constants module for AsusRouter."""
 
+from __future__ import annotations
+
 from enum import IntEnum, StrEnum
+from typing import Final
 
 from asusrouter.tools.enum import FromIntMixin
 
-UNKNOWN_MEMBER = -999
-UNKNOWN_MEMBER_STR = "unknown"
+# Version information
+MAJOR_VERSION: Final[int] = 2
+MINOR_VERSION: Final[int] = 0
+PATCH_VERSION: Final[str] = "0"
+__version__: Final[str] = f"{MAJOR_VERSION}.{MINOR_VERSION}.{PATCH_VERSION}"
+
+
+# Unknown member constants
+UNKNOWN_MEMBER: Final[int] = -999
+UNKNOWN_MEMBER_STR: Final[str] = "unknown"
 
 
 # Enums
-class ContentType(StrEnum):
-    """Content type enum."""
-
-    UNKNOWN = "unknown"
-
-    BINARY = "application/octet-stream"
-    HTML = "text/html"
-    JSON = "application/json"
-    TEXT = "text/plain"
-    XML = "application/xml"
-
-
 class RequestType(StrEnum):
     """Request type enum."""
 
@@ -49,30 +48,24 @@ class HTTPStatus(FromIntMixin, IntEnum):
 
 
 # Asus constants
-USER_AGENT = "asusrouter--DUTUtil-"
+USER_AGENT = f"asusrouter-library-DUTUtil-{__version__}"
+# Login reply headers, sent only to the DUTUtil / MyASUS user agents
+API_LEVEL_HEADER = "AiHOMEAPILevel"
+HTTPD_VERSION_HEADER = "Httpd_AiHome_Ver"
 DEFAULT_PORT_HTTP = 80
 DEFAULT_PORT_HTTPS = 8443
 
 # AsusRouter definitions
-AR_CALL_GET_STATE = "get_state"
-AR_CALL_SET_STATE = "set_state"
+AR_CALL_FETCH_STATE = "fetch_state"
+AR_CALL_PROBE_STATE = "async_probe_state"
+AR_CALL_RUN_ACTION = "run_action"
+AR_CALL_TRANSLATE_ACTION = "translate_action"
 AR_CALL_TRANSLATE_STATE = "translate_state"
 
 # Library defaults
-DEFAULT_CACHE_TIME = 5.0
-DEFAULT_SLEEP_TIME = 0.1
+DEFAULT_CACHE_TIME = 2.0
 DEFAULT_TIMEOUT = 15
 DEFAULT_TIMEOUT_FALLBACK = 5
 
-DEFAULT_RESULT_SUCCESS = {"statusCode": "200"}
-
-# --------------------
-# Value maps -->
-# --------------------
-# These maps are used to read data from the device
-# into the correct variables and apply a converter if needed
-
-
-# --------------------
-# <-- Value maps
-# --------------------
+# Other defaults
+DEFAULT_IDENTITY_BRAND = "ASUSTek"

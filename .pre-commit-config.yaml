@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.13.0
+    rev: v0.17.7
     hooks:
       - id: ruff-check
         args:
@@ -15,3 +15,29 @@ repos:
         args:
           - --branch=dev
           - --branch=main
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run mypy asusrouter scripts
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: pytest
+        name: pytest
+        entry: uv run pytest -q
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: readme
+        name: build README
+        entry: uv run python scripts/build_readme.py
+        language: system
+        files: ^(readme/|scripts/build_readme\.py$)
+        pass_filenames: false
+        stages: [pre-commit]

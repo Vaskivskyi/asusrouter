@@ -1,0 +1,126 @@
+name: Cut beta (reusable)
+
+# Resets `rc` to a `dev` commit, bumps the version, tags it and drafts a
+# pre-release. Called by `cut-beta.yml` in this and the integration repository
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Beta version, e.g. 2.0.0b0"
+        required: true
+        type: string
+      ref:
+        description: "Commit or branch to cut from"
+        required: false
+        default: dev
+        type: string
+      force:
+        description: "Reset rc even if its head is in no released tag"
+        required: false
+        default: false
+        type: boolean
+      bump_script:
+        description: "Script called as `<script> <version> [bump_args]`"
+        required: true
+        type: string
+      bump_args:
+        description: "Extra arguments for the bump script"
+        required: false
+        default: ""
+        type: string
+    secrets:
+      app_id:
+        required: true
+      app_key:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  cut:
+    name: Cut ${{ inputs.version }}
+    runs-on: ubuntu-latest
+
+    env:
+      VERSION: ${{ inputs.version }}
+      FORCE: ${{ inputs.force }}
+      BUMP_SCRIPT: ${{ inputs.bump_script }}
+      BUMP_ARGS: ${{ inputs.bump_args }}
+
+    steps:
+      - name: Validate version
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(a|b|rc)[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a pre-release version (X.Y.ZaN, X.Y.ZbN or X.Y.ZrcN)"
+            exit 1
+          fi
+
+      - name: Create GitHub App token
+        id: app_token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ secrets.app_id }}
+          private-key: ${{ secrets.app_key }}
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Check tag and rc state
+        id: state
+        run: |
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "::error::Tag $VERSION already exists"
+            exit 1
+          fi
+          OLD_RC=$(git rev-parse -q --verify refs/remotes/origin/rc || true)
+          echo "old_rc=$OLD_RC" >> "$GITHUB_OUTPUT"
+          if [ -n "$OLD_RC" ] && [ -z "$(git tag --contains "$OLD_RC")" ]; then
+            if [ "$FORCE" != "true" ]; then
+              echo "::error::rc head $OLD_RC is in no released tag; unreleased commits would be lost. Re-run with force to reset anyway"
+              exit 1
+            fi
+            echo "::warning::Discarding unreleased rc head $OLD_RC"
+          fi
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+
+      - name: Bump version
+        run: |
+          set -f
+          git switch -C rc
+          uv run --no-project python "$BUMP_SCRIPT" "$VERSION" $BUMP_ARGS
+
+      - name: Commit, tag and push
+        env:
+          OLD_RC: ${{ steps.state.outputs.old_rc }}
+        run: |
+          git config user.name "asusrouter-bot[bot]"
+          git config user.email "asusrouter-bot[bot]@users.noreply.github.com"
+          git add -u
+          git commit -m "Bump version to $VERSION"
+          git tag -a "$VERSION" -m "$VERSION"
+          git push --atomic --force-with-lease="rc:$OLD_RC" origin rc "refs/tags/$VERSION"
+
+      - name: Draft pre-release
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          gh release create "$VERSION" \
+            --repo "${{ github.repository }}" \
+            --verify-tag \
+            --draft \
+            --prerelease \
+            --title "$VERSION" \
+            --generate-notes
