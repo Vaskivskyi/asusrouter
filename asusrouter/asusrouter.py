@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable
+from copy import deepcopy
 from datetime import datetime, timedelta
 from functools import partial
 import logging
@@ -433,8 +434,9 @@ class AsusRouter:
             if item in data_states:
                 continue
 
+            # A private copy keeps the state of a shared source per router
             state: ARDataState = (
-                ARDataStateDynamic(item)
+                ARDataStateDynamic(deepcopy(item))
                 if isinstance(item, ARDataSource)
                 else ARDataStateStatic(item)
             )
@@ -448,7 +450,7 @@ class AsusRouter:
             state.translate_caller_multi = get_callable_flag(
                 item, name=AR_CALL_TRANSLATE_STATE
             )
-            data_states[item] = state
+            data_states[state.source] = state
 
     def _commit_data_state(self, state: ARDataState, value: Any) -> None:
         """Update a state with new data and persist it."""
