@@ -4,16 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name            = "asusrouter"
-version         = "1.21.4"
+version         = "2.0.0"
 license         = "Apache-2.0"
-requires-python = ">=3.11.0"
+license-files   = ["LICENSE"]
+requires-python = ">=3.11"
 readme          = "README.md"
 description     = "API wrapper for communication with ASUSWRT-powered routers using HTTP protocol"
 authors         = [
     { name="Yevhenii Vaskivskyi", email="yevhenii@vaskivskyi.com" },
 ]
 classifiers     = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3.11",
@@ -23,9 +24,9 @@ classifiers     = [
     "Topic :: Software Development :: Libraries",
 ]
 dependencies    = [
-    "aiohttp >=3.8.1",
-    "urllib3 >=1.26.14",
-    "xmltodict >=0.12.0",
+    "aiohttp>=3.14.1",
+    "urllib3>=2.7.0",
+    "xmltodict>=1.0.4",
 ]
 
 [project.urls]
@@ -41,34 +42,55 @@ include = ["asusrouter*"]
 
 [dependency-groups]
 dev = [
-    "mypy>=1.15.0",
-    "pydantic>=2.10.6",
-    "ruff>=0.13.0",
-    "pre-commit>=4.3.0",
+    "mypy==2.4.1",
+    "prek==0.6.1",
+    "pydantic==2.14.4",
+    "ruff==0.17.7",
 ]
 test = [
-    "pytest>=8.3.5",
-    "pytest-asyncio>=0.25.3",
-    "pytest-cov>=6.0.0",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-cov==7.1.0",
 ]
 
-[tool.pytest.ini_options]
-testpaths = [
-    "tests",
-]
+[tool.coverage.run]
+source = ["asusrouter"]
 
 [tool.mypy]
 python_version = "3.11"
+plugins = ["pydantic.mypy"]
+follow_imports = "normal"
+exclude = "tests"
+local_partial_types = true
 strict = true
-ignore_missing_imports = true
-show_error_codes = true
-exclude = "tests/.*"
+extra_checks = false
+no_implicit_optional = true
+warn_incomplete_stub = true
+warn_unreachable = true
+enable_error_code = [
+    "ignore-without-code",
+    "redundant-self",
+    "truthy-iterable",
+]
+disable_error_code = [
+    "annotation-unchecked",
+    "import-not-found",
+    "import-untyped",
+]
+
+[tool.pytest]
+testpaths = ["tests"]
+strict = true
+filterwarnings = ["error"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 79
-required-version = ">=0.12.8"
 src = ["asusrouter"]
-target-version = "py311"
+
+[tool.ruff.format]
+exclude = ["*.md"]  # don't format code within markdown files
 
 [tool.ruff.lint]
 select = [
@@ -103,13 +125,11 @@ select = [
 
 ignore = [
     "D202",   # No blank lines allowed after function docstring (found {num_lines})
-    "D203",   # 1 blank line required before class docstring
-    "D213",   # Multi-line docstring summary should start at the second line
 ]
 
 [tool.ruff.lint.flake8-import-conventions.extend-aliases]
 "asusrouter.config.ARConfigKey" = "ARConfKey"
-"asusrouter.connection_config.ARConnectionConfigKey" = "ARCCKey"
+"asusrouter.config.connection.ARConnectionConfigKey" = "ARCCKey"
 "asusrouter.registry.ARCallableRegistry" = "ARCallReg"
 
 [tool.ruff.lint.isort]
@@ -119,11 +139,29 @@ combine-as-imports = true
 split-on-trailing-comma = false
 
 [tool.ruff.lint.per-file-ignores]
+"**/enums.py" = [
+    "S105",    # Enum members are field-name keys, not hardcoded secrets
+]
+"**/support/flag.py" = [
+    "S105",    # Enum members are field-name keys, not hardcoded secrets
+]
+"scripts/*" = [
+    "BLE001",  # Do not catch blind exception: `Exception`
+    "PLR2004", # Magic value used in comparison
+    "S603",    # `subprocess` call: check for execution of untrusted input
+    "T201",    # `print` found
+]
 "tests/*" = [
+    "BLE001",  # Do not catch blind exception: `Exception`
+    "PLR0913", # Too many arguments in function definition ({c_args} > {max_args})
+    "PLR0917", # Too many positional arguments ({c_pos} > {max_pos})
+    "PLR2004", # Magic value used in comparison
     "S101",    # Use of `assert` detected
+    "S104",    # Possible binding to all interfaces
     "S105",    # Possible hardcoded password assigned to: "{}"
     "S106",    # Possible hardcoded password assigned to argument: "{}"
-    "PLR0913", # Too many arguments in function definition ({c_args} > {max_args})
+    "S301",    # `pickle` round-trips test our own values, not foreign data
+    "S311",    # Standard pseudo-random generators are not suitable for cryptographic purposes
 ]
 
 [tool.ruff.lint.pydocstyle]

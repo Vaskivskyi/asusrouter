@@ -1,46 +1,30 @@
-"""Error endpoint module.
-
-This is not an actual endpoint, but rather a module that is used
-to handle errors from any endpoint.
-"""
+"""Endpoint error handling."""
 
 from __future__ import annotations
 
-from enum import IntEnum
 import logging
 from typing import Any
 
-from asusrouter.const import UNKNOWN_MEMBER, HTTPStatus
+from asusrouter.const import HTTPStatus
 from asusrouter.error import (
     AsusRouterAccessError,
     AsusRouterLogoutError,
     AsusRouterRequestFormatError,
 )
-from asusrouter.modules.endpoint import EndpointType
+from asusrouter.modules.common.access import ARAccessError
+from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.tools.converters.raw import raw_to_int
 from asusrouter.tools.readers import read_json_content
 
 _LOGGER = logging.getLogger(__name__)
 
-
-class AccessError(IntEnum):
-    """Access error enum."""
-
-    UNKNOWN = UNKNOWN_MEMBER
-
-    SUCCESS = HTTPStatus.OK
-
-    NO_ERROR = 0
-    AUTHORIZATION = 2
-    CREDENTIALS = 3
-    TRY_AGAIN = 7
-    LOGOUT = 8
-    ANOTHER = 9
-    CAPTCHA = 10
-    RESET_REQUIRED = 11
+# Fields of the error reply
+_KEY_ERROR_STATUS = "error_status"
+_KEY_REMAINING_LOCK_TIME = "remaining_lock_time"
 
 
 def handle_access_error(
-    endpoint: EndpointType, status: Any, headers: Any, content: Any
+    endpoint: AREndpoint, status: Any, headers: Any, content: Any
 ) -> None:
     """Handle access errors."""
 
@@ -48,7 +32,7 @@ def handle_access_error(
     message = read_json_content(content)
 
     # Get error code
-    error_status = int(message.get("error_status") or UNKNOWN_MEMBER)
+    error_status = raw_to_int(message.get(_KEY_ERROR_STATUS))
     # Formatting errors
     if error_status in (
         HTTPStatus.JSON_BAD_FORMAT,
@@ -56,33 +40,26 @@ def handle_access_error(
     ):
         raise AsusRouterRequestFormatError("JSON format error")
 
-    try:
-        error = AccessError(error_status)
-    except ValueError:
-        error = AccessError.UNKNOWN
+    error = ARAccessError.from_value(error_status)
 
     # Success
-    if error == AccessError.SUCCESS:
+    if error == ARAccessError.SUCCESS:
         return
 
     _LOGGER.debug("Access error message: %s", message)
 
-    # Additional values
-    attributes: dict[str, Any] = {}
-
     # Handle logout code (even though it's not an error)
-    if error == AccessError.LOGOUT:
+    if error == ARAccessError.LOGOUT:
         raise AsusRouterLogoutError("Session is logged out")
 
-    # Try again later error
-    if error == AccessError.TRY_AGAIN:
-        timeout = message.get("remaining_lock_time")
-        if timeout:
-            attributes["timeout"] = int(timeout)
-
-    # Return
-    raise AsusRouterAccessError(
-        "Access error",
-        error,
-        attributes,
+    timeout = (
+        raw_to_int(message.get(_KEY_REMAINING_LOCK_TIME)) or None
+        if error is ARAccessError.TRY_AGAIN
+        else None
     )
+    raise AsusRouterAccessError("Access error", error=error, timeout=timeout)
+
+
+__all__ = [
+    "handle_access_error",
+]

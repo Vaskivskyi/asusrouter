@@ -19,7 +19,7 @@ jobs:
       - name: Checkout the repository
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.target_commitish }}
+          ref: refs/tags/${{ github.event.release.tag_name }}
 
       - name: Set up UV and Python
         uses: astral-sh/setup-uv@v7
@@ -30,6 +30,17 @@ jobs:
 
       - name: Install the project
         run: uv sync --all-groups
+
+      - name: Verify tag matches pyproject version
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          tag="${tag#v}"
+          version="$(uv run python -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')"
+          echo "Release tag: $tag | pyproject version: $version"
+          if [ "$tag" != "$version" ]; then
+            echo "::error::Release tag ($tag) does not match pyproject version ($version)"
+            exit 1
+          fi
 
       - name: Run tests
         run: |

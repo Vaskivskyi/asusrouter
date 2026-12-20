@@ -1,103 +1,117 @@
-"""AsusRouter module.
-
-This module contains the main class for interacting with an Asus device.
-"""
+"""AsusRouter module."""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from copy import copy
-from datetime import UTC, datetime, timedelta
-import json
+from collections import defaultdict
+from collections.abc import Awaitable, Callable, Iterable
+from datetime import datetime, timedelta
+from functools import partial
 import logging
-from typing import Any
+from pathlib import Path
+from typing import Any, Self
 
 import aiohttp
 
 from asusrouter.config import ARConfigKey as ARConfKey, ARInstanceConfig
+from asusrouter.config.connection import (
+    ARConnectionConfig,
+    ARConnectionConfigKey as ARCCKey,
+)
 from asusrouter.connection import Connection
-from asusrouter.connection_config import ARConnectionConfigKey as ARCCKey
 from asusrouter.const import (
-    AR_CALL_GET_STATE,
+    AR_CALL_FETCH_STATE,
+    AR_CALL_PROBE_STATE,
+    AR_CALL_RUN_ACTION,
+    AR_CALL_TRANSLATE_ACTION,
     AR_CALL_TRANSLATE_STATE,
     DEFAULT_CACHE_TIME,
-    DEFAULT_PORT_HTTP,
-    DEFAULT_PORT_HTTPS,
-    DEFAULT_RESULT_SUCCESS,
     DEFAULT_TIMEOUT,
-    RequestType,
 )
 from asusrouter.error import (
     AsusRouter404Error,
     AsusRouterAccessError,
-    AsusRouterConnectionError,
-    AsusRouterDataError,
+    AsusRouterError,
 )
-from asusrouter.modules.attributes import AsusRouterAttribute
-from asusrouter.modules.data import AsusData, AsusDataState
-from asusrouter.modules.data_finder import (
-    ASUSDATA_ENDPOINT_APPEND,
-    ASUSDATA_MAP,
-    ASUSDATA_NVRAM,
-    ASUSDATA_REQUEST,
-    AsusDataFinder,
-    AsusDataMerge,
-    add_conditional_data_alias,
-    add_conditional_data_rule,
-    remove_data_rule,
+from asusrouter.modules import load_all_probes, load_all_sources
+from asusrouter.modules.action import ARAction
+from asusrouter.modules.aimesh import ARAiMeshSourceUniversal
+from asusrouter.modules.aimesh.topology import ARAiMeshTopology
+from asusrouter.modules.clock import (
+    ARBoottime,
+    ARClockField,
+    ARClockSource,
+    ARClockSourceUniversal,
 )
-from asusrouter.modules.data_transform import (
-    transform_clients,
-    transform_cpu,
-    transform_ethernet_ports,
-    transform_network,
-    transform_wan,
-)
+from asusrouter.modules.common.access import ARAccessError
+from asusrouter.modules.device import ARDeviceSourceUniversal
+from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import (
-    ENDPOINT_FORCE_REQUEST,
-    Endpoint,
-    EndpointControl,
-    EndpointType,
-    process,
-    read,
+    AREndpoint,
+    get_endpoint_reader,
+    get_endpoint_request_type,
 )
-from asusrouter.modules.endpoint.error import AccessError
-from asusrouter.modules.firmware import Firmware
-from asusrouter.modules.flags import Flag
-from asusrouter.modules.identity import AsusDevice, collect_identity
-from asusrouter.modules.port_forwarding import PortForwardingRule
-from asusrouter.modules.service import async_call_service
+from asusrouter.modules.led import ARLedAction, async_recover_state
 from asusrouter.modules.source import (
+    ARDataCollection,
     ARDataSource,
     ARDataState,
     ARDataStateDynamic,
     ARDataStateStatic,
     ARDataType,
 )
-from asusrouter.modules.state import (
-    AsusState,
-    add_conditional_state,
-    get_datatype,
-    keep_state,
-    save_state,
-    set_state,
-)
+from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.registry import ARCallableRegistry as ARCallReg
-from asusrouter.tools import legacy
-from asusrouter.tools.converters import get_enum_key_by_value, safe_list
-from asusrouter.tools.readers import merge_dicts
-from asusrouter.tools.types import ARCallbackType
+from asusrouter.tools.converters.raw import raw_to_str
+from asusrouter.tools.dump import (
+    DEFAULT_DUMP_PATH,
+    DUMP_SENSITIVE_WARNING,
+    ARDumpRecorder,
+    active_recorder,
+    bind_recorder,
+    unbind_recorder,
+    write_device_snapshot,
+    write_dump,
+)
+from asusrouter.tools.identifiers import Hostname, Username
+from asusrouter.tools.probe import (
+    DEFAULT_PROBE_PATH,
+    PROBE_SENSITIVE_WARNING,
+    ARProbeReport,
+    ARProbeSection,
+    write_probe,
+)
+from asusrouter.tools.readers import is_redirect_page
+from asusrouter.tools.security import ARSecurityLevel
+from asusrouter.tools.security.log import register_log_config
+from asusrouter.tools.types import ARCallableType
 
 _LOGGER = logging.getLogger(__name__)
 
+_AUTH_RETRY_DELAY: int = 1
 
-def _resolve_alias(datatype: AsusData) -> AsusData:
-    """Follow the data map aliases to the datatype that is fetched."""
+# Reboot recovery: grace before the first probe
+_REBOOT_RECOVERY_INITIAL_DELAY: int = 30
+_REBOOT_RECOVERY_TIMEOUT: int = 300
+_REBOOT_RECOVERY_INTERVAL: int = 10
 
-    while isinstance(target := ASUSDATA_MAP.get(datatype), AsusData):
-        datatype = target
-    return datatype
+ARDataRequest = ARDataSource | ARDataType | Iterable[ARDataSource | ARDataType]
+
+
+def _get_call_matrix(
+    states: list[ARDataState],
+) -> dict[ARCallableType, list[ARDataState]]:
+    """Group states by their caller into a call matrix."""
+
+    matrix: dict[ARCallableType, list[ARDataState]] = defaultdict(list)
+
+    for state in states:
+        caller = state.state_caller
+        if caller is None:
+            continue
+        matrix[caller].append(state)
+
+    return matrix
 
 
 class AsusRouter:
@@ -108,1156 +122,936 @@ class AsusRouter:
         hostname: str,
         username: str,
         password: str,
+        *,
         port: int | None = None,
         use_ssl: bool = False,
-        cache_time: float | None = None,
         session: aiohttp.ClientSession | None = None,
-        dumpback: Callable[..., Awaitable[None]] | None = None,
+        response_callback: Callable[..., Awaitable[None]] | None = None,
         config: dict[ARConfKey, Any] | None = None,
         connection_config: dict[ARCCKey, Any] | None = None,
     ):
         """Initialize the interface."""
 
-        _LOGGER.debug("Initializing a new interface to `%s`", hostname)
+        _LOGGER.debug(
+            "Initializing a new interface to `%s`", Hostname(hostname)
+        )
 
         # Initialize configs
         _LOGGER.debug("Setting up AR instance config: %s", config)
         self._config = ARInstanceConfig(defaults=config)
+        # Constrain shared log masking by this instance's log level
+        register_log_config(self._config)
 
-        # Set the cache time
-        self._cache_time = cache_time or DEFAULT_CACHE_TIME
-        self._cache_threshold = timedelta(seconds=self._cache_time)
+        self._username = Username(username)
 
-        # Set the host
-        self._hostname: str = hostname
+        self._cache_threshold = timedelta(seconds=DEFAULT_CACHE_TIME)
 
-        # Set the device identity
-        self._identity: AsusDevice | None = None
-        self._state: dict[AsusData, AsusDataState] = {}
         self._data_states: dict[ARDataSource | ARDataType, ARDataState] = {}
 
-        # Set the flags
-        self._flags: Flag = Flag()
-        # Time for change to take effect before available to fetch
-        self._needed_time: int | None = None
-        # ID from the last called service
-        self._last_id: int | None = None
+        # Endpoints that returned 404
+        self._unavailable_endpoints: set[AREndpoint] = set()
 
-        # Create an empty connection and save the credentials
-        self._connection: Connection | None = None
-        self._username = username
-        self._password = password
-        self._port = port
-        self._use_ssl = use_ssl
-        self._session = session
-        self._dumpback = dumpback
-        self._connection_config = connection_config
+        # In-flight reboot recovery; holds all requests until it finishes
+        self._reboot_recovery: asyncio.Task[None] | None = None
+        # Recovered from a reboot; the next fetch rebuilds the identity
+        self._identity_stale = False
+        # Last commanded LED state, reasserted after a reboot (for Merlin)
+        self._led_state: bool | None = None
 
-    # ---------------------------
-    # Connection-related methods -->
-    # ---------------------------
-
-    async def async_init_connection(self) -> None:
-        """Initialize the connection."""
-
-        _LOGGER.debug("Triggered method async_init_connection")
-
-        self._connection = await Connection.create(
-            hostname=self._hostname,
-            username=self._username,
-            password=self._password,
-            port=self._port,
-            use_ssl=self._use_ssl,
-            session=self._session,
+        self._connection: Connection = Connection(
+            hostname=hostname,
+            username=username,
+            password=password,
+            port=port,
+            use_ssl=use_ssl,
+            session=session,
             timeout=DEFAULT_TIMEOUT,
-            dumpback=self._dumpback,
-            config=self._connection_config,
+            response_callback=response_callback,
+            config=connection_config,
         )
-
-    async def async_del_connection(self) -> None:
-        """Delete the connection."""
-
-        _LOGGER.debug("Triggered method async_del_connection")
-
-        # Disconnect from the device if connected
-        await self.async_disconnect()
-
-        # Close the connection
-        if self._connection:
-            await self._connection.async_close()
-            self._connection = None
-
-    async def async_connect(self) -> bool:
-        """Connect to the device and get its identity."""
-
-        _LOGGER.debug("Triggered method async_connect")
-
-        # Connect to the device
-        try:
-            # Make sure the connection is initialized
-            if self._connection is None:
-                await self.async_init_connection()
-
-            # Connect to the device
-            result = (
-                await self._connection.async_connect()
-                if self._connection
-                else False
-            )
-            if result is False:
-                return False
-        except Exception as ex:  # pylint: disable=broad-except
-            raise ex
-
-        # Get the device identity
-        return await self.async_get_identity() is not None
-
-    async def async_disconnect(self) -> bool:
-        """Disconnect from the device."""
-
-        _LOGGER.debug("Triggered method async_disconnect")
-
-        # Disconnect from the device
-        try:
-            if self._connection:
-                await self._connection.async_disconnect()
-        except Exception as ex:  # noqa: BLE001
-            await self._async_handle_exception(ex)
-
-        return True
-
-    async def _async_drop_connection(self) -> None:
-        """Drop the connection.
-
-        In case we know it cannot reply due to our last actions.
-        """
-
-        _LOGGER.debug("Triggered method _async_drop_connection")
-
-        if self._connection:
-            self._connection.reset_connection()
-
-    async def _async_handle_exception(self, ex: Exception) -> None:
-        """Handle exceptions."""
-
-        _LOGGER.debug("Triggered method _async_handle_exception")
-
-        raise ex
-
-    async def _async_handle_reboot(self) -> None:
-        """Handle reboot."""
-
-        _LOGGER.debug("Triggered method _async_handle_reboot")
-
-        led_state = self._state.get(AsusData.LED)
-        if led_state and led_state.data:
-            _LOGGER.debug("Restoring LED state")
-            await keep_state(
-                callback=self.async_run_service,
-                states=led_state.data["state"],
-                identity=self._identity,
-            )
-
-        # Reset the reboot flag
-        self._reset_flag("reboot")
-
-    def _reset_flag(self, flag: str) -> None:
-        """Reset a flag."""
-
-        _LOGGER.debug("Triggered method _reset_flag")
-
-        # Check that AsusData.FLAGS is available
-        if AsusData.FLAGS not in self._state:
-            return
-
-        # Get the data from the state
-        data = self._state[AsusData.FLAGS].data
-
-        # Check that data is a dict
-        if not isinstance(data, dict):
-            return
-
-        # Reset the flag
-        data.pop(flag, None)
-
-        _LOGGER.debug("Flag `%s` reset", flag)
-
-    # ---------------------------
-    # <-- Connection-related methods
-    # ---------------------------
-
-    # ---------------------------
-    # Identity-related methods -->
-    # ---------------------------
-
-    async def async_get_identity(self, force: bool = False) -> AsusDevice:
-        """Get the device identity."""
-
-        _LOGGER.debug("Triggered method async_get_identity")
-
-        # Check whether we already have the identity and not forcing a refresh
-        if self._identity and not force:
-            return self._identity
-
-        # Collect the identity
-        self._identity = await collect_identity(
-            api_hook=self.async_api_hook,
-            api_query=self.async_api_query,
-        )
-
-        # Add conditional data rules
-        if self._identity:
-            firmware = self._identity.firmware
-            merlin = self._identity.merlin
-            fw_388 = Firmware(major="3.0.0.4", minor=388, build=0)
-            # Stock
-            if not merlin:
-                _LOGGER.debug("Adding conditional rules for stock firmware")
-                if fw_388 < firmware:
-                    add_conditional_state(
-                        AsusState.OPENVPN_CLIENT, AsusData.VPNC
-                    )
-                    add_conditional_state(
-                        AsusState.WIREGUARD_CLIENT, AsusData.VPNC
-                    )
-                    add_conditional_data_alias(
-                        AsusData.OPENVPN_CLIENT, AsusData.VPNC
-                    )
-                    add_conditional_data_alias(
-                        AsusData.WIREGUARD_CLIENT, AsusData.VPNC
-                    )
-                    add_conditional_data_rule(
-                        AsusData.OPENVPN_SERVER,
-                        AsusDataFinder(
-                            Endpoint.HOOK,
-                            nvram=ASUSDATA_NVRAM["openvpn_server_388"],
-                        ),
-                    )
-            # Merlin
-            else:
-                _LOGGER.debug("Adding conditional rules for Merlin firmware")
-                if fw_388 < firmware:
-                    add_conditional_data_rule(
-                        AsusData.VPNC,
-                        AsusDataFinder(
-                            Endpoint.HOOK,
-                            nvram=ASUSDATA_NVRAM["vpnc"],
-                        ),
-                    )
-            # Before 388
-            if firmware < fw_388:
-                # Remove VPNC rules
-                remove_data_rule(AsusData.VPNC)
-                remove_data_rule(AsusData.VPNC_CLIENTLIST)
-                # Remove WireGuard rules
-                remove_data_rule(AsusData.WIREGUARD)
-                remove_data_rule(AsusData.WIREGUARD_CLIENT)
-                remove_data_rule(AsusData.WIREGUARD_SERVER)
-
-            # DSL connection
-            if self._identity.dsl is False:
-                remove_data_rule(AsusData.DSL)
-
-            # Ookla Speedtest
-            if self._identity.ookla is False:
-                remove_data_rule(AsusData.SPEEDTEST)
-                # remove_data_rule(AsusData.SPEEDTEST_HISTORY)
-                remove_data_rule(AsusData.SPEEDTEST_RESULT)
-                # remove_data_rule(AsusData.SPEEDTEST_SERVERS)
-
-            # Newer FW load the client list via hook
-            if self._identity.client_list_hook:
-                add_conditional_data_rule(
-                    AsusData.CLIENTS,
-                    AsusDataFinder(
-                        [Endpoint.ONBOARDING, Endpoint.HOOK],
-                        AsusDataMerge.ALL,
-                        request=ASUSDATA_REQUEST["devices"],
-                    ),
-                )
-
-        # Return new identity
-        return self._identity
-
-    # ---------------------------
-    # <-- Identity-related methods
-    # ---------------------------
-
-    # ---------------------------
-    # Request-related methods -->
-    # ---------------------------
-
-    def _get_attribute(
-        self, attribute: AsusRouterAttribute | None
-    ) -> Any | None:
-        """Get an attribute value."""
-
-        if not attribute:
-            return None
-
-        match attribute:
-            case AsusRouterAttribute.MAC:
-                if self._identity:
-                    return self._identity.mac
-            case AsusRouterAttribute.WLAN_LIST:
-                if self._identity:
-                    return self._identity.wlan
-
-        return None
-
-    async def _check_flags(self) -> None:
-        """Check flags."""
-
-        _LOGGER.debug("Triggered method _check_flags")
-
-        flags: dict[str, bool] = {}
-
-        state_flags = self._state.get(AsusData.FLAGS)
-        if isinstance(state_flags, AsusDataState) and isinstance(
-            state_flags.data, dict
-        ):
-            flags = state_flags.data
-
-        if flags.get("reboot", False) is True:
-            _LOGGER.debug("Reboot flag is set")
-            await self._async_handle_reboot()
-
-    async def async_api_query(
-        self, endpoint: EndpointType, payload: str | None = None
-    ) -> tuple[int, dict[str, str], str]:
-        """Query the API endpoint."""
-
-        if endpoint in ASUSDATA_ENDPOINT_APPEND:
-            payload = payload or ""
-            for key, attribute in ASUSDATA_ENDPOINT_APPEND[endpoint].items():
-                if isinstance(attribute, AsusRouterAttribute):
-                    value = self._get_attribute(attribute)
-                else:
-                    value = attribute
-                if value:
-                    payload += f"{key}={value};"
-            # Remove trailing semicolon
-            payload = payload[:-1]
-
-        _LOGGER.debug(
-            "Triggered method async_api_query: %s | %s", endpoint, payload
-        )
-
-        request_type = ENDPOINT_FORCE_REQUEST.get(endpoint, RequestType.POST)
-
-        return await self._connection.async_query(
-            endpoint, payload, request_type=request_type
-        )
-
-    async def async_api_load(
-        self,
-        endpoint: EndpointType,
-        request: str = "",
-        retry: int = 0,
-    ) -> dict[str, Any]:
-        """Load API endpoint with optional request."""
-
-        _LOGGER.debug("Triggered method async_api_load: %s", endpoint)
-
-        # Load the endpoint
-        try:
-            status, _, content = await self.async_api_query(endpoint, request)
-        except AsusRouter404Error:
-            _LOGGER.debug("Endpoint %s not found", endpoint)
-            return {}
-        except AsusRouterAccessError as ex:
-            # Check whether we are not connected
-            args = ex.args
-            if args[1] == AccessError.AUTHORIZATION:
-                # Mark the connection as dropped
-                await self._async_drop_connection()
-                # Wait before repeating the request
-                await asyncio.sleep(1 + retry * 3)
-                # Repeat request once more and see what happens
-                return await self.async_api_load(endpoint, request, True)
-            # Otherwise just raise the exception
-            raise ex
-
-        # Log status
-        _LOGGER.debug("Response %s received from %s", status, endpoint)
-
-        # Try to read the content
-        try:
-            result = read(endpoint, content, config=self.config)
-        except json.JSONDecodeError as ex:
-            # Not like this is supposed to happen, but just in case
-            _LOGGER.debug("Failed to read content from %s", endpoint)
-            _LOGGER.debug("Content: %s", content)
-            # Just repeat request once more and see what happens
-            # Only if we haven't tried already
-            if not retry:
-                return await self.async_api_load(endpoint, request, True)
-            raise AsusRouterDataError(
-                "Something went wrong while reading the content"
-            ) from ex
-
-        # Check if we need to drop the connection
-        run_service = result.get("run_service", None)
-        if run_service in ("restart_httpd", "reboot"):
-            await self._async_drop_connection()
-
-        return result
-
-    async def async_api_hook(self, request: str) -> dict[str, Any]:
-        """Perform a hook to the device API.
-
-        Hooks are used to fetch data from the device.
-        """
-
-        _LOGGER.debug("Triggered method async_api_hook: %s", request)
-
-        return await self.async_api_load(
-            endpoint=Endpoint.HOOK,
-            request=f"hook={request}",
-        )
-
-    async def async_api_command(
-        self,
-        commands: dict[str, str] | None,
-        endpoint: EndpointType = EndpointControl.COMMAND,
-    ) -> dict[str, Any]:
-        """Send a command to the device."""
-
-        _LOGGER.debug(
-            "Triggered method async_api_command: %s | %s", endpoint, commands
-        )
-
-        return await self.async_api_load(
-            endpoint=endpoint,
-            request=str(commands),
-        )
-
-    # ---------------------------
-    # <-- Request-related methods
-    # ---------------------------
-
-    def _where_to_get_data(self, datatype: AsusData) -> AsusDataFinder | None:
-        """Get the list of endpoints to get data from."""
-
-        _LOGGER.debug("Triggered method _where_to_get_data")
-
-        # Check that device identity is available
-        if not self._identity:
-            _LOGGER.debug("No device identity available")
-            return None
-
-        # Get the map
-        data_map = ASUSDATA_MAP.get(_resolve_alias(datatype))
-        # Check if we have a map
-        if not isinstance(data_map, AsusDataFinder):
-            _LOGGER.debug("No map found for %s", datatype)
-            return None
-
-        # Keep only the endpoints available in identity.
-        # Work on a copy, the map is shared by all instances
-        endpoints = self._identity.endpoints
-        if endpoints:
-            data_map = copy(data_map)
-            data_map.endpoint = [
-                endpoint
-                for endpoint in data_map.endpoint
-                if endpoints.get(endpoint) not in (False, None)
-            ]
-
-        _LOGGER.debug("Endpoints to check: %s", data_map.endpoint)
-
-        return data_map
-
-    def _transform_data(
-        self, datatype: AsusData, data: Any, **kwargs: Any
-    ) -> Any:
-        """Transform data if needed."""
-
-        _LOGGER.debug("Triggered method _transform_data for `%s`", datatype)
-
-        if datatype == AsusData.CLIENTS:
-            _LOGGER.debug("Transforming clients data")
-            return transform_clients(
-                data,
-                self._state.get(AsusData.CLIENTS),
-                aimesh=self._identity.aimesh if self._identity else False,
-            )
-
-        if datatype == AsusData.CPU:
-            _LOGGER.debug("Transforming CPU data")
-            return transform_cpu(data)
-
-        if datatype == AsusData.NETWORK:
-            _LOGGER.debug("Transforming network data")
-            return transform_network(
-                data,
-                self._identity.services if self._identity else [],
-                self._state.get(AsusData.NETWORK),
-                model=self._identity.model if self._identity else None,
-            )
-
-        if datatype == AsusData.PORTS:
-            _LOGGER.debug("Transforming port data")
-            return transform_ethernet_ports(
-                data,
-                self._identity.mac if self._identity else None,
-            )
-
-        if datatype == AsusData.WAN:
-            _LOGGER.debug("Transforming WAN data")
-            return transform_wan(
-                data,
-                self._identity.services if self._identity else [],
-            )
-
-        return data
-
-    def _drop_data(self, datatype: AsusData, endpoint: EndpointType) -> bool:
-        """Check whether data should be dropped.
-
-        This is required for some data obtained from multiple endpoints.
-        """
-
-        if not self._identity:
-            return False
-
-        if (
-            datatype == AsusData.OPENVPN_CLIENT
-            and self._identity.merlin is True
-        ):
-            return endpoint == Endpoint.HOOK
-
-        return False
-
-    async def _check_prerequisites(self, datatype: AsusData) -> None:
-        """Check prerequisites before fetching data."""
-
-        _LOGGER.debug(
-            "Triggered method _check_prerequisites for datatype `%s`", datatype
-        )
-
-        # A placeholder for future checks
-
-    async def _check_postrequisites(self, datatype: AsusData) -> None:
-        """Check postrequisites after fetching data.
-
-        This method is also used to fetch additional data.
-        """
-
-        _LOGGER.debug(
-            "Triggered method _check_postrequisites for datatype `%s`",
-            datatype,
-        )
-
-        # Firmware
-        if datatype == AsusData.FIRMWARE:
-            # Check if update is available
-            firmware = self._state[AsusData.FIRMWARE].data
-            if firmware and firmware["state"] is True:
-                # Get release notes
-                release_note = await self.async_get_data(
-                    AsusData.FIRMWARE_NOTE, force=True
-                )
-                if release_note:
-                    firmware.update(release_note)
-
-    def _check_state(self, datatype: AsusData | None) -> None:
-        """Make sure the state object is available."""
-
-        _LOGGER.debug("Triggered method _check_state")
-
-        if not datatype:
-            return
-
-        # Add state object but make sure it's marked expired
-        if datatype not in self._state:
-            self._state[datatype] = AsusDataState(
-                timestamp=(
-                    datetime.now(UTC) - timedelta(seconds=2 * self._cache_time)
-                )
-            )
-
-    def _return_state(self, datatype: AsusData, **kwargs: Any) -> Any:
-        """Return a proper state."""
-
-        _LOGGER.debug("Triggered method _return_state")
-
-        # Get the state
-        state = self._state[datatype].data
-
-        if datatype == AsusData.PORTS:
-            own_mac = self._identity.mac if self._identity else None
-
-            # Get the device selected
-            device = kwargs.get("device")
-
-            match device:
-                case None:
-                    if isinstance(state, dict):
-                        return state.get(own_mac, {})
-                    return state
-                case "all":
-                    return state
-                # Case when substate is a MAC address
-                case a if isinstance(a, str):
-                    if isinstance(state, dict) and a in state:
-                        return state[a]
-                    return {}
-
-        return state
-
-    def _get_callback_for_state(
-        self, source: ARDataSource | ARDataType
-    ) -> ARCallbackType | None:
-        """Get a callback function for the specified state."""
-
-        return self.async_api_load
-
-    def _create_data_state(self, source: ARDataSource | ARDataType) -> bool:
-        """Create a new data state if does not exist."""
-
-        # State already exists
-        if source in self._data_states:
-            return True
-
-        # Try to create a correct state
-        state: ARDataState | None = None
-        if isinstance(source, ARDataSource):
-            state = ARDataStateDynamic(source)
-        elif isinstance(source, ARDataType):
-            state = ARDataStateStatic(source)
-
-        # Did not manage to create a state
-        if state is None:
-            return False
-
-        # Find and assign callback for this state
-        state.callback = self._get_callback_for_state(source)
-
-        self._data_states[source] = state
-        return True
-
-    async def _async_refresh_data_state(
-        self,
-        source: ARDataSource | ARDataType,
-        force: bool = False,
-        **kwargs: Any,
-    ) -> None:
-        """Refresh the data state for the specified source."""
-
-        # Get the state to work with
-        state: ARDataState | None = self._data_states.get(source)
-        if not state:
-            return
-
-        # Get the correct getter from the registry
-        data_caller = ARCallReg.get_callable(source, name=AR_CALL_GET_STATE)
-        if not data_caller:
-            return
-
-        # Get the callback
-        callback = state.callback
-
-        # Fetch the data
-        data = await data_caller(callback, source, force=force, **kwargs)
-        if not data:
-            return
-
-        # Translate the data if a translator is available
-        translator = ARCallReg.get_callable(
-            source, name=AR_CALL_TRANSLATE_STATE
-        )
-        if translator:
-            data = translator(data)
-
-        # Update the state with the new data
-        state.update(data)
-        self._data_states[source] = state
-
-    async def async_get_data_state(
-        self,
-        source: ARDataSource | ARDataType,
-        force: bool = False,
-        **kwargs: Any,
-    ) -> ARDataState:
-        """Get the full data state for the specified source."""
-
-        # Create a state for the source if it doesn't exist
-        self._create_data_state(source)
-
-        # Update the state
-        await self._async_refresh_data_state(source, force=force, **kwargs)
-
-        # Return the state
-        return self._data_states[source]
-
-    async def async_get_data_v2(
-        self,
-        source: ARDataSource | ARDataType,
-        force: bool = False,
-        **kwargs: Any,
-    ) -> Any:
-        """Get data from the specified source."""
-
-        _LOGGER.debug("Querying data V2")
-
-        # Get the new data state
-        data_state: ARDataState | None = await self.async_get_data_state(
-            source, force=force, **kwargs
-        )
-        if not data_state:
-            return None
-
-        # Check if the data is fresh
-        if not data_state.is_fresh(self._cache_threshold):
-            _LOGGER.debug("Data for %s is older than cache threshold", source)
-            return None
-
-        # Return the data
-        return data_state.content
-
-    async def async_get_data(  # noqa: C901, PLR0912, PLR0915
-        self, datatype: AsusData, force: bool = False, **kwargs: Any
-    ) -> Any:
-        """Get data from the device."""
-
-        # --- V2 COMPATIBILITY ---
-        # This small switcher will allow gradual switching from v1 to v2 logic
-        if isinstance(datatype, ARDataSource | ARDataType):
-            return await self.async_get_data_v2(
-                source=datatype, force=force, **kwargs
-            )
-
-        # Check if we have a state object for this data
-        self._check_state(datatype)
-
-        # Aliases share one request with their target. Fetch via the target,
-        # so parallel calls wait for one request instead of sending another
-        target = _resolve_alias(datatype)
-        if target != datatype:
-            await self.async_get_data(target, force=force, **kwargs)
-            return self._return_state(datatype, **kwargs)
-
-        # If state object is active, wait for it to finish and return the data
-        if self._state[datatype].active:
-            try:
-                _LOGGER.debug(
-                    "Already in progress. Waiting for data to be fetched"
-                )
-                await asyncio.wait_for(
-                    self._state[datatype].inactive_event.wait(),
-                    DEFAULT_TIMEOUT,
-                )
-            except TimeoutError:
-                _LOGGER.debug(
-                    "Timeout while waiting for data. Will try fetching again"
-                )
-
-        # Check if we have the data already and not forcing a refresh
-        if self._state[datatype].data and not force:
-            # Check if the data is younger than the cache time
-            if datetime.now(UTC) - self._state[datatype].timestamp < timedelta(
-                seconds=self._cache_time
-            ):
-                _LOGGER.debug(
-                    "Using cached data for `%s`: %s",
-                    datatype,
-                    self._state[datatype].data,
-                )
-                # Return the cached data
-                return self._state[datatype].data
-            _LOGGER.debug("Data for %s is too old. Fetching", datatype)
-
-        # Mark the data as active
-        self._state[datatype].start()
-
-        try:
-            # Check prerequisites
-            await self._check_prerequisites(datatype)
-
-            # Get the data finder
-            data_finder = self._where_to_get_data(datatype)
-
-            # Check if we have a data finder
-            if not data_finder:
-                _LOGGER.debug("No data finder for %s", datatype)
-                return {}
-
-            # The data we are looking for
-            data = {}
-            result: dict[AsusData, Any] = {}
-
-            try:
-                for endpoint in data_finder.endpoint:
-                    # Get the data from the endpoint
-                    request = ""
-                    # Hook requests go to the hook endpoint only
-                    if endpoint == Endpoint.HOOK:
-                        request = "hook="
-                        for key, value in data_finder.request:
-                            request += f"{key}({value});"
-                    if data_finder.method:
-                        argument = self._get_attribute(data_finder.arguments)
-                        request += (
-                            data_finder.method(argument)
-                            if argument
-                            else data_finder.method()
-                        )
-                    # Check that we are not fetching this data already
-
-                    # Add the request from kwargs
-                    kw_request = kwargs.get("request", {})
-                    if isinstance(kw_request, dict):
-                        for key, value in kw_request.items():
-                            request += f"{key}={value};"
-                        # Remove trailing symbol
-                        request = request[:-1]
-
-                    # Fetch the data
-                    data = await self.async_api_load(endpoint, request)
-
-                    # Make sure, identity is available
-                    if not self._identity:
-                        self._identity = await self.async_get_identity()
-
-                    processed = process(
-                        endpoint,
-                        data,
-                        self._state,
-                        self._identity.firmware,
-                        self._identity.wlan,
-                    )
-
-                    # Check whether data should be dropped
-                    to_drop = []
-                    for key, value in processed.items():
-                        if self._drop_data(key, endpoint):
-                            to_drop.append(key)
-                    for key in to_drop:
-                        processed.pop(key, None)
-
-                    result = merge_dicts(result, processed)
-
-                    # Check if we have data and data finder merge is ANY
-                    if result and data_finder.merge == AsusDataMerge.ANY:
-                        break
-
-                # Save the data state
-                for key, value in result.items():
-                    # Transform data if needed
-                    transformed_value = self._transform_data(key, value)
-                    # Save the data
-                    result[key] = transformed_value
-                    # Update the state
-                    if key not in self._state:
-                        self._state[key] = AsusDataState()
-                    self._state[key].update(transformed_value)
-            except (AsusRouterConnectionError, AsusRouterDataError):
-                return self._return_state(datatype, **kwargs)
-
-            # Check flags
-            await self._check_flags()
-
-            # Check postrequisites
-            await self._check_postrequisites(datatype)
-
-            # Return the data we were looking for
-            _LOGGER.debug(
-                "Returning data for `%s` with object type `%s`",
-                datatype,
-                type(self._state[datatype].data),
-            )
-            return self._return_state(datatype, **kwargs)
-        finally:
-            # Never leave the state active, or later calls wait for it
-            self._state[datatype].stop()
-
-    # ---------------------------
-    # Service-related methods -->
-    # ---------------------------
-
-    async def async_run_service(
-        self,
-        service: str | None,
-        arguments: dict[str, Any] | None = None,
-        apply: bool = False,
-        expect_modify: bool = True,
-        drop_connection: bool = False,
-    ) -> bool:
-        """Run a service."""
-
-        _LOGGER.debug("Triggered method async_run_service")
-
-        # Run the service
-        result, self._needed_time, self._last_id = await async_call_service(
-            self.async_api_command,
-            service,
-            arguments,
-            apply,
-            expect_modify,
-        )
-
-        if drop_connection:
-            await self._async_drop_connection()
-
-        return result
-
-    async def _async_check_state_dependency(self, state: AsusState) -> None:
-        """Check and queue state dependencies. Required for some states."""
-
-        _LOGGER.debug("Triggered method _async_check_state_dependency")
-
-        dependency = get_datatype(state)
-
-        if dependency == AsusData.VPNC:
-            # VPNC state change requires the correct previous state
-            await self.async_get_data(AsusData.VPNC, force=True)
-
-        if dependency == AsusData.AURA:
-            # Aura state change requires the correct previous state
-            await self.async_get_data(AsusData.AURA, force=True)
-
-    async def _async_get_state_callback(
-        self, state: AsusState
-    ) -> Callable[..., Awaitable]:
-        """Get the state callback."""
-
-        _LOGGER.debug("Triggered method _async_get_state_callback")
-
-        datatype = get_datatype(state)
-        # If state is one of AsusState.AURA enum
-        if datatype == AsusData.AURA:
-            return self.async_api_command
-
-        return self.async_run_service
-
-    async def async_set_state(
-        self,
-        state: AsusState,
-        expect_modify: bool = False,
-        **kwargs: Any,
-    ) -> bool:
-        """Set the state."""
-
-        _LOGGER.debug("Triggered method async_set_state")
-
-        _LOGGER.debug(
-            "Setting state `%s` with arguments `%s`. Expecting modify: `%s`",
-            state,
-            kwargs,
-            expect_modify,
-        )
-
-        # Check dependencies
-        await self._async_check_state_dependency(state)
-
-        # Get the state callback
-        callback = await self._async_get_state_callback(state)
-
-        result = await set_state(
-            callback=callback,
-            state=state,
-            expect_modify=expect_modify,
-            router_state=self._state,
-            identity=self._identity,
-            **kwargs,
-        )
-
-        # Rewrite the result if it is the default one
-        if result == DEFAULT_RESULT_SUCCESS:
-            result = True
-
-        if result is True:
-            _datatype = get_datatype(state)
-
-            if _datatype in (AsusData.VPNC, AsusData.AURA):
-                # The only way to make it work with VPN Fusion
-                await asyncio.sleep(1)
-                await self._async_check_state_dependency(state)
-            elif (
-                get_enum_key_by_value(
-                    AsusState, type(state), default=AsusState.NONE
-                )
-                == AsusState.PC_RULE
-            ):
-                # We should not save this state, since it is saved differently
-                pass
-            else:
-                # Check if we have a state object for this data
-                self._check_state(_datatype)
-                # Save the state
-                _LOGGER.debug(
-                    "Saving state `%s` for `%s` s with id=`%s`",
-                    state,
-                    self._needed_time,
-                    self._last_id,
-                )
-                save_state(
-                    state, self._state, self._needed_time, self._last_id
-                )
-                # Reset the needed time and last id
-                self._needed_time = None
-                self._last_id = None
-
-        return result
-
-    # ---------------------------
-    # <-- Service-related methods
-    # ---------------------------
-
-    # ---------------------------
-    # Legacy methods -->
-    # ---------------------------
-    # Not tested, not used, not documented
-    # This part can be changed / removed in the future
-    # It might also not be working properly
-
-    # If any of port forwarding methods gets removed,
-    # notify in https://github.com/Vaskivskyi/asusrouter/issues/611
-    # so that users of these methods will know of a breaking change
-
-    async def async_apply_port_forwarding_rules(
-        self,
-        rules: list[PortForwardingRule],
-    ) -> bool:
-        """Apply port forwarding rules."""
-
-        request = legacy.compile_port_forwarding(rules)
-
-        if request:
-            return await self.async_run_service(
-                service="restart_firewall",
-                arguments=request,
-                apply=True,
-            )
-
-        return False
-
-    async def async_remove_port_forwarding_rules(
-        self,
-        ips: str | list[str] | None = None,
-        rules: PortForwardingRule | list[PortForwardingRule] | None = None,
-        apply: bool = True,
-    ) -> list[PortForwardingRule]:
-        """Remove port forwarding rules."""
-
-        ips = set() if ips is None else set(safe_list(ips))
-        rules = [] if rules is None else safe_list(rules)
-
-        # Get current rules
-        current_rules: list[PortForwardingRule] = (
-            await self.async_get_data(AsusData.PORT_FORWARDING)
-        )["rules"]
-
-        # Remove all rules for these IPs
-        current_rules = [
-            rule for rule in current_rules if rule.ip_address not in ips
-        ]
-        # Remove exact rules
-        for rule_to_find in rules:
-            current_rules = [
-                rule
-                for rule in current_rules
-                if not (
-                    rule.ip_address == rule_to_find.ip_address
-                    and rule.port_external == rule_to_find.port_external
-                    and rule.protocol == rule_to_find.protocol
-                    and (
-                        rule_to_find.ip_external is None
-                        or rule.ip_external == rule_to_find.ip_external
-                    )
-                    and (
-                        rule_to_find.port is None
-                        or rule.port == rule_to_find.port
-                    )
-                )
-            ]
-
-        # Apply new rules
-        if apply:
-            await self.async_apply_port_forwarding_rules(current_rules)
-
-        # Return the new rules
-        return current_rules
-
-    async def async_set_port_forwarding_rules(
-        self,
-        rules: PortForwardingRule | list[PortForwardingRule],
-    ) -> bool:
-        """Set port forwarding rules."""
-
-        rules = safe_list(rules)
-
-        # Get current rules
-        current_rules: list[PortForwardingRule] = (
-            await self.async_get_data(AsusData.PORT_FORWARDING)
-        )["rules"]
-
-        # Make a copy to avoid modifying the original list
-        current_rules = list(current_rules)
-
-        # Add new rules
-        current_rules.extend(rules)
-
-        # Apply new rules
-        return await self.async_apply_port_forwarding_rules(current_rules)
-
-    # ---------------------------
-    # <-- Legacy methods
-    # ---------------------------
 
     # ---------------------------
     # Properties -->
     # ---------------------------
 
     @property
+    def description(self) -> ARDeviceIdentity:
+        """Return the device description."""
+
+        state = self._data_states.get(ARDeviceSourceUniversal)
+        content = state.content if state else None
+        if isinstance(content, ARDeviceIdentity):
+            return content
+        return ARDeviceIdentity()
+
+    @property
+    def support(self) -> dict[ARSupportType, Any]:
+        """Return the device support data."""
+
+        return self.description.support
+
+    @property
     def connected(self) -> bool:
         """Return connection status."""
 
-        return self._connection.connected if self._connection else False
+        return self._connection.connected
 
     @property
     def config(self) -> ARInstanceConfig:
-        """Return connection config."""
+        """Return instance configuration."""
 
         return self._config
+
+    @property
+    def connection_config(self) -> ARConnectionConfig:
+        """Return connection configuration."""
+
+        return self._connection.config
 
     @property
     def webpanel(self) -> str:
         """Return the web panel URL."""
 
-        if self._connection:
-            return self._connection.webpanel
-
-        return (
-            f"https://{self._hostname}:{self._port or DEFAULT_PORT_HTTPS}"
-            if self._use_ssl
-            else f"http://{self._hostname}:{self._port or DEFAULT_PORT_HTTP}"
-        )
+        return self._connection.webpanel
 
     # ---------------------------
     # <-- Properties
     # ---------------------------
 
     # ---------------------------
-    # Additional settings -->
+    # Connection-related methods -->
+    # ---------------------------
+
+    async def __aenter__(self) -> Self:
+        """Enter context manager and connect."""
+
+        await self.async_connect()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: object,
+        exc_value: object,
+        traceback: object,
+    ) -> None:
+        """Exit context manager and close."""
+
+        await self.async_close()
+
+    async def async_close(self) -> None:
+        """Disconnect from the device and close the connection."""
+
+        _LOGGER.debug("Triggered method async_close")
+
+        await self.async_disconnect()
+        await self._connection.async_close_session()
+
+    async def _async_ensure_connected(self) -> None:
+        """Connect and identify before a request if not connected."""
+
+        if self._reboot_recovery is None and not self._connection.connected:
+            _LOGGER.debug("Not connected yet; connecting before the request")
+            await self.async_connect()
+
+    async def async_connect(self) -> bool:
+        """Connect to the device and get its identity."""
+
+        _LOGGER.debug("Triggered method async_connect")
+
+        result = await self._connection.async_connect()
+        if result is False:
+            return False
+
+        # Fresh connection — re-evaluate endpoint availability
+        self._unavailable_endpoints.clear()
+
+        # A seeded boot time anchors the first stabilization
+        return await self._async_identify(self._config.get(ARConfKey.BOOTTIME))
+
+    async def _async_identify(self, boottime: datetime | None = None) -> bool:
+        """Build the device identity, seeding `boottime` before the clock."""
+
+        # Fetch the device description
+        result = await self.async_fetch_data(
+            ARDeviceSourceUniversal, force=True
+        )
+        if result is None:
+            return False
+
+        # Inject username
+        self.description.update_username(self._username)
+        # Inject what the login reply reported
+        self.description.update_api(
+            self._connection.api_level, self._connection.httpd_version
+        )
+        # Seed the live AiMesh topology before any user request, so it
+        # is available on the identity right after connecting
+        await self.async_fetch_data(ARAiMeshSourceUniversal, force=True)
+        if boottime is not None:
+            self.description.update_boottime(boottime)
+        await self.async_fetch_data(ARClockSourceUniversal, force=True)
+
+        return True
+
+    async def async_disconnect(self) -> bool:
+        """Disconnect from the device."""
+
+        _LOGGER.debug("Triggered method async_disconnect")
+
+        return await self._connection.async_disconnect()
+
+    def _current_credentials(self) -> tuple[str, str]:
+        """Return the (username, password) currently held by the connection."""
+
+        return self._connection.username, self._connection.password
+
+    async def _async_set_credentials(
+        self, username: str, password: str
+    ) -> bool:
+        """Swap the login credentials and re-establish the session."""
+
+        _LOGGER.debug("Triggered method _async_set_credentials")
+
+        return await self._connection.async_set_credentials(username, password)
+
+    def _drop_connection(self) -> None:
+        """Drop the connection.
+
+        In case we know it cannot reply due to our last actions.
+        """
+
+        _LOGGER.debug("Triggered method _drop_connection")
+
+        self._connection.reset_auth()
+        # A new session re-evaluates endpoint availability
+        self._unavailable_endpoints.clear()
+
+    # ---------------------------
+    # <-- Connection-related methods
     # ---------------------------
 
     # ---------------------------
-    # <-- Additional settings
+    # Request-related methods -->
+    # ---------------------------
+
+    async def async_fetch(
+        self,
+        endpoint: AREndpoint,
+        request: str | None = None,
+    ) -> str | None:
+        """Fetch raw string content from a V2 API endpoint."""
+
+        _LOGGER.debug("Triggered method async_fetch: %s", endpoint)
+
+        # Hold every request while recovering from a reboot
+        recovery = self._reboot_recovery
+        if recovery is not None:
+            await recovery
+
+        # Skip endpoints already known absent on this firmware
+        if endpoint in self._unavailable_endpoints:
+            _LOGGER.debug(
+                "Endpoint %s is known unavailable, skipping", endpoint
+            )
+            return None
+
+        try:
+            return await self._async_query(endpoint, request)
+        except AsusRouterAccessError as ex:
+            if ex.error is not ARAccessError.AUTHORIZATION:
+                raise
+
+        # An expired session gets one retry on a new connection
+        self._drop_connection()
+        await asyncio.sleep(_AUTH_RETRY_DELAY)
+        return await self._async_query(endpoint, request)
+
+    async def _async_query(
+        self, endpoint: AREndpoint, request: str | None
+    ) -> str | None:
+        """Query an endpoint once, None when it is unavailable."""
+
+        request_type = get_endpoint_request_type(endpoint)
+        try:
+            status, _, content = await self._connection.async_query(
+                endpoint, payload=request, request_type=request_type
+            )
+        except AsusRouter404Error:
+            _LOGGER.debug(
+                "Endpoint %s not found, marking unavailable", endpoint
+            )
+            self._unavailable_endpoints.add(endpoint)
+            return None
+
+        _LOGGER.debug("Response %s from %s", status, endpoint)
+        # Legacy can return a 200 with redirect instead of 404
+        if is_redirect_page(content):
+            _LOGGER.debug(
+                "Endpoint %s returned a redirect, marking unavailable",
+                endpoint,
+            )
+            self._unavailable_endpoints.add(endpoint)
+            return None
+        recorder = active_recorder()
+        if recorder is not None:
+            recorder.record(endpoint, request_type, request, content)
+        return content
+
+    async def async_read(
+        self,
+        endpoint: AREndpoint,
+        request: str | None = None,
+    ) -> Any:
+        """Fetch and parse content."""
+
+        _LOGGER.debug("Triggered method async_read: %s", endpoint)
+
+        content = await self.async_fetch(endpoint, request)
+        normalized = raw_to_str(content)
+        if not normalized:
+            return {}
+        return get_endpoint_reader(endpoint)(normalized)
+
+    # ---------------------------
+    # <-- Request-related methods
     # ---------------------------
 
     # ---------------------------
-    # General management -->
+    # Data pipeline -->
     # ---------------------------
 
-    async def async_cleanup(self) -> None:
-        """Cleanup the connection."""
+    def _create_data_state(self, collection: ARDataCollection) -> None:
+        """Create a new data state if does not exist."""
 
-        if self._connection:
-            self._connection.reset_connection()
-            # await self._connection._async_close_session()
+        if not isinstance(collection, ARDataCollection) or not collection:
+            return
+
+        data_states = self._data_states
+        get_callable = ARCallReg.get_callable
+        get_callable_flag = ARCallReg.get_callable_flag
+        for item in collection:
+            if item in data_states:
+                continue
+
+            state: ARDataState = (
+                ARDataStateDynamic(item)
+                if isinstance(item, ARDataSource)
+                else ARDataStateStatic(item)
+            )
+            state.state_caller = get_callable(item, name=AR_CALL_FETCH_STATE)
+            state.state_caller_multi = get_callable_flag(
+                item, name=AR_CALL_FETCH_STATE
+            )
+            state.translate_caller = get_callable(
+                item, name=AR_CALL_TRANSLATE_STATE
+            )
+            state.translate_caller_multi = get_callable_flag(
+                item, name=AR_CALL_TRANSLATE_STATE
+            )
+            data_states[item] = state
+
+    def _commit_data_state(self, state: ARDataState, value: Any) -> None:
+        """Update a state with new data and persist it."""
+
+        state.update(value)
+        self._data_states[state.source] = state
+        # Keep the identity's live AiMesh topology in sync
+        if isinstance(value, ARAiMeshTopology):
+            self.description.update_aimesh(value)
+        # Keep the identity's live clock in sync
+        elif isinstance(state.source, ARClockSource) and isinstance(
+            value, dict
+        ):
+            self._sync_clock(value)
+
+    def _sync_clock(self, value: dict[Any, Any]) -> None:
+        """Sync the identity with the values a clock read reported."""
+
+        boottime = value.get(ARClockField.BOOTTIME)
+        if isinstance(boottime, ARBoottime):
+            self.description.update_boottime(boottime)
+
+        uptime = value.get(ARClockField.UPTIME)
+        # `bool` is an `int`; only a real count says anything here
+        if isinstance(uptime, int) and not isinstance(uptime, bool):
+            self.description.update_uptime(uptime)
+
+        device_time = value.get(ARClockField.DEVICE_TIME)
+        if (
+            isinstance(device_time, datetime)
+            and device_time.tzinfo is not None
+        ):
+            self.description.update_device_time(device_time)
+
+    def _translate_multidata_batch(
+        self,
+        translator: ARCallableType,
+        states: list[ARDataState],
+        data: dict[ARDataSource | ARDataType, Any],
+        identity: ARDeviceIdentity,
+    ) -> None:
+        """Translate a full multicaller result using a batch translator."""
+
+        translated = translator(data, identity=identity)
+        if not isinstance(translated, dict):
+            _LOGGER.debug(
+                "Translator %s returned %s instead of dict",
+                getattr(translator, "__name__", repr(translator)),
+                type(translated).__name__,
+            )
+            return
+
+        commit = self._commit_data_state
+        for state in states:
+            source = state.source
+            if source in translated:
+                commit(state, translated[source])
+
+    def _translate_multidata_single(
+        self,
+        translator: ARCallableType,
+        states: list[ARDataState],
+        data: dict[ARDataSource | ARDataType, Any],
+        identity: ARDeviceIdentity,
+    ) -> None:
+        """Translate individual state entries from multicaller output."""
+
+        commit = self._commit_data_state
+        for state in states:
+            state_source = state.source
+            if state_source not in data:
+                continue
+
+            commit(
+                state,
+                translator(data[state_source], identity=identity),
+            )
+
+    def _translate_multidata(
+        self,
+        states: list[ARDataState],
+        data: Any,
+        identity: ARDeviceIdentity,
+    ) -> None:
+        """Translate data obtained from a multicaller."""
+
+        if not isinstance(data, dict):
+            _LOGGER.debug(
+                "Multicaller result must be a dict, got %s",
+                type(data).__name__,
+            )
+            return
+
+        translators: dict[ARCallableType | None, list[ARDataState]] = (
+            defaultdict(list)
+        )
+        for state in states:
+            translators[state.translate_caller].append(state)
+
+        commit = self._commit_data_state
+        for translator, grouped_states in translators.items():
+            if translator is None:
+                for state in grouped_states:
+                    source = state.source
+                    if source in data:
+                        commit(state, data[source])
+                continue
+
+            if grouped_states[0].translate_caller_multi:
+                self._translate_multidata_batch(
+                    translator, grouped_states, data, identity
+                )
+                continue
+
+            self._translate_multidata_single(
+                translator, grouped_states, data, identity
+            )
+
+    async def _async_refresh_multi(
+        self,
+        caller: ARCallableType,
+        states: list[ARDataState],
+        identity: ARDeviceIdentity,
+        **kwargs: Any,
+    ) -> None:
+        """Fetch and translate a multicaller group in one batched request."""
+
+        sources = [state.source for state in states]
+        try:
+            data = await caller(
+                self.async_read,
+                sources,
+                identity=identity,
+                **kwargs,
+            )
+            self._translate_multidata(states, data, identity)
+        finally:
+            # Wake waiters as soon as this batch is done
+            for state in states:
+                state.end_refresh()
+
+    async def _async_refresh_single(
+        self,
+        caller: ARCallableType,
+        state: ARDataState,
+        identity: ARDeviceIdentity,
+        **kwargs: Any,
+    ) -> None:
+        """Fetch, translate and commit a single state."""
+
+        try:
+            raw = await caller(
+                self.async_read,
+                state.source,
+                identity=identity,
+                **kwargs,
+            )
+            translate = state.translate_caller
+            self._commit_data_state(
+                state,
+                # Allow continuous translation/read
+                translate(raw, identity=identity, previous=state.content)
+                if translate
+                else raw,
+            )
+        finally:
+            # Wake waiters as soon as this fetch is done
+            state.end_refresh()
+
+    async def _async_refresh_states(
+        self,
+        states: list[ARDataState],
+        **kwargs: Any,
+    ) -> None:
+        """Fetch all the given states, fanning out caller groups."""
+
+        matrix = _get_call_matrix(states)
+        identity = self.description
+        kwargs["connection_config"] = self.connection_config
+
+        # Fan out all caller groups concurrently; real concurrency is
+        # bounded by the connection's request semaphore, device-safe
+        tasks = []
+        for caller, caller_states in matrix.items():
+            if caller_states[0].state_caller_multi:
+                tasks.append(
+                    self._async_refresh_multi(
+                        caller, caller_states, identity, **kwargs
+                    )
+                )
+            else:
+                tasks.extend(
+                    self._async_refresh_single(
+                        caller, state, identity, **kwargs
+                    )
+                    for state in caller_states
+                )
+
+        try:
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+        finally:
+            # Safety net: each task ends its own states' refresh above so
+            # in-gather waiters wake promptly
+            for state in states:
+                state.end_refresh()
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+
+    async def _async_refresh_data_state(
+        self,
+        collection: ARDataCollection,
+        force: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        """Refresh data states for all sources in the collection."""
+
+        data_states = self._data_states
+        threshold = self._cache_threshold
+
+        # Split into states to refresh here and states already being
+        # refreshed by a concurrent caller (awaited instead of refetched)
+        states: list[ARDataState] = []
+        pending: list[ARDataState] = []
+        for item in collection:
+            state = data_states.get(item)
+            if state is None:
+                continue
+            if state.refreshing:
+                pending.append(state)
+            elif force or not state.is_fresh(threshold):
+                state.begin_refresh()
+                states.append(state)
+
+        if states:
+            await self._async_refresh_states(states, force=force, **kwargs)
+
+        # Wait for refreshes started by concurrent callers (after our own
+        # fetches, so two interdependent callers cannot deadlock)
+        if pending:
+            await asyncio.gather(
+                *(state.async_wait_refresh() for state in pending)
+            )
+
+    async def _async_get_data_state(
+        self,
+        source: ARDataRequest,
+        force: bool = False,
+        **kwargs: Any,
+    ) -> dict[ARDataSource | ARDataType, ARDataState]:
+        """Ensure, refresh, and return data states for the request."""
+
+        collection = ARDataCollection.from_value(source)
+        if not collection:
+            return {}
+
+        self._create_data_state(collection)
+        await self._async_refresh_data_state(collection, force=force, **kwargs)
+
+        data_states = self._data_states
+        return {
+            item: s
+            for item in collection
+            if (s := data_states.get(item)) is not None
+        }
+
+    def _callbacks(self, *, force: bool) -> dict[str, Any]:
+        """Build the callbacks passed down to fetch, probe and action calls."""
+
+        return {
+            "fetch_data_callback": partial(self.async_fetch_data, force=force),
+            # Raw fetch for readers that must see unparsed content
+            "fetch_raw_callback": self.async_fetch,
+            # Let a fetch module trigger an action while resolving its data
+            "run_action_callback": self.async_run_action,
+        }
+
+    async def async_fetch_data(
+        self,
+        source: ARDataRequest,
+        force: bool = False,
+        **kwargs: Any,
+    ) -> Any:
+        """Fetch fresh data for the specified source."""
+
+        _LOGGER.debug("Triggered method async_fetch_data")
+
+        await self._async_ensure_connected()
+
+        # Sub-fetches inherit this call's force (override per-call if needed)
+        kwargs.update(self._callbacks(force=force))
+
+        data_state = await self._async_get_data_state(
+            source, force=force, **kwargs
+        )
+
+        # Check for a reboot, detected or recovered from
+        if self._identity_stale or self.description.rebooted:
+            await self._async_handle_reboot()
+
+        if not data_state:
+            return None
+
+        threshold = self._cache_threshold
+        result = {
+            key: state.content
+            for key, state in data_state.items()
+            if state.is_fresh(threshold)
+        }
+        return result or None
 
     # ---------------------------
-    # <-- General management
+    # <-- Data pipeline
+    # ---------------------------
+
+    # ---------------------------
+    # Data dump -->
+    # ---------------------------
+
+    def _warn_dump_once(self) -> None:
+        """Emit the sensitive-data warning once per session."""
+
+        if self._config.notify_once(ARConfKey.NOTIFIED_DUMP):
+            _LOGGER.warning(DUMP_SENSITIVE_WARNING)
+
+    def _default_sources(self) -> list[ARDataSource]:
+        """Build the default instance of every fetchable source."""
+
+        # Import all modules to register sources
+        load_all_sources()
+
+        sources: list[ARDataSource] = []
+        for source_cls in sorted(
+            ARCallReg.classes_with(AR_CALL_FETCH_STATE),
+            key=lambda cls: cls.__name__,
+        ):
+            if not issubclass(source_cls, ARDataSource):
+                continue
+            try:
+                sources.append(source_cls())
+            except TypeError:
+                _LOGGER.debug(
+                    "Skipping source without a default instance: %s",
+                    source_cls.__name__,
+                )
+        return sources
+
+    async def _async_dump_source(
+        self, source: ARDataSource | ARDataType, path: str | Path
+    ) -> Path | None:
+        """Dump a single source's raw replies, if any were captured."""
+
+        recorder = ARDumpRecorder()
+        # Bind to the async context so only this dump's own fetches (and their
+        # context-inheriting sub-tasks) are captured, never concurrent traffic
+        token = bind_recorder(recorder)
+        try:
+            await self.async_fetch_data(source, force=True)
+        finally:
+            unbind_recorder(token)
+
+        if not recorder:
+            return None
+        return write_dump(
+            recorder, path=path, identity=self.description, source=source
+        )
+
+    async def async_dump_data(
+        self,
+        source: ARDataRequest,
+        path: str | Path = DEFAULT_DUMP_PATH,
+    ) -> list[Path]:
+        """Dump raw device replies for the given source(s) to disk."""
+
+        self._warn_dump_once()
+
+        collection = ARDataCollection.from_value(source)
+        if not collection:
+            return []
+
+        return await self._async_dump_many(collection, path, tolerant=False)
+
+    async def async_dump_all(
+        self, path: str | Path = DEFAULT_DUMP_PATH
+    ) -> list[Path]:
+        """Dump raw replies for every default source in one pass."""
+
+        self._warn_dump_once()
+
+        return await self._async_dump_many(
+            self._default_sources(), path, tolerant=True
+        )
+
+    async def _async_dump_many(
+        self,
+        items: Iterable[ARDataSource | ARDataType],
+        path: str | Path,
+        *,
+        tolerant: bool,
+    ) -> list[Path]:
+        """Dump each source, then the device snapshot if any was written."""
+
+        written: list[Path] = []
+        for item in items:
+            try:
+                result = await self._async_dump_source(item, path)
+            except AsusRouterError:
+                # A failed source must not stop a full dump
+                if not tolerant:
+                    raise
+                _LOGGER.exception(
+                    "Failed to dump source %s", type(item).__name__
+                )
+                continue
+            if result is not None:
+                written.append(result)
+        if written:
+            write_device_snapshot(path, self.description)
+        return written
+
+    # ---------------------------
+    # <-- Data dump
+    # ---------------------------
+
+    # ---------------------------
+    # Device probe -->
+    # ---------------------------
+
+    def _warn_probe_once(self) -> None:
+        """Emit the redaction warning once per session."""
+
+        if self._config.notify_once(ARConfKey.NOTIFIED_PROBE):
+            _LOGGER.warning(PROBE_SENSITIVE_WARNING)
+
+    async def async_probe_data(
+        self,
+        source: ARDataSource | ARDataType,
+        *,
+        path: str | Path | None = DEFAULT_PROBE_PATH,
+        level: ARSecurityLevel = ARSecurityLevel.SANITIZED,
+        **kwargs: Any,
+    ) -> ARProbeReport | None:
+        """Probe a source and report what it produced."""
+
+        _LOGGER.debug("Triggered method async_probe_data: %s", source)
+
+        # Import the probes only when one is actually asked for
+        load_all_probes()
+
+        probe_caller = ARCallReg.get_callable(source, AR_CALL_PROBE_STATE)
+        if probe_caller is None:
+            _LOGGER.debug(
+                "No probe registered for source %s", type(source).__name__
+            )
+            return None
+
+        self._warn_probe_once()
+        await self._async_ensure_connected()
+
+        # A probe reads the device as it is now, never a cached state
+        kwargs.update(self._callbacks(force=True))
+
+        sections: list[ARProbeSection] = await probe_caller(
+            self.async_read,
+            source,
+            identity=self.description,
+            level=level,
+            **kwargs,
+        )
+
+        report = ARProbeReport(
+            source=type(source).__name__,
+            level=level,
+            sections=tuple(sections),
+        )
+
+        if path is not None:
+            write_probe(report, path=path, identity=self.description)
+
+        return report
+
+    # ---------------------------
+    # <-- Device probe
+    # ---------------------------
+
+    # ---------------------------
+    # Action pipeline -->
+    # ---------------------------
+
+    async def async_run_action(self, action: ARAction, **kwargs: Any) -> Any:
+        """Run an action or push data to the device."""
+
+        _LOGGER.debug("Triggered method async_run_action: %s", action)
+
+        run_caller = ARCallReg.get_callable(action, AR_CALL_RUN_ACTION)
+        if run_caller is None:
+            return None
+
+        await self._async_ensure_connected()
+
+        kwargs.update(self._callbacks(force=True))
+        kwargs["expire_callback"] = self._async_expire_data
+        kwargs["credentials_get_callback"] = self._current_credentials
+        kwargs["credentials_set_callback"] = self._async_set_credentials
+
+        raw = await run_caller(
+            self.async_read, action, identity=self.description, **kwargs
+        )
+
+        # Remember the last commanded LED state
+        if isinstance(action, ARLedAction) and raw:
+            self._led_state = action.state
+
+        # An action may have triggered a reboot
+        if self.description.rebooted:
+            self._drop_connection()
+            if self._reboot_recovery is None:
+                self._reboot_recovery = asyncio.create_task(
+                    self._async_recover_after_reboot()
+                )
+
+        translate_caller = ARCallReg.get_callable(
+            action, AR_CALL_TRANSLATE_ACTION
+        )
+        if translate_caller is None:
+            return raw
+        return translate_caller(raw, identity=self.description, **kwargs)
+
+    async def _async_expire_data(
+        self, source: ARDataSource | ARDataType
+    ) -> None:
+        """Expire a cached data state so its next read refetches."""
+
+        state = self._data_states.get(source)
+        if state is not None:
+            state.expire()
+
+    async def _async_handle_reboot(self) -> None:
+        """Handle a detected device reboot (V2)."""
+
+        _LOGGER.debug("Triggered method _async_handle_reboot")
+
+        # Cleared first, so concurrent fetches do not handle it again
+        self._identity_stale = False
+        self.description.clear_rebooted()
+
+        # Endpoints can answer 404 or redirect while the device boots
+        self._unavailable_endpoints.clear()
+
+        # A firmware upgrade changes the firmware and support flags
+        identified = False
+        try:
+            identified = await self._async_identify()
+        finally:
+            # Retry on the next fetch
+            if not identified:
+                self._identity_stale = True
+        if not identified:
+            return
+
+        # Recover LED off for Merlin
+        await async_recover_state(
+            self.async_run_action, self._led_state, identity=self.description
+        )
+
+    async def _async_recover_after_reboot(self) -> None:
+        """Hold requests while the device reboots, until it is back online."""
+
+        _LOGGER.warning(
+            "Device is rebooting; data fetching is on hold until it is back"
+        )
+
+        # Login attempts against a rebooting device are expected to fail
+        self._connection.set_error_suppression(True)
+        try:
+            # Let the device actually go down before the first probe
+            await asyncio.sleep(_REBOOT_RECOVERY_INITIAL_DELAY)
+
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + _REBOOT_RECOVERY_TIMEOUT
+            while loop.time() < deadline:
+                try:
+                    reconnected = await self._connection.async_connect(
+                        block_error=True
+                    )
+                except AsusRouterError:
+                    reconnected = False
+                if reconnected:
+                    _LOGGER.debug("Device is back online after the reboot")
+                    self.description.clear_rebooted()
+                    # Fetching here would wait on this very task
+                    self._identity_stale = True
+                    return
+                await asyncio.sleep(_REBOOT_RECOVERY_INTERVAL)
+
+            _LOGGER.error(
+                "Device did not come back within %ss after the reboot",
+                _REBOOT_RECOVERY_TIMEOUT,
+            )
+        finally:
+            self._connection.set_error_suppression(False)
+            self._reboot_recovery = None
+
+    # ---------------------------
+    # <-- Action pipeline
     # ---------------------------

@@ -135,11 +135,38 @@ You can run test suites using the pre-configured tasks. All the needed requireme
 
 ---
 
+## README
+
+`README.md` is generated - never edit it directly. Edit the sources in `readme/` and run:
+
+```sh
+uv run python scripts/build_readme.py
+```
+
+The pre-commit hook does this for you; CI fails if the result is out of date.
+
+- `readme/sections/` - prose owned by this repository.
+- `readme/shared/` - the device database (`devices.json`) and the snippets shared with
+  [ha-asusrouter](https://github.com/Vaskivskyi/ha-asusrouter). Once on `dev`, a bot mirrors
+  this folder and `scripts/build_readme.py` there, so **new supported devices are added here only**.
+
+---
+
 ## Pull Requests
 
 - Ensure all pre-commit hooks pass before pushing.
 - Make sure your code is covered by tests.
 - Describe your changes clearly in the PR description.
+- Fill in the pull request template, including the **AI use** part. A bot checks it.
+
+---
+
+## AI use
+
+AI tools are allowed, but their use must be disclosed:
+
+- **Pull requests:** tick whether AI was used, and if so, name the tool and what it did. You must fully understand the code you submit and be able to explain every change.
+- **Issues and ideas:** describe only what you see yourself on your device and in your setup. AI-generated analysis, guesses about the code or suggested fixes are not needed: they make reports much harder to work with and often hide the data needed to fix the issue.
 
 ---
 

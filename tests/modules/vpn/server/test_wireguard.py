@@ -1,0 +1,187 @@
+"""Tests for the WireGuard server backend."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from asusrouter.modules.common.command import ARService
+from asusrouter.modules.vpn.enums import (
+    ARVpnPeerField,
+    ARVpnServerField,
+    ARVpnState,
+)
+from asusrouter.modules.vpn.server import wireguard as wg
+from asusrouter.tools.identifiers import IpInterface, Password
+
+# Server settings + one peer, mirroring the real (encoded) nvram shape
+_DATA: dict[str, Any] = {
+    "wgs_enable": "1",
+    "wgs_addr": "10.9.0.1/24",
+    "wgs_port": "443",
+    "wgs_dns": "1",
+    "wgs_nat6": "1",
+    "wgs_psk": "1",
+    "wgs_alive": "25",
+    "wgs_lanaccess": "1",
+    "wgs_pub": "PUBKEYVALUE=",
+    "wgs_priv": "PRIVKEYVALUE=",
+    "wgs1_c1_enable": "1",
+    "wgs1_c1_name": "My%2FPeer",
+    "wgs1_c1_addr": "10%2E9%2E0%2E24%2F32",
+    "wgs1_c1_aips": "10%2E9%2E0%2E24%2F32",
+    "wgs1_c1_caips": "0%2E0%2E0%2E0%2F0",
+    wg.HOOK.value: {"client_status": [{"index": 1, "status": 1}]},
+}
+
+
+class TestDecode:
+    """Tests for the URL-decode helpers."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ("My%2FPeer", "My/Peer"),
+            ("plain", "plain"),
+            (None, None),
+            ("", None),
+        ],
+    )
+    def test_decode(self, value: Any, expected: Any) -> None:
+        """Percent-encoded strings decode; empty/None yield None."""
+
+        assert wg._decode(value) == expected
+
+    def test_decode_interfaces(self) -> None:
+        """Encoded interface lists decode and parse."""
+
+        result = wg._decode_interfaces("10%2E0%2E0%2E1%2F32")
+        assert [str(i) for i in result] == ["10.0.0.1/32"]
+
+    def test_decode_interfaces_none(self) -> None:
+        """None decodes to an empty list."""
+
+        assert wg._decode_interfaces(None) == []
+
+
+class TestNvramItems:
+    """Tests for nvram_items."""
+
+    def test_contains_settings_and_peers(self) -> None:
+        """Items cover settings plus every peer slot."""
+
+        keys = [item.as_hook()[1] for item in wg.nvram_items()]
+        assert "wgs_enable" in keys
+        assert "wgs_priv" in keys
+        assert "wgs1_c1_name" in keys
+        assert f"wgs1_c{wg.MAX_PEERS}_caips" in keys
+
+
+class TestPeerStatus:
+    """Tests for _peer_status."""
+
+    def test_non_dict_hook(self) -> None:
+        """A missing/invalid hook yields no status."""
+
+        assert wg._peer_status({}) == {}
+
+    def test_maps_states(self) -> None:
+        """Status 1 -> CONNECTED, otherwise DISCONNECTED; bad index skipped."""
+
+        data = {
+            wg.HOOK.value: {
+                "client_status": [
+                    {"index": 1, "status": 1},
+                    {"index": 2, "status": 0},
+                    {"index": None, "status": 1},
+                ]
+            }
+        }
+        assert wg._peer_status(data) == {
+            1: ARVpnState.CONNECTED,
+            2: ARVpnState.DISCONNECTED,
+        }
+
+
+class TestPeer:
+    """Tests for _peer."""
+
+    def test_empty_slot(self) -> None:
+        """An empty slot returns None."""
+
+        assert wg._peer({}, 5, {}) is None
+
+    def test_populated_without_status(self) -> None:
+        """A peer with no live status omits STATE."""
+
+        peer = wg._peer(_DATA, 1, {})
+        assert peer is not None
+        assert ARVpnPeerField.STATE not in peer
+
+    def test_populated_with_status(self) -> None:
+        """A peer with live status carries STATE."""
+
+        peer = wg._peer(_DATA, 1, {1: ARVpnState.CONNECTED})
+        assert peer[ARVpnPeerField.STATE] is ARVpnState.CONNECTED
+
+
+class TestTranslate:
+    """Tests for translate."""
+
+    def test_no_settings(self) -> None:
+        """No server settings yields an empty result."""
+
+        assert wg.translate({}) == {}
+
+    def test_full(self) -> None:
+        """A full payload maps server fields, keys, and the decoded peer."""
+
+        server = wg.translate(_DATA)[wg.UNIT]
+
+        assert server[ARVpnServerField.ENABLED] is True
+        assert server[ARVpnServerField.ADDRESS] == IpInterface("10.9.0.1/24")
+        assert server[ARVpnServerField.PORT] == 443
+        assert server[ARVpnServerField.ALLOW_DNS] is True
+        assert server[ARVpnServerField.PSK] is True
+        assert server[ARVpnServerField.KEEPALIVE] == 25
+        assert server[ARVpnServerField.PUBLIC_KEY] == "PUBKEYVALUE="
+        assert isinstance(server[ARVpnServerField.PRIVATE_KEY], Password)
+
+        # Peers keyed by their nvram slot
+        assert list(server[ARVpnServerField.CLIENTS]) == [1]
+        peer = server[ARVpnServerField.CLIENTS][1]
+        assert peer[ARVpnPeerField.NAME] == "My/Peer"
+        assert peer[ARVpnPeerField.ADDRESS] == [IpInterface("10.9.0.24/32")]
+        assert peer[ARVpnPeerField.CLIENT_ALLOWED_IPS] == [
+            IpInterface("0.0.0.0/0")
+        ]
+        assert peer[ARVpnPeerField.STATE] is ARVpnState.CONNECTED
+
+    def test_no_peers(self) -> None:
+        """Server without peers omits the CLIENTS key."""
+
+        server = wg.translate({"wgs_enable": "1"})[wg.UNIT]
+        assert ARVpnServerField.CLIENTS not in server
+
+
+@pytest.mark.parametrize(
+    ("unit", "state"),
+    [
+        pytest.param(1, True, id="enable"),
+        pytest.param(2, False, id="disable"),
+    ],
+)
+def test_build_toggle_payload(unit: int, state: bool) -> None:
+    """Both directions restart the server and dnsmasq, setting the flag."""
+
+    services, arguments = wg.build_toggle_payload(unit, state)
+    assert services == [
+        ARService.WIREGUARD_SERVER_RESTART,
+        ARService.DNS_RESTART,
+    ]
+    assert arguments == {
+        "wgs_enable": int(state),
+        "wgs_unit": unit,
+        "id": unit,
+    }

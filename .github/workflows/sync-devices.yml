@@ -1,0 +1,103 @@
+name: Sync devices from docs
+
+on:
+  # Sent by docs-asusrouter after each deploy
+  repository_dispatch:
+    types: [devices_update]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
+
+env:
+  DOCS_REPO: Vaskivskyi/docs-asusrouter
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-devices
+  cancel-in-progress: true
+
+jobs:
+  sync-devices:
+    name: Sync devices from docs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Create GitHub App token
+        id: app_token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ secrets.AR_APP_ID }}
+          private-key: ${{ secrets.AR_APP_KEY }}
+          repositories: asusrouter,docs-asusrouter
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: dev
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v7
+
+      # The device registry lives in the docs repository. Its build writes the
+      # short list `devices.json` into the deployed site on the gh-pages branch
+      - name: Pull device list
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$DOCS_REPO/contents/devices.json?ref=gh-pages" \
+            -H "Accept: application/vnd.github.raw" > readme/shared/devices.json
+          [ -s readme/shared/devices.json ] || { echo "::error::devices.json came back empty"; exit 1; }
+          SHA=$(gh api "repos/$DOCS_REPO/commits/gh-pages" --jq '.sha')
+          echo "DOCS_SHA=$SHA" >> "$GITHUB_ENV"
+
+      # Fails on a malformed list, so no pull request is opened
+      - name: Rebuild README
+        run: uv run --no-project python scripts/build_readme.py
+
+      - name: Check for changes
+        id: changes
+        run: |
+          if git status --porcelain | grep -q .; then
+            echo "changed=true" >> $GITHUB_OUTPUT
+          else
+            echo "changed=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create (update) Pull Request if changes
+        id: create-pr
+        if: steps.changes.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          sign-commits: true
+          commit-message: "🤖 Autoupdate: sync devices from docs @ ${{ env.DOCS_SHA }}"
+          branch: "bot-devices-sync"
+          add-paths: |
+            readme/shared/devices.json
+            README.md
+          title: "Sync devices from docs"
+          body: |
+            # 🤖 Automated sync of the device list
+
+            Pulled from [`${{ env.DOCS_REPO }}@gh-pages`](https://github.com/${{ env.DOCS_REPO }}/tree/${{ env.DOCS_SHA }})
+            at `${{ env.DOCS_SHA }}`.
+
+            The device registry lives in the docs repository. `readme/shared/devices.json`
+            is its short list for the READMEs, and `README.md` is regenerated from it.
+            After the merge, the integration README follows with its own sync.
+          author: "asusrouter-bot <asusrouter-bot@users.noreply.github.com>"
+          committer: "asusrouter-bot <asusrouter-bot@users.noreply.github.com>"
+          labels: documentation, bot
+          delete-branch: true
+
+      - name: Enable Pull Request Automerge
+        if: steps.create-pr.outputs.pull-request-number != ''
+        uses: peter-evans/enable-pull-request-automerge@v3.0.0
+        with:
+          token: ${{ steps.app_token.outputs.token }}
+          pull-request-number: ${{ steps.create-pr.outputs.pull-request-number }}
+          merge-method: squash

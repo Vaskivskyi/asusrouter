@@ -1,0 +1,165 @@
+name: Cut release (reusable)
+
+# Bumps `rc` to a final version, tags it and drafts the release. Then mirrors
+# `rc` to `main` and bumps `dev` to the next version, both by auto-merged pull
+# requests. Called by `cut-release.yml` in this and the integration repository
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version, e.g. 2.0.0"
+        required: true
+        type: string
+      dev_version:
+        description: "Next dev version (default: next minor .dev0)"
+        required: false
+        default: ""
+        type: string
+      bump_script:
+        description: "Script called as `<script> <version> [args]`"
+        required: true
+        type: string
+      bump_args:
+        description: "Extra arguments for the release bump"
+        required: false
+        default: ""
+        type: string
+      dev_bump_args:
+        description: "Extra arguments for the dev bump"
+        required: false
+        default: ""
+        type: string
+    secrets:
+      app_id:
+        required: true
+      app_key:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release ${{ inputs.version }}
+    runs-on: ubuntu-latest
+
+    env:
+      VERSION: ${{ inputs.version }}
+      DEV_VERSION: ${{ inputs.dev_version }}
+      BUMP_SCRIPT: ${{ inputs.bump_script }}
+      BUMP_ARGS: ${{ inputs.bump_args }}
+      DEV_BUMP_ARGS: ${{ inputs.dev_bump_args }}
+
+    steps:
+      - name: Validate versions
+        id: versions
+        run: |
+          if ! [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a final version (X.Y.Z)"
+            exit 1
+          fi
+          if [ -z "$DEV_VERSION" ]; then
+            DEV_VERSION="${BASH_REMATCH[1]}.$((BASH_REMATCH[2] + 1)).0.dev0"
+          fi
+          if ! [[ "$DEV_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.dev[0-9]+$ ]]; then
+            echo "::error::'$DEV_VERSION' is not a dev version (X.Y.Z.devN)"
+            exit 1
+          fi
+          echo "dev_version=$DEV_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub App token
+        id: app_token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ secrets.app_id }}
+          private-key: ${{ secrets.app_key }}
+
+      - name: Checkout rc
+        uses: actions/checkout@v7
+        with:
+          ref: rc
+          fetch-depth: 0
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Check tags
+        run: |
+          if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "::error::Tag $VERSION already exists"
+            exit 1
+          fi
+          # Only the same major: a patch of an older major stays possible
+          LATEST=$(git tag -l "${VERSION%%.*}.*" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ -n "$LATEST" ] && [ "$(printf '%s\n%s\n' "$LATEST" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
+            echo "::error::$VERSION is not newer than the latest release $LATEST"
+            exit 1
+          fi
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+
+      - name: Configure git
+        run: |
+          git config user.name "asusrouter-bot[bot]"
+          git config user.email "asusrouter-bot[bot]@users.noreply.github.com"
+
+      - name: Bump, tag and push rc
+        run: |
+          set -f
+          uv run --no-project python "$BUMP_SCRIPT" "$VERSION" $BUMP_ARGS
+          git add -u
+          git commit -m "Bump version to $VERSION"
+          git tag -a "$VERSION" -m "$VERSION"
+          git push --atomic origin rc "refs/tags/$VERSION"
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          gh release create "$VERSION" \
+            --repo "${{ github.repository }}" \
+            --verify-tag \
+            --draft \
+            --latest \
+            --title "$VERSION" \
+            --generate-notes
+
+      - name: Mirror rc to main
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          # One commit on top of main with the tree of the tag, so it never conflicts
+          BRANCH="release/$VERSION"
+          COMMIT=$(git commit-tree "refs/tags/$VERSION^{tree}" -p origin/main -m "$VERSION")
+          git push origin "$COMMIT:refs/heads/$BRANCH"
+          gh pr create --repo "${{ github.repository }}" --base main --head "$BRANCH" \
+            --title "$VERSION" --body "Release $VERSION"
+          # Merge directly where main requires nothing to wait for
+          gh pr merge "$BRANCH" --repo "${{ github.repository }}" --auto --squash \
+            || gh pr merge "$BRANCH" --repo "${{ github.repository }}" --squash
+
+      - name: Bump dev
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          DEV_VERSION: ${{ steps.versions.outputs.dev_version }}
+        run: |
+          set -f
+          BRANCH="bump-dev/$DEV_VERSION"
+          git switch -C "$BRANCH" origin/dev
+          uv run --no-project python "$BUMP_SCRIPT" "$DEV_VERSION" $DEV_BUMP_ARGS
+          if git diff --quiet; then
+            echo "dev is already at $DEV_VERSION"
+            exit 0
+          fi
+          git add -u
+          git commit -m "Bump dev version to $DEV_VERSION"
+          git push origin "$BRANCH"
+          gh pr create --repo "${{ github.repository }}" --base dev --head "$BRANCH" \
+            --title "Bump dev version to $DEV_VERSION" --body "Next version after $VERSION"
+          gh pr merge "$BRANCH" --repo "${{ github.repository }}" --auto --squash \
+            || gh pr merge "$BRANCH" --repo "${{ github.repository }}" --squash

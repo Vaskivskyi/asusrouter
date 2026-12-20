@@ -2,248 +2,202 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from concurrent.futures import ThreadPoolExecutor
-from enum import Enum
-import importlib
-import logging
-from types import ModuleType
-from typing import Any, Final
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+import json
+from typing import Any
 
-from asusrouter.const import HTTPStatus, RequestType
-from asusrouter.error import AsusRouter404Error, AsusRouterRequestFormatError
-from asusrouter.modules.data import AsusData, AsusDataState
-from asusrouter.modules.firmware import Firmware
-from asusrouter.modules.wlan import Wlan
+from asusrouter.const import UNKNOWN_MEMBER_STR, RequestType
+from asusrouter.modules.common.command import ACTION_MODE_KEY, ARActionMode
+from asusrouter.modules.endpoint.translate import read_wan_lan_status
+from asusrouter.tools.converters.raw import raw_to_str
+from asusrouter.tools.enum import FromStrMixin
+from asusrouter.tools.readers import (
+    read_js_variables,
+    read_json_content,
+    read_netdev,
+)
+from asusrouter.tools.security import ARSecurityLevel
 
-_LOGGER = logging.getLogger(__name__)
 
-
-class Endpoint(str, Enum):
+class AREndpoint(FromStrMixin, StrEnum):
     """Endpoint enum.
 
-    These endpoints are used to receive data from the device.
+    Values are the URL paths used to communicate with the device.
     """
 
-    CERT_INFO = "ajax_certinfo.asp"
-    DDNS_CODE = "ajax_ddnscode.asp"
-    DEVICEMAP = "ajax_status.xml"
-    DSL = "ajax_AdslStatus.asp"
-    ETHERNET_PORTS = "ajax_ethernet_ports.asp"
-    FIRMWARE = "detect_firmware.asp"
-    FIRMWARE_NOTE = "release_note0.asp"
-    FIRMWARE_NOTE_AIMESH = "release_note_amas.asp"
-    HOOK = "appGet.cgi"
-    NETWORKMAPD = "update_networkmapd.asp"
-    ONBOARDING = "ajax_onboarding.asp"
-    PORT_STATUS = "get_port_status.cgi"
-    STATE = "state.js"
-    SYSINFO = "ajax_sysinfo.asp"
-    TEMPERATURE = "ajax_coretmp.asp"
-    UPDATE_CLIENTS = "update_clients.asp"
-    VPN = "ajax_vpn_status.asp"
-    # Endpoints known but not used / not available on test devices
-    # RGB = "light_effect.html"
+    UNKNOWN = UNKNOWN_MEMBER_STR
 
+    # Read endpoints
+    FETCH_CLIENTS_UPDATE = "update_clients.asp"
+    FETCH_DATA = "appGet.cgi"
+    FETCH_DEVICEMAP = "ajax_status.xml"
+    FETCH_DIAGNOSTICS_ACTIVE_CLIENT = "get_diag_active_client.cgi"
+    FETCH_DIAGNOSTICS_DATA = "get_diag_content_data.cgi"
+    FETCH_FIRMWARE_UPDATE = "detect_firmware.asp"
+    FETCH_FIRMWARE_UPDATE_NOTE = "release_note0.asp"
+    FETCH_FIRMWARE_UPDATE_NOTE_AIMESH = "release_note_amas.asp"
+    FETCH_LOG = "ajax_log_data.asp"
+    FETCH_NETWORK = "netool.cgi"
+    FETCH_ONBOARDING = "ajax_onboarding.asp"
+    FETCH_PORT_STATUS = "get_port_status.cgi"
+    FETCH_PORTS_ETHERNET = "ajax_ethernet_ports.asp"
+    FETCH_SYSINFO = "ajax_sysinfo.asp"
+    FETCH_TEMPERATURE = "ajax_coretmp.asp"
+    FETCH_TRAFFIC_BACKHAUL = "get_diag_sta_traffic.cgi"
+    FETCH_TRAFFIC_ETHERNET = "get_diag_eth_traffic.cgi"
+    FETCH_TRAFFIC_WIFI = "get_diag_wifi_traffic.cgi"
+    FETCH_UPDATE = "update.cgi"
+    FETCH_VPN_OPENVPN_STATUS = "ajax_openvpn_client_status.xml"
+    FETCH_VPN_STATUS = "ajax_vpn_status.asp"
 
-class EndpointControl(str, Enum):
-    """Control endpoint enum.
+    # Write endpoints
+    CHPASS = "chpass.cgi"
+    DDNS_CLEAN = "clean_ddns.cgi"
+    DDNS_UNREGISTER = "unreg_ASUSDDNS.cgi"
+    PUSH_DATA = "applyapp.cgi"
+    RUN_PING = "dns_ping.cgi"
+    RUN_SPEEDTEST = "ookla_speedtest_exe.cgi"
+    SET_AURA = "set_ledg.cgi"
+    SET_SPEEDTEST_START_TIME = "set_ookla_speedtest_start_time.cgi"
+    START_APPLY = "start_apply.htm"
+    WRITE_SPEEDTEST_HISTORY = "ookla_speedtest_write_history.cgi"
 
-    These endpoints are used to set parameters to the device.
-    """
-
-    APPLY = "apply.cgi"
-    COMMAND = "applyapp.cgi"
-
-
-class EndpointService(str, Enum):
-    """Service endpoints."""
-
+    # Service endpoints
     LOGIN = "login.cgi"
     LOGOUT = "Logout.asp"
 
 
-class EndpointTools(str, Enum):
-    """Tools endpoints."""
+# Endpoints not yet implemented
+#     # Control endpoints
+#     APPLY = "apply.cgi"
 
-    # AURA control / RGB
-    AURA = "set_ledg.cgi"
-    # Network tools: ping, jitter, loss
-    NETWORK = "netool.cgi"
-    # Traffic analysis group
-    TRAFFIC_BACKHAUL = "get_diag_sta_traffic.cgi"
-    TRAFFIC_ETHERNET = "get_diag_eth_traffic.cgi"
-    TRAFFIC_WIFI = "get_diag_wifi_traffic.cgi"
+# Known endpoints, currently unused
+#     CERT_INFO = "ajax_certinfo.asp"
+#     DDNS_CODE = "ajax_ddnscode.asp"
+#     DSL = "ajax_AdslStatus.asp"
+#     NETWORKMAPD = "update_networkmapd.asp"
+#     STATE = "state.js"
 
-
-class EndpointNoCheck(str, Enum):
-    """Endpoints that should not be checked for availability."""
-
-    # AURA control / RGB
-    AURA = "set_ledg.cgi"
+# Request field naming the target AiMesh node
+NODE_MAC = "node_mac"
 
 
-# Typehint for the endpoint
-EndpointType = Endpoint | EndpointControl | EndpointService | EndpointTools
+@dataclass
+class AREndpointMeta:
+    """Metadata for an AREndpoint."""
+
+    request_type: RequestType = RequestType.POST
+    # Minimum log security level at which the request payload may be logged
+    # raw; below it the payload is redacted
+    payload_sensitivity: ARSecurityLevel = ARSecurityLevel.DEFAULT
+    raw_payload: bool = False
 
 
-# Force request type for the endpoint
-ENDPOINT_FORCE_REQUEST = {
-    Endpoint.PORT_STATUS: RequestType.GET,
-    EndpointTools.NETWORK: RequestType.GET,
-    EndpointTools.TRAFFIC_BACKHAUL: RequestType.GET,
-    EndpointTools.TRAFFIC_ETHERNET: RequestType.GET,
-    EndpointTools.TRAFFIC_WIFI: RequestType.GET,
+_DEFAULT_META = AREndpointMeta()
+_GET_META = AREndpointMeta(request_type=RequestType.GET)
+_RAW_POST_META = AREndpointMeta(raw_payload=True)
+# Raw POST whose body carries user data (e.g. real IPs) - never log by default
+_RAW_POST_SENSITIVE_META = AREndpointMeta(
+    raw_payload=True, payload_sensitivity=ARSecurityLevel.UNSAFE
+)
+
+_ENDPOINT_META: dict[AREndpoint, AREndpointMeta] = {
+    AREndpoint.CHPASS: _RAW_POST_SENSITIVE_META,
+    AREndpoint.DDNS_CLEAN: _GET_META,
+    AREndpoint.DDNS_UNREGISTER: _GET_META,
+    AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT: _GET_META,
+    AREndpoint.FETCH_DIAGNOSTICS_DATA: _GET_META,
+    AREndpoint.FETCH_NETWORK: _GET_META,
+    AREndpoint.FETCH_PORT_STATUS: _GET_META,
+    AREndpoint.FETCH_TRAFFIC_BACKHAUL: _GET_META,
+    AREndpoint.FETCH_TRAFFIC_ETHERNET: _GET_META,
+    AREndpoint.FETCH_TRAFFIC_WIFI: _GET_META,
+    AREndpoint.FETCH_UPDATE: _GET_META,
+    AREndpoint.FETCH_VPN_OPENVPN_STATUS: _GET_META,
+    AREndpoint.FETCH_VPN_STATUS: _GET_META,
+    AREndpoint.RUN_PING: _GET_META,
+    AREndpoint.RUN_SPEEDTEST: _RAW_POST_META,
+    AREndpoint.SET_AURA: _GET_META,
+    AREndpoint.SET_SPEEDTEST_START_TIME: _RAW_POST_META,
+    # Might contain sensitive data, including passwords
+    AREndpoint.START_APPLY: _RAW_POST_SENSITIVE_META,
+    AREndpoint.WRITE_SPEEDTEST_HISTORY: _RAW_POST_SENSITIVE_META,
+    AREndpoint.LOGIN: AREndpointMeta(
+        payload_sensitivity=ARSecurityLevel.UNSAFE
+    ),
 }
 
 
-SENSITIVE_ENDPOINTS: Final[frozenset[EndpointType]] = frozenset(
-    {
-        EndpointService.LOGIN,
-        EndpointControl.APPLY,
-    }
-)
+def get_endpoint_meta(endpoint: AREndpoint) -> AREndpointMeta:
+    """Get metadata for the given endpoint."""
+
+    return _ENDPOINT_META.get(endpoint, _DEFAULT_META)
 
 
-def get_request_type(endpoint: EndpointType) -> RequestType | None:
-    """Get the request type for the endpoint."""
+def get_endpoint_request_type(endpoint: AREndpoint) -> RequestType:
+    """Get the request type for the given endpoint."""
 
-    return ENDPOINT_FORCE_REQUEST.get(endpoint, RequestType.POST)
-
-
-def is_sensitive_endpoint(endpoint: EndpointType) -> bool:
-    """Check if the endpoint is sensitive."""
-
-    return endpoint in SENSITIVE_ENDPOINTS
+    return get_endpoint_meta(endpoint).request_type
 
 
-def _get_module(
-    endpoint: EndpointType,
-) -> ModuleType | None:
-    """Attempt to get the module for the endpoint."""
+def get_endpoint_payload_sensitivity(endpoint: AREndpoint) -> ARSecurityLevel:
+    """Get the payload log sensitivity for the given endpoint."""
 
-    try:
-        # Get the module name from the endpoint
-        module_name = f"asusrouter.modules.endpoint.{endpoint.name.lower()}"
-
-        # Import the module in a separate thread
-        # to avoid blocking the main thread
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(importlib.import_module, module_name)
-            # Return the module
-            return future.result()
-
-    except ModuleNotFoundError:
-        _LOGGER.debug("No module found for endpoint %s", endpoint)
-        return None
+    return get_endpoint_meta(endpoint).payload_sensitivity
 
 
-def read(
-    endpoint: EndpointType,
-    content: str,
-    **kwargs: Any,
-) -> dict[str, Any]:
-    """Read the data from an endpoint."""
+def get_endpoint_raw_payload(endpoint: AREndpoint) -> bool:
+    """Check if the endpoint's POST body must be sent verbatim."""
 
-    _LOGGER.debug("Reading data from endpoint %s", endpoint)
-
-    # Get the module
-    submodule = _get_module(endpoint)
-
-    # Read the data if module found
-    if submodule:
-        result = submodule.read(content, **kwargs)
-        if isinstance(result, dict):
-            return result
-        return {}
-
-    return {}
+    return get_endpoint_meta(endpoint).raw_payload
 
 
-def process(
-    endpoint: Endpoint,
-    data: dict[str, Any],
-    history: dict[AsusData, AsusDataState] | None = None,
-    firmware: Firmware | None = None,
-    wlan: list[Wlan] | None = None,
-) -> dict[AsusData, Any]:
-    """Process the data from an endpoint."""
+def build_push_request(
+    action_mode: ARActionMode | str = ARActionMode.APPLY,
+    payload: Mapping[str, Any] | None = None,
+) -> str:
+    """Build a PUSH_DATA (applyapp.cgi) request body.
 
-    _LOGGER.debug("Processing data from endpoint %s", endpoint)
+    The endpoint expects a compact JSON object with an `action_mode` and
+    optional command fields; the connection URL-encodes it on the wire.
+    """
 
-    # Get the module
-    submodule = _get_module(endpoint)
-
-    # Process the data if module found
-    if submodule:
-        # Check if the submodule requires history
-        require_history = getattr(submodule, "REQUIRE_HISTORY", False)
-        if require_history:
-            data_set(data, history=history)
-        # Check if the submodule requires identity
-        require_firmware = getattr(submodule, "REQUIRE_FIRMWARE", False)
-        if require_firmware:
-            data_set(data, firmware=firmware)
-        # Check if the submodule requires wlan
-        require_wlan = getattr(submodule, "REQUIRE_WLAN", False)
-        if require_wlan:
-            data_set(data, wlan=wlan)
-
-        # Process the data
-        try:
-            result = submodule.process(data)
-            if isinstance(result, dict):
-                return result
-            return {}
-        # Consider attribute and value errors to be possible
-        # in case of unexpected data structure
-        except (AttributeError, ValueError) as ex:
-            _LOGGER.error(
-                "Error processing data from endpoint %s: %s",
-                endpoint,
-                ex,
-            )
-            return {}
-
-    return {}
+    commands: dict[str, Any] = {ACTION_MODE_KEY: str(action_mode)}
+    if payload:
+        commands.update(payload)
+    return json.dumps(commands, separators=(",", ":"))
 
 
-def data_set(data: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
-    """Append the data to the data dict."""
-
-    # Update the data dict with kwargs using dictionary comprehension
-    data.update(dict(kwargs.items()))
-
-    # Return the data
-    return data
-
-
-def data_get(data: dict[str, Any], key: str) -> Any | None:
-    """Extract value from the data dict and update the data dict."""
-
-    # Get the value
-    value = data.get(key)
-
-    # Remove the value from the data dict
-    data.pop(key, None)
-
-    # Return the value
-    return value
+_ENDPOINT_READER: dict[AREndpoint, Callable[[str], Any]] = {
+    AREndpoint.FETCH_FIRMWARE_UPDATE: read_js_variables,
+    AREndpoint.FETCH_ONBOARDING: read_js_variables,
+    AREndpoint.FETCH_SYSINFO: read_js_variables,
+    AREndpoint.FETCH_TEMPERATURE: read_js_variables,
+    AREndpoint.FETCH_PORTS_ETHERNET: read_wan_lan_status,
+    AREndpoint.FETCH_UPDATE: read_netdev,
+    AREndpoint.FETCH_VPN_OPENVPN_STATUS: raw_to_str,
+    AREndpoint.FETCH_VPN_STATUS: read_js_variables,
+}
 
 
-async def check_available(
-    endpoint: Endpoint | EndpointTools,
-    api_query: Callable[..., Awaitable[Any]],
-) -> tuple[bool, Any | None]:
-    """Check whether the endpoint is available or returns 404."""
+def get_endpoint_reader(
+    endpoint: AREndpoint,
+) -> Callable[[str], Any]:
+    """Get the content reader for the given endpoint."""
 
-    try:
-        status, _, content = await api_query(endpoint)
-        if status == HTTPStatus.OK:
-            return (True, content)
-    except AsusRouterRequestFormatError:
-        return (True, None)
-    except AsusRouter404Error:
-        return (False, None)
+    return _ENDPOINT_READER.get(endpoint, read_json_content)
 
-    return (False, None)
+
+__all__ = [
+    "NODE_MAC",
+    "AREndpoint",
+    "AREndpointMeta",
+    "build_push_request",
+    "get_endpoint_meta",
+    "get_endpoint_payload_sensitivity",
+    "get_endpoint_raw_payload",
+    "get_endpoint_reader",
+    "get_endpoint_request_type",
+]
