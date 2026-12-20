@@ -177,7 +177,6 @@ const relabelAll = async ({ github, context, core, registry, dryRun }) => {
     !(name in SPECIAL) &&
     (name.startsWith(PREFIX) || (!name.includes(':') && registry.matchLabel(name) !== null));
   const old = new Set(labels.map((l) => l.name).filter(isOld));
-  const usage = new Map([...old].map((name) => [name, 0]));
   const unmatched = new Map();
 
   const cache = new Set();
@@ -192,44 +191,34 @@ const relabelAll = async ({ github, context, core, registry, dryRun }) => {
       const device = registry.match(model);
       if (device) wanted.set(labelOf(device), device);
     }
-    const remove = [];
     for (const name of current.filter((n) => old.has(n))) {
       const device = registry.matchLabel(name);
-      if (device) {
-        wanted.set(labelOf(device), device);
-        remove.push(name);
-      } else {
-        usage.set(name, usage.get(name) + 1);
-        unmatched.set(name, [...(unmatched.get(name) || []), issue.number]);
-      }
+      if (device) wanted.set(labelOf(device), device);
+      else unmatched.set(name, [...(unmatched.get(name) || []), issue.number]);
     }
 
     const add = [...wanted.keys()].filter((name) => !current.includes(name));
-    if (!add.length && !remove.length) continue;
+    if (!add.length) continue;
     for (const name of add) {
       await act(`label ${name}`, () => ensureLabel(github, repo, name, labelStyle(wanted.get(name)), cache));
       cache.add(name);
     }
-    const tag = `#${issue.number}`;
-    if (add.length) {
-      await act(`${tag} + ${add.join(', ')}`, () =>
-        github.rest.issues.addLabels({ ...repo, issue_number: issue.number, labels: add }),
-      );
-    }
-    for (const name of remove) {
-      await act(`${tag} - ${name}`, () =>
-        github.rest.issues.removeLabel({ ...repo, issue_number: issue.number, name }),
-      );
-    }
+    await act(`#${issue.number} + ${add.join(', ')}`, () =>
+      github.rest.issues.addLabels({ ...repo, issue_number: issue.number, labels: add }),
+    );
   }
 
-  for (const [name, count] of usage) {
-    if (count === 0) {
-      await act(`delete label ${name}`, () => github.rest.issues.deleteLabel({ ...repo, name }));
-    }
+  // Deleting a label also takes it off every issue
+  for (const name of old) {
+    await act(`delete label ${name}`, () => github.rest.issues.deleteLabel({ ...repo, name }));
+  }
+  for (const label of labels.filter((l) => registry.isDeviceLabel(l.name))) {
+    const style = labelStyle(registry.matchLabel(label.name));
+    if (label.color === style.color && (label.description || '') === style.description) continue;
+    await act(`restyle ${label.name}`, () => github.rest.issues.updateLabel({ ...repo, name: label.name, ...style }));
   }
   for (const [name, numbers] of unmatched) {
-    core.warning(`No registry device for label "${name}", kept: ${numbers.map((n) => `#${n}`).join(' ')}`);
+    core.warning(`No registry device for label "${name}", removed: ${numbers.map((n) => `#${n}`).join(' ')}`);
   }
 };
 
