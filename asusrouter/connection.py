@@ -48,6 +48,7 @@ from asusrouter.modules.endpoint import (
     AREndpoint,
     get_endpoint_payload_sensitivity,
     get_endpoint_raw_payload,
+    is_read_endpoint,
 )
 from asusrouter.modules.endpoint.error import handle_access_error
 from asusrouter.tools.converters.raw import raw_to_int, raw_to_str
@@ -736,7 +737,11 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         try:
             _log_request(endpoint, payload)
 
-            resp_status, resp_headers, resp_content = await self._make_request(
+            (
+                resp_status,
+                resp_headers,
+                resp_content,
+            ) = await self._async_make_request_retried(
                 endpoint, payload, headers, request_type
             )
 
@@ -829,6 +834,42 @@ class Connection:  # pylint: disable=too-many-instance-attributes
             f"on port `{self.port}`. Failed in `_send_request` with "
             f"error: `{ex}`"
         ) from ex
+
+    async def _async_make_request_retried(
+        self,
+        endpoint: AREndpoint,
+        payload: str | None = None,
+        headers: dict[str, str] | None = None,
+        request_type: RequestType = RequestType.POST,
+    ) -> tuple[int, Any, str]:
+        """Make a request, repeating it once after a dropped connection."""
+
+        try:
+            return await self._make_request(
+                endpoint, payload, headers, request_type
+            )
+        except aiohttp.ClientSSLError:
+            raise
+        # The request did not reach the device: safe to repeat any request
+        except (
+            aiohttp.ClientConnectionResetError,
+            aiohttp.ClientConnectorError,
+        ) as ex:
+            reason: Exception = ex
+        # The device may have handled the request: repeat only reads
+        except aiohttp.ServerDisconnectedError as ex:
+            if not is_read_endpoint(endpoint):
+                raise
+            reason = ex
+
+        _LOGGER.debug(
+            "Repeating `%s` request after a dropped connection: %s",
+            endpoint,
+            reason,
+        )
+        return await self._make_request(
+            endpoint, payload, headers, request_type
+        )
 
     async def _make_request(
         self,
