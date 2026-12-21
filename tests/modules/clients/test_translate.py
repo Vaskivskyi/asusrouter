@@ -351,9 +351,19 @@ class TestBuildClients:
 class TestConnection:
     """Tests for connection-specific behavior."""
 
-    def _online(self, **extra: Any) -> ARClientConnection:
-        raw = {"get_clientlist": {_C1: {"mac": _C1, "isOnline": "1", **extra}}}
-        conn = build_clients(raw, make_identity(mac=_ROUTER))[
+    def _online(
+        self,
+        *,
+        wifi: dict[ARWiFiBand, int] | None = None,
+        db: dict[str, Any] | None = None,
+        **extra: Any,
+    ) -> ARClientConnection:
+        raw: dict[str, Any] = {
+            "get_clientlist": {_C1: {"mac": _C1, "isOnline": "1", **extra}}
+        }
+        if db is not None:
+            raw["get_clientlist_from_json_database"] = {_C1: db}
+        conn = build_clients(raw, make_identity(mac=_ROUTER, wifi=wifi))[
             MacAddress(_C1)
         ].connection
         assert conn is not None
@@ -385,12 +395,53 @@ class TestConnection:
 
         assert self._online(isWL="1").security is None
 
-    def test_dualband_iswl_3_is_5g(self) -> None:
-        """IsWL == 3 normalizes to 5G."""
+    @pytest.mark.parametrize(
+        ("value", "band", "frequency"),
+        [
+            ("1", ARWiFiBand.BAND_2G1, ARWiFiFrequency.FREQ_2G),
+            ("2", ARWiFiBand.BAND_5G1, ARWiFiFrequency.FREQ_5G),
+            ("3", ARWiFiBand.BAND_5G2, ARWiFiFrequency.FREQ_5G),
+            ("4", ARWiFiBand.BAND_6G1, ARWiFiFrequency.FREQ_6G),
+            ("5", ARWiFiBand.BAND_6G2, ARWiFiFrequency.FREQ_6G),
+        ],
+    )
+    def test_live_band(
+        self, value: str, band: ARWiFiBand, frequency: ARWiFiFrequency
+    ) -> None:
+        """The live isWL names the band of a single link."""
 
-        conn = self._online(isWL="3")
+        wifi = {ARWiFiBand.BAND_5G1: 1, ARWiFiBand.BAND_5G2: 2}
+        link = self._online(wifi=wifi, isWL=value).links[0]
 
-        assert conn.links[0].frequency is ARWiFiFrequency.FREQ_5G
+        assert link.band is band
+        assert link.frequency is frequency
+
+    @pytest.mark.parametrize(
+        "wifi",
+        [{ARWiFiBand.BAND_2G1: 0, ARWiFiBand.BAND_5G1: 1}, {}],
+        ids=["dualband", "unknown-radios"],
+    )
+    def test_dualband_iswl_3_is_5g1(self, wifi: dict[ARWiFiBand, int]) -> None:
+        """Without a second 5 GHz radio, isWL 3 is the first one."""
+
+        link = self._online(wifi=wifi, isWL="3").links[0]
+
+        assert link.band is ARWiFiBand.BAND_5G1
+        assert link.frequency is ARWiFiFrequency.FREQ_5G
+
+    @pytest.mark.parametrize(
+        ("value", "frequency"),
+        [("2", ARWiFiFrequency.FREQ_5G), ("3", ARWiFiFrequency.FREQ_5G)],
+    )
+    def test_db_wireless_frequency_only(
+        self, value: str, frequency: ARWiFiFrequency
+    ) -> None:
+        """The database value gives only the frequency, never the band."""
+
+        link = self._online(db={"mac": _C1, "wireless": value}).links[0]
+
+        assert link.band is None
+        assert link.frequency is frequency
 
     def test_unknown_iswl_no_links(self) -> None:
         """An unmappable isWL yields no links."""
