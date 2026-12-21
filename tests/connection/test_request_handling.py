@@ -12,6 +12,7 @@ import aiohttp
 import pytest
 
 from asusrouter.config.connection import ARConnectionConfigKey as ARCCKey
+from asusrouter.connection import ConnectionFallback
 from asusrouter.const import DEFAULT_PORT_HTTP, RequestType
 from asusrouter.error import (
     AsusRouter404Error,
@@ -413,23 +414,24 @@ class TestSendRequest:
             mock_reset.assert_called_once()
 
     @pytest.mark.parametrize(
-        ("allow_multiple", "expect_lock"),
-        [(True, False), (False, True)],
-        ids=["multiple_clears_no_lock", "single_clears_and_locks"],
+        ("allow_multiple", "used"),
+        [(True, True), (False, True), (True, False), (False, False)],
+        ids=[
+            "multiple_used_no_lock",
+            "single_used_locks",
+            "multiple_unused_no_lock",
+            "single_unused_locks",
+        ],
     )
     async def test_fallback_tracker_on_success(
         self,
         allow_multiple: bool,
-        expect_lock: bool,
+        used: bool,
         connection_factory: ConnectionFactory,
         make_request: AsyncPatch,
         log_request: SyncPatch,
     ) -> None:
-        """Always clears _used_fallbacks on success.
-
-        Locks ALLOW_FALLBACK permanently when ALLOW_MULTIPLE_FALLBACKS is
-        False.
-        """
+        """Clears used fallbacks and locks unless multiple are allowed."""
 
         conn = connection_factory(
             config={
@@ -440,17 +442,13 @@ class TestSendRequest:
         self._open_session(conn)
         log_request(conn)
         make_request(conn, return_value=(200, {}, "ok"))
-
-        tracker = Mock()
-        conn._used_fallbacks = tracker
+        if used:
+            conn._used_fallbacks.add(ConnectionFallback.HTTP)
 
         await conn._send_request(self._ENDPOINT)
 
-        tracker.clear.assert_called_once()
-        if expect_lock:
-            assert conn.config.get(ARCCKey.ALLOW_FALLBACK) is False
-        else:
-            assert conn.config.get(ARCCKey.ALLOW_FALLBACK) is True
+        assert not conn._used_fallbacks
+        assert conn.config.get(ARCCKey.ALLOW_FALLBACK) is allow_multiple
 
     async def test_log_request_called_with_correct_args(
         self,

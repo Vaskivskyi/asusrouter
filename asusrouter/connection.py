@@ -747,12 +747,13 @@ class Connection:  # pylint: disable=too-many-instance-attributes
 
             _check_response(endpoint, resp_status, resp_headers, resp_content)
 
-            if self._used_fallbacks:
-                if not self.config.get(ARCCKey.ALLOW_MULTIPLE_FALLBACKS):
-                    # Config discovery complete — lock connection parameters
-                    # so no further fallbacks alter the working config.
-                    self.config.set(ARCCKey.ALLOW_FALLBACK, False)
-                self._used_fallbacks.clear()
+            if self.config.get(ARCCKey.ALLOW_FALLBACK) and not self.config.get(
+                ARCCKey.ALLOW_MULTIPLE_FALLBACKS
+            ):
+                # Config discovery complete — lock connection parameters
+                # so no further fallbacks alter the working config.
+                self.config.set(ARCCKey.ALLOW_FALLBACK, False)
+            self._used_fallbacks.clear()
 
             return (resp_status, resp_headers, resp_content)
 
