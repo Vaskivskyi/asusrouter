@@ -17,7 +17,7 @@ _reported_unknown_bits = ARSeenSet()
 # Unmapped bits we already know about but cannot decode yet. We keep the
 # raw value, but do not warn about these - they are not new data
 _ACKNOWLEDGED_UNKNOWN: dict[int, frozenset[int]] = {
-    4: frozenset({6, 11, 13, 15, 19, 23, 24, 25}),
+    4: frozenset({6, 7, 11, 12, 13, 14, 15, 17, 19, 23, 24, 25, 27}),
 }
 
 
