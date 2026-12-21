@@ -1,0 +1,52 @@
+name: Close milestone
+
+# Closes the issues of the milestone named after a published release, then
+# the milestone. Called by `close-milestone.yml` in this and the integration
+# repository
+on:
+  workflow_call:
+    secrets:
+      app_id:
+        required: true
+      app_key:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  close:
+    name: Close milestone
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate bot token
+        id: bot-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ secrets.app_id }}
+          private-key: ${{ secrets.app_key }}
+
+      - name: Close the issues and the milestone
+        env:
+          GH_TOKEN: ${{ steps.bot-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          NUMBER=$(gh api "repos/$REPO/milestones?state=open&per_page=100" \
+            --paginate --jq ".[] | select(.title == \"$TAG\") | .number")
+          if [ -z "$NUMBER" ]; then
+            echo "No open milestone $TAG"
+            exit 0
+          fi
+          # Open pull requests stay as they are
+          ISSUES=$(gh api \
+            "repos/$REPO/issues?milestone=$NUMBER&state=open&per_page=100" \
+            --paginate --jq '.[] | select(.pull_request == null) | .number')
+          for ISSUE in $ISSUES; do
+            gh issue comment "$ISSUE" --repo "$REPO" \
+              --body "The fix is released in \`$TAG\` 😉"
+            gh issue close "$ISSUE" --repo "$REPO" --reason completed
+          done
+          gh api --method PATCH "repos/$REPO/milestones/$NUMBER" \
+            -f state=closed --silent
