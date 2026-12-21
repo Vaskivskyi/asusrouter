@@ -279,7 +279,6 @@ _WAN_FLAT: tuple[ARNvramType, ...] = (
     ARNvramType.WAN_AUTODETECT_STATE,
     ARNvramType.WAN_S46_AFTR,
     ARNvramType.WAN_S46_B4ADDR,
-    ARNvramType.WAN_UNIT,
     ARNvramType.WATCHDOG_ENABLE,
     ARNvramType.WATCHDOG_FAILBACK_COUNT,
     ARNvramType.WATCHDOG_INTERVAL,
@@ -547,6 +546,20 @@ def _build_watchdog(values: dict[Any, Any]) -> ARWanWatchdog | None:
     )
 
 
+def _active_unit(
+    units: dict[int, ARWanUnit], dualwan: ARDualWan | None
+) -> int:
+    """Resolve the active unit as the device does (`get_wan_unit`)."""
+
+    # Load balance: the first connected unit
+    if dualwan is not None and dualwan.mode is ARDualWanMode.LOAD_BALANCE:
+        candidates = (index for index, unit in units.items() if unit.connected)
+    # Otherwise the primary unit, which a failover switch moves
+    else:
+        candidates = (index for index, unit in units.items() if unit.primary)
+    return next(candidates, WAN_UNITS[0])
+
+
 async def fetch_state(
     callback: ARCallbackType,
     source: ARWanSource,
@@ -573,12 +586,12 @@ def translate_state(data: Any, **kwargs: Any) -> ARWan:
         if isinstance(key, ARNvramIndexSource)
     }
 
+    units = {index: _build_unit(data, indexed, index) for index in WAN_UNITS}
+    dualwan = _build_dualwan(data)
     return ARWan(
-        active_unit=data.get(ARNvramType.WAN_UNIT),
-        units={
-            index: _build_unit(data, indexed, index) for index in WAN_UNITS
-        },
-        dualwan=_build_dualwan(data),
+        active_unit=_active_unit(units, dualwan),
+        units=units,
+        dualwan=dualwan,
         aggregation=_build_aggregation(data),
         watchdog=_build_watchdog(data),
         internet_status=data.get(

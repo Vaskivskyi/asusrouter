@@ -20,7 +20,6 @@ from asusrouter.modules.clients.count import source as count_source
 from asusrouter.modules.clients.count.source import fetch_state
 from asusrouter.modules.clients.source import ARClientsSourceUniversal
 from asusrouter.modules.device.identity import ARDeviceIdentity
-from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.tools.identifiers import MacAddress
@@ -84,12 +83,12 @@ class TestSource:
 
 
 class TestTargetMacs:
-    """Tests for _target_macs resolution."""
+    """Tests for target_node_macs resolution."""
 
     def test_explicit_target(self) -> None:
         """An explicit target is reported alone."""
 
-        macs = count_source._target_macs(
+        macs = count_source.target_node_macs(
             ARClientsCountSource(_NODE), _identity(nodes=(_ROUTER,))
         )
 
@@ -98,7 +97,7 @@ class TestTargetMacs:
     def test_all_known_nodes(self) -> None:
         """Without a target every known AiMesh node is reported."""
 
-        macs = count_source._target_macs(
+        macs = count_source.target_node_macs(
             ARClientsCountSource(), _identity(nodes=(_ROUTER, _NODE))
         )
 
@@ -107,7 +106,9 @@ class TestTargetMacs:
     def test_falls_back_to_router(self) -> None:
         """Without nodes the connected router is reported."""
 
-        macs = count_source._target_macs(ARClientsCountSource(), _identity())
+        macs = count_source.target_node_macs(
+            ARClientsCountSource(), _identity()
+        )
 
         assert macs == [MacAddress(_ROUTER)]
 
@@ -117,99 +118,32 @@ class TestTargetMacs:
         identity = ARDeviceIdentity()
 
         assert (
-            count_source._target_macs(ARClientsCountSource(), identity) == []
+            count_source.target_node_macs(ARClientsCountSource(), identity)
+            == []
         )
 
 
-class TestModern:
-    """Tests for the modern diagnostics path."""
-
-    async def test_request(self) -> None:
-        """The node is queried via the active-client diagnostics."""
-
-        callback = AsyncMock(return_value={"count": [1]})
-
-        await fetch_state(
-            callback, ARClientsCountSource(_NODE), identity=_identity()
-        )
-
-        assert callback.await_args is not None
-        kwargs = callback.await_args.kwargs
-        assert kwargs["endpoint"] == (
-            AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT
-        )
-        assert "node_mac=AA%3ABB%3ACC%3A00%3A00%3A02" in kwargs["request"]
-
-    @pytest.mark.parametrize(
-        ("counts", "expected"),
-        [
-            ([20, 21, 22], 22),
-            ([0, 5], 5),
-            ([20, 0], 0),
-            ([0], 0),
-        ],
-        ids=["newest", "after-zero", "trailing-zero", "lone-zero"],
-    )
-    async def test_points(self, counts: list[int], expected: int) -> None:
-        """The newest point wins; a zero stays without the client list."""
-
-        callback = AsyncMock(return_value={"count": counts})
-
-        result = await fetch_state(
-            callback, ARClientsCountSource(_NODE), identity=_identity()
-        )
-
-        assert result.nodes == {MacAddress(_NODE): expected}
-
-    async def test_all_nodes_queried(self) -> None:
-        """Every known node is queried, the client list is not needed."""
-
-        callback = AsyncMock(return_value={"count": [7]})
-        fetch_data_callback = AsyncMock()
-
-        result = await fetch_state(
-            callback,
-            ARClientsCountSource(),
-            identity=_identity(nodes=(_ROUTER, _NODE)),
-            fetch_data_callback=fetch_data_callback,
-        )
-
-        assert result.nodes == {MacAddress(_ROUTER): 7, MacAddress(_NODE): 7}
-        assert callback.await_count == 2
-        fetch_data_callback.assert_not_awaited()
-
-    async def test_no_macs_returns_empty(self) -> None:
-        """With nothing to report the result is empty and no call is made."""
-
-        callback = AsyncMock()
-
-        result = await fetch_state(
-            callback, ARClientsCountSource(), identity=ARDeviceIdentity()
-        )
-
-        assert result == ARClientsCount()
-        callback.assert_not_awaited()
-
-
-class TestLegacyFallback:
-    """Tests for the legacy counting fallback."""
+class TestFetchState:
+    """Tests for counting from the clients source."""
 
     async def _count(
         self, clients: Any, *, nodes: tuple[str, ...] = ()
     ) -> dict[MacAddress, int]:
-        """Count with empty diagnostics and the given clients source state."""
+        """Count with the given clients source state."""
 
         # The data callback answers keyed by the source, as async_fetch_data
         fetch_data_callback = AsyncMock(
             return_value={ARClientsSourceUniversal: clients}
         )
+        callback = AsyncMock()
         result = await fetch_state(
-            AsyncMock(return_value={"count": []}),
+            callback,
             ARClientsCountSource(),
             identity=_identity(nodes=nodes),
             fetch_data_callback=fetch_data_callback,
         )
         fetch_data_callback.assert_awaited_once_with(ARClientsSourceUniversal)
+        callback.assert_not_awaited()
         return result.nodes
 
     async def test_counts_per_node(self) -> None:
@@ -236,6 +170,21 @@ class TestLegacyFallback:
 
         assert await self._count(clients) == {MacAddress(_ROUTER): 1}
 
+    async def test_no_macs_returns_empty(self) -> None:
+        """With nothing to report the clients source is not fetched."""
+
+        fetch_data_callback = AsyncMock()
+
+        result = await fetch_state(
+            AsyncMock(),
+            ARClientsCountSource(),
+            identity=ARDeviceIdentity(),
+            fetch_data_callback=fetch_data_callback,
+        )
+
+        assert result == ARClientsCount()
+        fetch_data_callback.assert_not_awaited()
+
     async def test_non_dict_state_is_empty(self) -> None:
         """A clients state that is not a dict reports no counts."""
 
@@ -245,7 +194,7 @@ class TestLegacyFallback:
         """A failed clients fetch reports no counts."""
 
         result = await fetch_state(
-            AsyncMock(return_value={"count": []}),
+            AsyncMock(),
             ARClientsCountSource(),
             identity=_identity(),
             fetch_data_callback=AsyncMock(return_value=None),
@@ -257,120 +206,12 @@ class TestLegacyFallback:
         """Without a data callback there is nothing to count."""
 
         result = await fetch_state(
-            AsyncMock(return_value={"count": []}),
+            AsyncMock(),
             ARClientsCountSource(),
             identity=_identity(),
         )
 
         assert result == ARClientsCount()
-
-
-class TestPerNodeFallback:
-    """A node without a non-zero diagnostics count uses the client list."""
-
-    @staticmethod
-    def _diag(router: list[int], node: list[int]) -> AsyncMock:
-        """Answer the diagnostics per queried node."""
-
-        by_node = {
-            "AA%3ABB%3ACC%3A00%3A00%3A01": router,
-            "AA%3ABB%3ACC%3A00%3A00%3A02": node,
-        }
-
-        async def _answer(*, endpoint: AREndpoint, request: str) -> Any:
-            return {
-                "count": next(
-                    counts
-                    for mac, counts in by_node.items()
-                    if f"node_mac={mac}" in request
-                )
-            }
-
-        return AsyncMock(side_effect=_answer)
-
-    @pytest.mark.parametrize(
-        ("node_counts", "listed", "expected"),
-        [
-            pytest.param([0, 0], [_C1, _C2], 2, id="zero-uses-list"),
-            pytest.param([7, 0], [_C1], 1, id="trailing-zero-uses-list"),
-            pytest.param([], [_C1], 1, id="no-points-uses-list"),
-            pytest.param([0], [], 0, id="really-empty"),
-        ],
-    )
-    async def test_node_falls_back(
-        self, node_counts: list[int], listed: list[str], expected: int
-    ) -> None:
-        """Only the node without a count falls back; the router keeps diag."""
-
-        fetch_data_callback = AsyncMock(
-            return_value={
-                ARClientsSourceUniversal: {
-                    mac: _client(mac, node=_NODE) for mac in listed
-                }
-            }
-        )
-
-        result = await fetch_state(
-            self._diag([16], node_counts),
-            ARClientsCountSource(),
-            identity=_identity(nodes=(_ROUTER, _NODE)),
-            fetch_data_callback=fetch_data_callback,
-        )
-
-        assert result.nodes == {
-            MacAddress(_ROUTER): 16,
-            MacAddress(_NODE): expected,
-        }
-        assert result.total == 16 + expected
-        fetch_data_callback.assert_awaited_once_with(ARClientsSourceUniversal)
-
-    async def test_zero_kept_without_list(self) -> None:
-        """A diagnostics zero stays when the client list is unavailable."""
-
-        result = await fetch_state(
-            self._diag([16], [0]),
-            ARClientsCountSource(),
-            identity=_identity(nodes=(_ROUTER, _NODE)),
-            fetch_data_callback=AsyncMock(return_value=None),
-        )
-
-        assert result.nodes == {MacAddress(_ROUTER): 16, MacAddress(_NODE): 0}
-
-
-class TestDiagnosticsGate:
-    """The diagnostics CGI is skipped only when `conndiag` is known missing."""
-
-    @pytest.mark.parametrize(
-        ("support", "called"),
-        [
-            pytest.param(
-                {ARSupportType.DIAGNOSTICS: False}, False, id="false"
-            ),
-            pytest.param({ARSupportType.DIAGNOSTICS: True}, True, id="true"),
-            pytest.param({}, True, id="unknown"),
-        ],
-    )
-    async def test_gate(
-        self, support: dict[ARSupportType, Any], called: bool
-    ) -> None:
-        """A known missing flag goes straight to the client list."""
-
-        callback = AsyncMock(return_value={"count": [3]})
-        fetch_data_callback = AsyncMock(
-            return_value={
-                ARClientsSourceUniversal: {_C1: _client(_C1, node=_ROUTER)}
-            }
-        )
-
-        result = await fetch_state(
-            callback,
-            ARClientsCountSource(),
-            identity=_identity(support=support),
-            fetch_data_callback=fetch_data_callback,
-        )
-
-        assert callback.await_count == int(called)
-        assert result.nodes == {MacAddress(_ROUTER): 3 if called else 1}
 
 
 def test_registers_callable(monkeypatch: pytest.MonkeyPatch) -> None:

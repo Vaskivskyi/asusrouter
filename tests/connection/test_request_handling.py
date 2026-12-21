@@ -12,6 +12,7 @@ import aiohttp
 import pytest
 
 from asusrouter.config.connection import ARConnectionConfigKey as ARCCKey
+from asusrouter.connection import ConnectionFallback
 from asusrouter.const import DEFAULT_PORT_HTTP, RequestType
 from asusrouter.error import (
     AsusRouter404Error,
@@ -413,23 +414,24 @@ class TestSendRequest:
             mock_reset.assert_called_once()
 
     @pytest.mark.parametrize(
-        ("allow_multiple", "expect_lock"),
-        [(True, False), (False, True)],
-        ids=["multiple_clears_no_lock", "single_clears_and_locks"],
+        ("allow_multiple", "used"),
+        [(True, True), (False, True), (True, False), (False, False)],
+        ids=[
+            "multiple_used_no_lock",
+            "single_used_locks",
+            "multiple_unused_no_lock",
+            "single_unused_locks",
+        ],
     )
     async def test_fallback_tracker_on_success(
         self,
         allow_multiple: bool,
-        expect_lock: bool,
+        used: bool,
         connection_factory: ConnectionFactory,
         make_request: AsyncPatch,
         log_request: SyncPatch,
     ) -> None:
-        """Always clears _used_fallbacks on success.
-
-        Locks ALLOW_FALLBACK permanently when ALLOW_MULTIPLE_FALLBACKS is
-        False.
-        """
+        """Clears used fallbacks and locks unless multiple are allowed."""
 
         conn = connection_factory(
             config={
@@ -440,17 +442,13 @@ class TestSendRequest:
         self._open_session(conn)
         log_request(conn)
         make_request(conn, return_value=(200, {}, "ok"))
-
-        tracker = Mock()
-        conn._used_fallbacks = tracker
+        if used:
+            conn._used_fallbacks.add(ConnectionFallback.HTTP)
 
         await conn._send_request(self._ENDPOINT)
 
-        tracker.clear.assert_called_once()
-        if expect_lock:
-            assert conn.config.get(ARCCKey.ALLOW_FALLBACK) is False
-        else:
-            assert conn.config.get(ARCCKey.ALLOW_FALLBACK) is True
+        assert not conn._used_fallbacks
+        assert conn.config.get(ARCCKey.ALLOW_FALLBACK) is allow_multiple
 
     async def test_log_request_called_with_correct_args(
         self,
@@ -468,6 +466,111 @@ class TestSendRequest:
         await conn._send_request(self._ENDPOINT, payload="p")
 
         mock_log.assert_called_once_with(self._ENDPOINT, "p")
+
+
+class TestAsyncMakeRequestRetried:
+    """Tests for Connection._async_make_request_retried."""
+
+    _OK = (200, {}, "ok")
+
+    @pytest.mark.parametrize(
+        ("endpoint", "error"),
+        [
+            (
+                AREndpoint.START_APPLY,
+                aiohttp.ClientConnectionResetError("closing"),
+            ),
+            (
+                AREndpoint.START_APPLY,
+                aiohttp.ClientConnectorError(Mock(), OSError("reset")),
+            ),
+            (AREndpoint.FETCH_DATA, aiohttp.ServerDisconnectedError()),
+        ],
+        ids=["reset_write", "connector_write", "disconnected_read"],
+    )
+    async def test_repeats_once(
+        self,
+        endpoint: AREndpoint,
+        error: Exception,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """A dropped connection repeats the request once."""
+
+        conn = connection_factory()
+        mock = make_request(conn, side_effect=[error, self._OK])
+
+        result = await conn._async_make_request_retried(endpoint, "p")
+
+        assert result == self._OK
+        assert mock.await_count == 2
+
+    @pytest.mark.parametrize(
+        ("endpoint", "error"),
+        [
+            (AREndpoint.START_APPLY, aiohttp.ServerDisconnectedError()),
+            (
+                AREndpoint.FETCH_DATA,
+                aiohttp.ClientConnectorSSLError(Mock(), ssl.SSLError()),
+            ),
+            (AREndpoint.FETCH_DATA, TimeoutError("t/o")),
+        ],
+        ids=["disconnected_write", "ssl", "timeout"],
+    )
+    async def test_raises_without_repeat(
+        self,
+        endpoint: AREndpoint,
+        error: Exception,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """Other errors and a possibly handled write are not repeated."""
+
+        conn = connection_factory()
+        mock = make_request(conn, side_effect=error)
+
+        with pytest.raises(type(error)):
+            await conn._async_make_request_retried(endpoint)
+
+        assert mock.await_count == 1
+
+    async def test_repeat_fails(
+        self,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """A second failure is raised."""
+
+        conn = connection_factory()
+        mock = make_request(
+            conn,
+            side_effect=[
+                aiohttp.ClientConnectionResetError("closing"),
+                aiohttp.ServerDisconnectedError(),
+            ],
+        )
+
+        with pytest.raises(aiohttp.ServerDisconnectedError):
+            await conn._async_make_request_retried(AREndpoint.FETCH_DATA)
+
+        assert mock.await_count == 2
+
+    async def test_success(
+        self,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """A successful request is made once."""
+
+        conn = connection_factory()
+        mock = make_request(conn, return_value=self._OK)
+
+        result = await conn._async_make_request_retried(AREndpoint.FETCH_DATA)
+
+        assert result == self._OK
+        mock.assert_awaited_once_with(
+            AREndpoint.FETCH_DATA, None, None, RequestType.POST
+        )
 
 
 class TestMakeRequest:
