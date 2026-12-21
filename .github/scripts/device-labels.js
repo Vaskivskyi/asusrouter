@@ -149,6 +149,8 @@ class Registry {
       // Notes after the model: `BD4 (3 nodes)`
       text.replace(/\(.*$/, ''),
       text.replace(/[+,;/&|].*$/, ''),
+      // Firmware after the model: `XT8 3.0.0.4.388_24973`
+      text.replace(/\s+v?\d+(\.\d+){2,}.*$/, ''),
     ];
     for (const attempt of tries) {
       const key = normalize(attempt);
