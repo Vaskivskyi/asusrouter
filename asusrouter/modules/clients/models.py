@@ -95,8 +95,7 @@ class ARClientsCount:
     def total(self) -> int | None:
         """Clients of every reported node, or None when none reported."""
 
-        # Matches the device's own mesh total (an unfiltered request),
-        # so the total costs no request of its own
+        # Sum of the reported nodes, so the total costs no request of its own
         return sum(self.nodes.values()) if self.nodes else None
 
 
