@@ -130,6 +130,34 @@ _ENDPOINT_META: dict[AREndpoint, AREndpointMeta] = {
 }
 
 
+# Endpoints that only read: repeating a request changes nothing on the device
+_READ_ENDPOINTS: frozenset[AREndpoint] = frozenset(
+    {
+        AREndpoint.FETCH_CLIENTS_UPDATE,
+        AREndpoint.FETCH_DATA,
+        AREndpoint.FETCH_DEVICEMAP,
+        AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT,
+        AREndpoint.FETCH_DIAGNOSTICS_DATA,
+        AREndpoint.FETCH_FIRMWARE_UPDATE,
+        AREndpoint.FETCH_FIRMWARE_UPDATE_NOTE,
+        AREndpoint.FETCH_FIRMWARE_UPDATE_NOTE_AIMESH,
+        AREndpoint.FETCH_LOG,
+        AREndpoint.FETCH_NETWORK,
+        AREndpoint.FETCH_ONBOARDING,
+        AREndpoint.FETCH_PORT_STATUS,
+        AREndpoint.FETCH_PORTS_ETHERNET,
+        AREndpoint.FETCH_SYSINFO,
+        AREndpoint.FETCH_TEMPERATURE,
+        AREndpoint.FETCH_TRAFFIC_BACKHAUL,
+        AREndpoint.FETCH_TRAFFIC_ETHERNET,
+        AREndpoint.FETCH_TRAFFIC_WIFI,
+        AREndpoint.FETCH_UPDATE,
+        AREndpoint.FETCH_VPN_OPENVPN_STATUS,
+        AREndpoint.FETCH_VPN_STATUS,
+    }
+)
+
+
 def get_endpoint_meta(endpoint: AREndpoint) -> AREndpointMeta:
     """Get metadata for the given endpoint."""
 
@@ -152,6 +180,12 @@ def get_endpoint_raw_payload(endpoint: AREndpoint) -> bool:
     """Check if the endpoint's POST body must be sent verbatim."""
 
     return get_endpoint_meta(endpoint).raw_payload
+
+
+def is_read_endpoint(endpoint: AREndpoint) -> bool:
+    """Check whether the endpoint only reads from the device."""
+
+    return endpoint in _READ_ENDPOINTS
 
 
 def build_push_request(
@@ -200,4 +234,5 @@ __all__ = [
     "get_endpoint_raw_payload",
     "get_endpoint_reader",
     "get_endpoint_request_type",
+    "is_read_endpoint",
 ]

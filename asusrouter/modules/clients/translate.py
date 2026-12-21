@@ -39,6 +39,15 @@ _WL_FREQUENCY: dict[int, ARWiFiFrequency] = {
     4: ARWiFiFrequency.FREQ_6G,
 }
 
+# Live `isWL` value -> band, as the device UI (`isWL_map`)
+_WL_BAND: dict[int, ARWiFiBand] = {
+    1: ARWiFiBand.BAND_2G1,
+    2: ARWiFiBand.BAND_5G1,
+    3: ARWiFiBand.BAND_5G2,
+    4: ARWiFiBand.BAND_6G1,
+    5: ARWiFiBand.BAND_6G2,
+}
+
 # Asus band tag, e.g. `5G1` / `6G` / `2G2`; the index is 1-based and a
 # bare tag (`5G`) means the first band (`5G1`)
 _BAND_TAG_RE = re.compile(r"^(\d)G(\d*)$", re.IGNORECASE)
@@ -230,20 +239,42 @@ def _mlo_db_links(db: dict[str, Any]) -> list[ARClientLink]:
     return links
 
 
-def _single_link(
-    live: dict[str, Any], db: dict[str, Any]
-) -> list[ARClientLink]:
-    """Build the single wireless link, of which only frequency is known."""
+def _live_band(raw: Any, *, dualband: bool) -> ARWiFiBand | None:
+    """Resolve the band of a live `isWL` value, or None."""
 
-    unit = raw_to_int(live.get(_KEY_IS_WL) or db.get(_KEY_WIRELESS))
+    unit = raw_to_int(raw)
+    if unit == _ISWL_DUALBAND and dualband:
+        unit = 2
+    return _WL_BAND.get(unit) if unit is not None else None
+
+
+def _db_frequency(db: dict[str, Any]) -> ARWiFiFrequency | None:
+    """Resolve the frequency of a database `wireless` value, or None."""
+
+    unit = raw_to_int(db.get(_KEY_WIRELESS))
     if unit == _ISWL_DUALBAND:
         unit = 2
-    frequency = _WL_FREQUENCY.get(unit) if unit is not None else None
+    return _WL_FREQUENCY.get(unit) if unit is not None else None
+
+
+def _single_link(
+    live: dict[str, Any], db: dict[str, Any], *, dualband: bool
+) -> list[ARClientLink]:
+    """Build the single wireless link; only the live value names the band."""
+
+    band: ARWiFiBand | None = None
+    raw = live.get(_KEY_IS_WL)
+    if raw:
+        band = _live_band(raw, dualband=dualband)
+        frequency = _band_frequency(band) if band else None
+    else:
+        frequency = _db_frequency(db)
     if frequency is None:
         return []
     return [
         ARClientLink(
             frequency=frequency,
+            band=band,
             rssi=raw_to_int(live.get(_KEY_RSSI)),
             rx_speed=_rate(live.get(_KEY_CUR_RX)),
             tx_speed=_rate(live.get(_KEY_CUR_TX)),
@@ -252,7 +283,7 @@ def _single_link(
 
 
 def _build_links(
-    live: dict[str, Any], db: dict[str, Any]
+    live: dict[str, Any], db: dict[str, Any], *, dualband: bool
 ) -> tuple[bool, list[ARClientLink]]:
     """Build wireless links, modelling MLO as one link per radio."""
 
@@ -267,16 +298,22 @@ def _build_links(
         return True, _mlo_live_links(mlo_links)
     if mlo and (links := _mlo_db_links(db)):
         return True, links
-    return False, _single_link(live, db)
+    return False, _single_link(live, db, dualband=dualband)
 
 
 def _build_connection(
-    live: dict[str, Any], db: dict[str, Any], router: MacAddress | None
+    live: dict[str, Any],
+    db: dict[str, Any],
+    router: MacAddress | None,
+    *,
+    dualband: bool,
 ) -> ARClientConnection:
     """Build the current connection from the live (and db) entry."""
 
     wired = raw_to_int(live.get(_KEY_IS_WL) or db.get(_KEY_WIRELESS)) == 0
-    mlo, links = (False, []) if wired else _build_links(live, db)
+    mlo, links = (
+        (False, []) if wired else _build_links(live, db, dualband=dualband)
+    )
 
     sdn_raw = raw_to_str(live.get(_KEY_SDN_TYPE))
     sdn = ARNetworkType.from_value(sdn_raw) if sdn_raw else None
@@ -316,6 +353,8 @@ def _build_client(
     live: dict[str, Any],
     db: dict[str, Any],
     router: MacAddress | None,
+    *,
+    dualband: bool,
 ) -> ARClient:
     """Build a single client from its live and database entries."""
 
@@ -338,7 +377,9 @@ def _build_client(
         internet_mode=ARInternetMode.from_value(live.get(_KEY_INTERNET_MODE)),
     )
     if online:
-        client.connection = _build_connection(live, db, router)
+        client.connection = _build_connection(
+            live, db, router, dualband=dualband
+        )
     return client
 
 
@@ -415,6 +456,8 @@ def build_clients(
         return {}
 
     router = identity.mac if identity is not None else None
+    # Without a second 5 GHz radio, `isWL` 3 is the first one
+    dualband = identity is None or ARWiFiBand.BAND_5G2 not in identity.wifi
     live = _entries(raw, ARHook.CLIENTLIST)
     db = _entries(raw, ARHook.CLIENTLIST_DATABASE)
     excluded = _excluded(live, db, identity)
@@ -422,8 +465,12 @@ def build_clients(
     clients: dict[MacAddress, ARClient] = {}
     for mac, entry in live.items():
         if mac not in excluded:
-            clients[mac] = _build_client(mac, entry, db.get(mac, {}), router)
+            clients[mac] = _build_client(
+                mac, entry, db.get(mac, {}), router, dualband=dualband
+            )
     for mac, entry in db.items():
         if mac not in excluded and mac not in clients:
-            clients[mac] = _build_client(mac, {}, entry, router)
+            clients[mac] = _build_client(
+                mac, {}, entry, router, dualband=dualband
+            )
     return clients
