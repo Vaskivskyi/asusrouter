@@ -15,6 +15,7 @@ from asusrouter.modules.endpoint import (
     get_endpoint_raw_payload,
     get_endpoint_reader,
     get_endpoint_request_type,
+    is_read_endpoint,
 )
 from asusrouter.modules.endpoint.translate import read_wan_lan_status
 from asusrouter.tools.converters.raw import raw_to_str
@@ -228,3 +229,31 @@ def test_action_mode_constants() -> None:
 
     assert ACTION_MODE_KEY == "action_mode"
     assert ARActionMode.APPLY == "apply"
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        endpoint
+        for endpoint in AREndpoint
+        if endpoint.name.startswith("FETCH_")
+    ],
+)
+def test_is_read_endpoint_fetch(endpoint: AREndpoint) -> None:
+    """Every fetch endpoint only reads."""
+
+    assert is_read_endpoint(endpoint) is True
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        endpoint
+        for endpoint in AREndpoint
+        if not endpoint.name.startswith("FETCH_")
+    ],
+)
+def test_is_read_endpoint_others(endpoint: AREndpoint) -> None:
+    """Write, service and unknown endpoints are not reads."""
+
+    assert is_read_endpoint(endpoint) is False

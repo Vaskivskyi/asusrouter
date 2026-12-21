@@ -470,6 +470,111 @@ class TestSendRequest:
         mock_log.assert_called_once_with(self._ENDPOINT, "p")
 
 
+class TestAsyncMakeRequestRetried:
+    """Tests for Connection._async_make_request_retried."""
+
+    _OK = (200, {}, "ok")
+
+    @pytest.mark.parametrize(
+        ("endpoint", "error"),
+        [
+            (
+                AREndpoint.START_APPLY,
+                aiohttp.ClientConnectionResetError("closing"),
+            ),
+            (
+                AREndpoint.START_APPLY,
+                aiohttp.ClientConnectorError(Mock(), OSError("reset")),
+            ),
+            (AREndpoint.FETCH_DATA, aiohttp.ServerDisconnectedError()),
+        ],
+        ids=["reset_write", "connector_write", "disconnected_read"],
+    )
+    async def test_repeats_once(
+        self,
+        endpoint: AREndpoint,
+        error: Exception,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """A dropped connection repeats the request once."""
+
+        conn = connection_factory()
+        mock = make_request(conn, side_effect=[error, self._OK])
+
+        result = await conn._async_make_request_retried(endpoint, "p")
+
+        assert result == self._OK
+        assert mock.await_count == 2
+
+    @pytest.mark.parametrize(
+        ("endpoint", "error"),
+        [
+            (AREndpoint.START_APPLY, aiohttp.ServerDisconnectedError()),
+            (
+                AREndpoint.FETCH_DATA,
+                aiohttp.ClientConnectorSSLError(Mock(), ssl.SSLError()),
+            ),
+            (AREndpoint.FETCH_DATA, TimeoutError("t/o")),
+        ],
+        ids=["disconnected_write", "ssl", "timeout"],
+    )
+    async def test_raises_without_repeat(
+        self,
+        endpoint: AREndpoint,
+        error: Exception,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """Other errors and a possibly handled write are not repeated."""
+
+        conn = connection_factory()
+        mock = make_request(conn, side_effect=error)
+
+        with pytest.raises(type(error)):
+            await conn._async_make_request_retried(endpoint)
+
+        assert mock.await_count == 1
+
+    async def test_repeat_fails(
+        self,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """A second failure is raised."""
+
+        conn = connection_factory()
+        mock = make_request(
+            conn,
+            side_effect=[
+                aiohttp.ClientConnectionResetError("closing"),
+                aiohttp.ServerDisconnectedError(),
+            ],
+        )
+
+        with pytest.raises(aiohttp.ServerDisconnectedError):
+            await conn._async_make_request_retried(AREndpoint.FETCH_DATA)
+
+        assert mock.await_count == 2
+
+    async def test_success(
+        self,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """A successful request is made once."""
+
+        conn = connection_factory()
+        mock = make_request(conn, return_value=self._OK)
+
+        result = await conn._async_make_request_retried(AREndpoint.FETCH_DATA)
+
+        assert result == self._OK
+        mock.assert_awaited_once_with(
+            AREndpoint.FETCH_DATA, None, None, RequestType.POST
+        )
+
+
 class TestMakeRequest:
     """Tests for Connection._make_request."""
 
