@@ -49,7 +49,6 @@ def _full_values() -> dict[Any, Any]:
 
     return {
         # Globals
-        ARNvramType.WAN_UNIT: 0,
         ARNvramType.LINK_INTERNET: ARConnectionStatus.CONNECTED,
         ARNvramType.WAN_AUTODETECT_STATE: ARWanAutoDetectState.FINISHED_OK,
         ARNvramType.LINK_WAN0: True,
@@ -176,7 +175,7 @@ class TestGetState:
     async def test_returns_values(self) -> None:
         """The fetched NVRAM dict is returned as-is."""
 
-        values = {ARNvramType.WAN_UNIT: 0}
+        values = {ARNvramType.LINK_INTERNET: ARConnectionStatus.CONNECTED}
         fetch_data_callback = AsyncMock(return_value=values)
 
         result = await fetch_state(
@@ -217,6 +216,52 @@ class TestTranslateState:
         assert wan.active_unit == 0
         assert wan.internet_status is ARConnectionStatus.CONNECTED
         assert wan.autodetect_state is ARWanAutoDetectState.FINISHED_OK
+
+    @pytest.mark.parametrize(
+        ("mode", "primary", "connected", "expected"),
+        [
+            pytest.param("fo", 0, (0,), 0, id="failover-primary"),
+            pytest.param("fo", 1, (0,), 1, id="failover-switched"),
+            pytest.param("fo", None, (0, 1), 0, id="no-primary"),
+            pytest.param("lb", 0, (1,), 1, id="balance-first-connected"),
+            pytest.param("lb", 0, (), 0, id="balance-none-connected"),
+            pytest.param(None, 1, (), 1, id="single-wan-primary"),
+        ],
+    )
+    def test_active_unit_resolution(
+        self,
+        mode: str | None,
+        primary: int | None,
+        connected: tuple[int, ...],
+        expected: int,
+    ) -> None:
+        """The active unit follows the device, not the WAN page `wan_unit`."""
+
+        values: dict[Any, Any] = {
+            # The unit the WAN settings page edits, never the active one
+            ARNvramType.WAN_UNIT: 1 - expected,
+            ARNvramType.LINK_INTERNET: ARConnectionStatus.CONNECTED,
+        }
+        if mode is not None:
+            values[ARNvramType.DUAL_WAN_MODE] = mode
+            values[ARNvramType.DUAL_WAN_CONFIG] = ["wan", "usb"]
+        for index in (0, 1):
+            values[_idx(ARNvramIndexType.WAN_PRIMARY, index)] = (
+                index == primary
+            )
+            values[_idx(ARNvramIndexType.WAN_STATE, index)] = (
+                ARWanState.CONNECTED
+                if index in connected
+                else ARWanState.INITIALIZING
+            )
+            values[_idx(ARNvramIndexType.WAN_STATE_SUB, index)] = (
+                ARWanStopReason.NONE
+            )
+            values[_idx(ARNvramIndexType.WAN_STATE_AUX, index)] = (
+                ARWanAuxState.NONE
+            )
+
+        assert translate_state(values).active_unit == expected
 
     def test_full_unit(self) -> None:
         """A fully populated unit 0 is translated end to end."""
@@ -318,7 +363,9 @@ class TestTranslateState:
     def test_blocks_none_when_absent(self) -> None:
         """Dual WAN, aggregation and watchdog are None without data."""
 
-        wan = translate_state({ARNvramType.WAN_UNIT: 0})
+        wan = translate_state(
+            {ARNvramType.LINK_INTERNET: ARConnectionStatus.CONNECTED}
+        )
         assert wan.dualwan is None
         assert wan.aggregation is None
         assert wan.watchdog is None
