@@ -93,6 +93,8 @@ class TestTranslateFeatures:
 
         # idx 4 value with only acknowledged unknown bits -> no warn
         translate_features({"4": "62498685"})
+        # idx 4 with bit 17 (`CENTRAL_OPTMZ`) -> no warn
+        translate_features({"4": "4435836"})
         # idx 4 with a non-acknowledged bit 30 -> warns only that one
         translate_features({"4": str(1 << 30)})
 
