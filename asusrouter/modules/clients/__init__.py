@@ -6,6 +6,8 @@ from asusrouter.modules.clients.action import ARClientsRescanAction, run_action
 from asusrouter.modules.clients.count import (
     ARClientsCountSource,
     ARClientsCountSourceUniversal,
+    ARClientsWirelessCountSource,
+    ARClientsWirelessCountSourceUniversal,
 )
 from asusrouter.modules.clients.models import (
     ARClient,
@@ -38,6 +40,8 @@ __all__ = [
     "ARClientsRescanAction",
     "ARClientsSource",
     "ARClientsSourceUniversal",
+    "ARClientsWirelessCountSource",
+    "ARClientsWirelessCountSourceUniversal",
     "ARClientsSummary",
     "active_link",
     "fetch_state",
