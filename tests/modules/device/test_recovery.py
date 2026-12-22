@@ -54,6 +54,7 @@ def _identity(
     bands: int = 0,
     generation: ARWiFiGeneration = _G.UNKNOWN,
     multiband: ARWiFiMultiBand = _MB.UNKNOWN,
+    units: list[int] | None = None,
 ) -> ARDeviceIdentity:
     wifi = {
         band: unit for unit, band in enumerate(list(ARWiFiBand)[1 : bands + 1])
@@ -63,6 +64,8 @@ def _identity(
         capabilities[_C.GENERATION] = generation
     if multiband is not _MB.UNKNOWN:
         capabilities[_C.MULTIBAND] = multiband
+    if units is not None:
+        capabilities[_C.UNITS] = units
     return make_identity(
         model=model, wifi=wifi, support={_S.WIFI_CAPABILITIES: capabilities}
     )
@@ -108,3 +111,25 @@ class TestRecoverSupport:
         capabilities = identity.support[_S.WIFI_CAPABILITIES]
         assert _C.GENERATION not in capabilities
         assert _C.MULTIBAND not in capabilities
+
+    @pytest.mark.parametrize(
+        ("bands", "units", "expected"),
+        [
+            # The flags miss the 4th radio
+            (4, [0, 1, 2], [0, 1, 2, 3]),
+            (2, None, [0, 1]),
+            # No band map keeps the flags
+            (0, [0, 1], [0, 1]),
+        ],
+    )
+    def test_units_from_bands(
+        self, bands: int, units: list[int] | None, expected: list[int]
+    ) -> None:
+        """The WiFi units follow the band map when it is known."""
+
+        identity = _identity(bands=bands, units=units)
+
+        recover_support(identity)
+
+        capabilities = identity.support[_S.WIFI_CAPABILITIES]
+        assert capabilities[_C.UNITS] == expected

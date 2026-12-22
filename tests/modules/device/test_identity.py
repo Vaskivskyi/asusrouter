@@ -78,85 +78,43 @@ class TestTranslateWifi:
     """Tests for _translate_wifi."""
 
     @pytest.mark.parametrize(
-        ("data", "support", "expected"),
+        ("data", "expected"),
         [
             (
                 {ARNvramType.WIRELESS_BANDS: "2g1&#605g1"},
-                {
-                    ARSupportType.WIFI_CAPABILITIES: {
-                        ARWiFiCapability.UNITS: (0, 1)
-                    }
-                },
                 {ARWiFiBand.BAND_2G1: 0, ARWiFiBand.BAND_5G1: 1},
             ),
             (
                 {ARNvramType.WIRELESS_BANDS: "2g1&#605g1&#605g2"},
-                {
-                    ARSupportType.WIFI_CAPABILITIES: {
-                        ARWiFiCapability.UNITS: (0, 1, 2)
-                    }
-                },
                 {
                     ARWiFiBand.BAND_2G1: 0,
                     ARWiFiBand.BAND_5G1: 1,
                     ARWiFiBand.BAND_5G2: 2,
                 },
             ),
-            # Invalid band string raises ValueError in ARWiFiBand → skipped
+            # Quad-band with 2.4 GHz last, as on GT-BE98
+            (
+                {ARNvramType.WIRELESS_BANDS: "5g1&#605g2&#606g1&#602g1"},
+                {
+                    ARWiFiBand.BAND_5G1: 0,
+                    ARWiFiBand.BAND_5G2: 1,
+                    ARWiFiBand.BAND_6G1: 2,
+                    ARWiFiBand.BAND_2G1: 3,
+                },
+            ),
+            # An invalid band is skipped and keeps its position
             (
                 {ARNvramType.WIRELESS_BANDS: "2g1&#60invalid_band&#605g1"},
-                {
-                    ARSupportType.WIFI_CAPABILITIES: {
-                        ARWiFiCapability.UNITS: (0, 1, 2)
-                    }
-                },
                 {ARWiFiBand.BAND_2G1: 0, ARWiFiBand.BAND_5G1: 2},
             ),
-            # No WIFI_UNITS → zip stops immediately
-            (
-                {ARNvramType.WIRELESS_BANDS: "2g1&#605g1"},
-                {},
-                {},
-            ),
             # Empty band string
-            (
-                {ARNvramType.WIRELESS_BANDS: ""},
-                {
-                    ARSupportType.WIFI_CAPABILITIES: {
-                        ARWiFiCapability.UNITS: (0, 1)
-                    }
-                },
-                {},
-            ),
+            ({ARNvramType.WIRELESS_BANDS: ""}, {}),
             # Missing WIRELESS_BANDS key
-            (
-                {},
-                {
-                    ARSupportType.WIFI_CAPABILITIES: {
-                        ARWiFiCapability.UNITS: (0, 1)
-                    }
-                },
-                {},
-            ),
-            # Fewer ids than bands → zip stops early
-            (
-                {ARNvramType.WIRELESS_BANDS: "2g1&#605g1&#605g2"},
-                {
-                    ARSupportType.WIFI_CAPABILITIES: {
-                        ARWiFiCapability.UNITS: (0,)
-                    }
-                },
-                {ARWiFiBand.BAND_2G1: 0},
-            ),
+            ({}, {}),
             # ARWiFiBand.UNKNOWN is a valid member ("unknown")
             # but must be skipped
             (
                 {ARNvramType.WIRELESS_BANDS: "2g1&#60unknown&#605g1"},
-                {
-                    ARSupportType.WIFI_CAPABILITIES: {
-                        ARWiFiCapability.UNITS: (0, 1, 2)
-                    }
-                },
                 {ARWiFiBand.BAND_2G1: 0, ARWiFiBand.BAND_5G1: 2},
             ),
         ],
@@ -164,12 +122,11 @@ class TestTranslateWifi:
     def test_translate_wifi(
         self,
         data: dict[Any, Any],
-        support: dict[ARSupportType, Any],
         expected: dict[ARWiFiBand, int],
     ) -> None:
-        """Parses bands string and WIFI_UNITS into ARWiFiBand dict."""
+        """Parses the bands string into an ARWiFiBand dict by position."""
 
-        assert _translate_wifi(data, support) == expected
+        assert _translate_wifi(data) == expected
 
     def _nband(self, **units: str) -> dict[Any, Any]:
         """Build a payload with `wl{}_nband` values keyed by unit."""
@@ -184,7 +141,7 @@ class TestTranslateWifi:
 
         # RT-AC66U: 2.4GHz (nband 2) + 5GHz (nband 1)
         data = self._nband(**{"0": "2", "1": "1"})
-        assert _translate_wifi(data, {}) == {
+        assert _translate_wifi(data) == {
             ARWiFiBand.BAND_2G1: 0,
             ARWiFiBand.BAND_5G1: 1,
         }
@@ -193,13 +150,13 @@ class TestTranslateWifi:
         """A repeated band keeps the first unit."""
 
         data = self._nband(**{"0": "1", "1": "1"})
-        assert _translate_wifi(data, {}) == {ARWiFiBand.BAND_5G1: 0}
+        assert _translate_wifi(data) == {ARWiFiBand.BAND_5G1: 0}
 
     def test_nband_unknown_skipped(self) -> None:
         """An unknown nband code is skipped."""
 
         data = self._nband(**{"0": "99"})
-        assert _translate_wifi(data, {}) == {}
+        assert _translate_wifi(data) == {}
 
     def test_bands_preferred_over_nband(self) -> None:
         """WIRELESS_BANDS wins when present, ignoring nband."""
@@ -208,12 +165,7 @@ class TestTranslateWifi:
             ARNvramType.WIRELESS_BANDS: "2g1",
             **self._nband(**{"0": "1"}),
         }
-        assert _translate_wifi(
-            data,
-            {ARSupportType.WIFI_CAPABILITIES: {ARWiFiCapability.UNITS: (0,)}},
-        ) == {
-            ARWiFiBand.BAND_2G1: 0,
-        }
+        assert _translate_wifi(data) == {ARWiFiBand.BAND_2G1: 0}
 
 
 class TestTranslateIdentityBase:
@@ -411,7 +363,7 @@ class TestARDeviceIdentityBuild:
         assert identity.support is not support_data
         assert identity.support[ARSupportType.WIFI_CAPABILITIES][
             ARWiFiCapability.UNITS
-        ] == (0, 1)
+        ] == [0, 1]
         assert support_data == {
             ARSupportType.WIFI_CAPABILITIES: {ARWiFiCapability.UNITS: (0, 1)}
         }
