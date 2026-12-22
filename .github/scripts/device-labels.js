@@ -316,5 +316,6 @@ module.exports = {
   modelsOf,
   normalize,
   relabelAll,
+  section,
   syncIssue,
 };
