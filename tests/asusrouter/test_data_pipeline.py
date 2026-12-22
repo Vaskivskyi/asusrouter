@@ -807,22 +807,29 @@ class TestAsyncFetchData:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "is_fresh",
-        [True, False],
-        ids=["fresh", "stale"],
+        ("updated", "is_fresh", "returned"),
+        [
+            (False, True, True),
+            (False, False, False),
+            (True, False, True),
+        ],
+        ids=["fresh", "stale", "refreshed-by-call"],
     )
     async def test_filters_by_freshness(
         self,
         router: AsusRouter,
         source: ARDataSource,
         monkeypatch: pytest.MonkeyPatch,
+        updated: bool,
         is_fresh: bool,
+        returned: bool,
     ) -> None:
-        """Returns content for fresh states; None when all states are stale."""
+        """Returns states refreshed by the call or fresh; None otherwise."""
 
         content = {"ok": 1}
         fake_state = Mock()
         fake_state.content = content
+        fake_state.updated_since = Mock(return_value=updated)
         fake_state.is_fresh = Mock(return_value=is_fresh)
 
         monkeypatch.setattr(
@@ -835,8 +842,8 @@ class TestAsyncFetchData:
             source, force=True, extra_kw="x"
         )
 
-        fake_state.is_fresh.assert_called_once_with(router._cache_threshold)
-        assert result == ({source: content} if is_fresh else None)
+        fake_state.updated_since.assert_called_once_with(ANY)
+        assert result == ({source: content} if returned else None)
 
     def _seed_identity(
         self,
