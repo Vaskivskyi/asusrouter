@@ -71,10 +71,10 @@ class TestTranslateFeatures:
 
         warned = self._capture_warnings(monkeypatch)
 
-        # idx 1 bit 7; idx 2 fully mapped (no warn)
-        translate_features({"1": "128", "2": "1"})
-        # idx 1 bit 7 already reported -> no warn
-        translate_features({"1": "128"})
+        # idx 1 bit 8; idx 2 fully mapped (no warn)
+        translate_features({"1": "256", "2": "1"})
+        # idx 1 bit 8 already reported -> no warn
+        translate_features({"1": "256"})
         # idx 5 (lacp): bits 3,5 -> all new
         translate_features({"5": str((1 << 3) | (1 << 5))})
         # idx 5: bits 3,7 -> only 7 is new
@@ -82,7 +82,7 @@ class TestTranslateFeatures:
         # idx 5: bit 3 -> nothing new
         translate_features({"5": str(1 << 3)})
 
-        assert warned == [[7], [3, 5], [7]]
+        assert warned == [[8], [3, 5], [7]]
 
     def test_acknowledged_bits_not_warned(
         self, monkeypatch: pytest.MonkeyPatch
@@ -91,6 +91,8 @@ class TestTranslateFeatures:
 
         warned = self._capture_warnings(monkeypatch)
 
+        # idx 1 with bit 7 (`AURALED_NIGHT_MODE`) -> no warn
+        translate_features({"1": "223"})
         # idx 4 value with only acknowledged unknown bits -> no warn
         translate_features({"4": "62498685"})
         # idx 4 with bit 17 (`CENTRAL_OPTMZ`) -> no warn
