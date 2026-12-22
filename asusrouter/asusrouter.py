@@ -6,7 +6,7 @@ import asyncio
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import partial
 import logging
 from pathlib import Path
@@ -743,6 +743,7 @@ class AsusRouter:
         # Sub-fetches inherit this call's force (override per-call if needed)
         kwargs.update(self._callbacks(force=force))
 
+        started = datetime.now(UTC)
         data_state = await self._async_get_data_state(
             source, force=force, **kwargs
         )
@@ -754,11 +755,13 @@ class AsusRouter:
         if not data_state:
             return None
 
+        # Data refreshed by this call counts even when the call took longer
+        # than the cache time
         threshold = self._cache_threshold
         result = {
             key: state.content
             for key, state in data_state.items()
-            if state.is_fresh(threshold)
+            if state.updated_since(started) or state.is_fresh(threshold)
         }
         return result or None
 

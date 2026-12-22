@@ -338,6 +338,27 @@ class TestARDataState:
         with pytest.raises(TypeError, match="A valid `timedelta` is required"):
             instance.is_fresh(threshold=threshold)
 
+    @pytest.mark.parametrize(
+        ("offset", "expected"),
+        [
+            (timedelta(seconds=1), True),
+            (timedelta(0), True),
+            (timedelta(seconds=-1), False),
+            (None, False),
+        ],
+        ids=["after", "same", "before", "never"],
+    )
+    def test_updated_since(
+        self, offset: timedelta | None, expected: bool
+    ) -> None:
+        """Test the updated_since method."""
+
+        instance = ARDataState(ARDataTypeGeneric.UNKNOWN)
+        if offset is not None:
+            instance._last_update = datetime_value + offset
+
+        assert instance.updated_since(datetime_value) is expected
+
     def test_properties(self) -> None:
         """Test the properties."""
 
