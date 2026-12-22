@@ -1,0 +1,41 @@
+name: Milestone check (reusable)
+
+# Fails while a pull request has no milestone, so it does not merge
+# without one. Called by `milestone-check.yml` in this and the integration
+# repository. Runs again when a milestone is set, so auto-merge goes on.
+# Reads only the PR data, never checks out PR code
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check:
+    name: Milestone
+    runs-on: ubuntu-latest
+    # A skipped check counts as passed: bots need no milestone
+    if: github.event.pull_request.user.type != 'Bot'
+
+    steps:
+      - name: Check the milestone
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (pr.milestone) {
+              core.info(`Milestone: ${pr.milestone.title}`);
+              return;
+            }
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...context.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            // Workflow and repository files are not released
+            if (files.every((f) => f.filename.startsWith('.github/'))) {
+              core.info('Only .github/ changed, no milestone needed');
+              return;
+            }
+            core.setFailed('Set the milestone of the release this change goes into');
