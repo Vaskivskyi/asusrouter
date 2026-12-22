@@ -66,6 +66,15 @@ jobs:
             const form = require(`${process.env.GITHUB_WORKSPACE}/labeler/.github/scripts/issue-form.js`);
             await form.checkForm({ github, context, core });
 
+      - name: Version hint
+        if: github.event_name == 'issues'
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.bot-token.outputs.token }}
+          script: |
+            const version = require(`${process.env.GITHUB_WORKSPACE}/labeler/.github/scripts/version-hint.js`);
+            await version.checkVersion({ github, context, core });
+
       - name: Label
         uses: actions/github-script@v9
         env:
