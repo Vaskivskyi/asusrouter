@@ -41,7 +41,9 @@ def recover_support(identity: ARDeviceIdentity) -> None:
     support = identity.support
     capabilities = support.get(ARSupportType.WIFI_CAPABILITIES, {})
 
-    recovered: dict[ARWiFiCapability, ARWiFiGeneration | ARWiFiMultiBand] = {}
+    recovered: dict[
+        ARWiFiCapability, ARWiFiGeneration | ARWiFiMultiBand | list[int]
+    ] = {}
 
     if ARWiFiCapability.GENERATION not in capabilities:
         generation = _wifi_generation_from_model(identity.model)
@@ -52,6 +54,10 @@ def recover_support(identity: ARDeviceIdentity) -> None:
         multiband = ARWiFiMultiBand.from_value(len(identity.wifi))
         if multiband is not ARWiFiMultiBand.UNKNOWN:
             recovered[ARWiFiCapability.MULTIBAND] = multiband
+
+    # The support flags name bands and cover only 3 radios
+    if identity.wifi:
+        recovered[ARWiFiCapability.UNITS] = sorted(identity.wifi.values())
 
     if recovered:
         support.setdefault(ARSupportType.WIFI_CAPABILITIES, {}).update(

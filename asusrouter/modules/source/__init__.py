@@ -218,6 +218,11 @@ class ARDataState:
 
         return self._last_update + threshold > datetime.now(UTC)
 
+    def updated_since(self, moment: datetime) -> bool:
+        """Check if the data was updated at or after the given moment."""
+
+        return self._last_update is not None and self._last_update >= moment
+
     @property
     def refreshing(self) -> bool:
         """Whether a refresh is currently in flight."""
