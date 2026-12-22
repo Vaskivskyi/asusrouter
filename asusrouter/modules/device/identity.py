@@ -18,12 +18,7 @@ from asusrouter.modules.nvram import (
 )
 from asusrouter.modules.support import ARSupportSourceUniversal
 from asusrouter.modules.support.flag import ARSupportType
-from asusrouter.modules.support.helpers import support_capability
-from asusrouter.modules.wifi import (
-    AR_WIFI_MAX_UNITS,
-    ARWiFiBand,
-    ARWiFiCapability,
-)
+from asusrouter.modules.wifi import AR_WIFI_MAX_UNITS, ARWiFiBand
 from asusrouter.tools.converters.raw import raw_to_int, raw_to_str
 from asusrouter.tools.identifiers import MacAddress, Serial, Username
 from asusrouter.tools.readers import split_rows
@@ -41,24 +36,17 @@ def _translate_firmware(data: IdentityData) -> ARFirmware:
     )
 
 
-def _wifi_from_bands(
-    data: IdentityData, support: dict[ARSupportType, Any]
-) -> dict[ARWiFiBand, int]:
-    """Map bands via `WIRELESS_BANDS` nvram and the WiFi units support."""
+def _wifi_from_bands(data: IdentityData) -> dict[ARWiFiBand, int]:
+    """Map bands via `WIRELESS_BANDS` nvram, the unit is the position."""
 
-    bands = split_rows(data.get(ARNvramType.WIRELESS_BANDS))
-    bands_ids = (
-        support_capability(
-            support, ARSupportType.WIFI_CAPABILITIES, ARWiFiCapability.UNITS
-        )
-        or ()
-    )
-
+    # The WebUI takes the unit from the position in the list
     result: dict[ARWiFiBand, int] = {}
-    for band, band_id in zip(bands, bands_ids):
+    for unit, band in enumerate(
+        split_rows(data.get(ARNvramType.WIRELESS_BANDS))
+    ):
         band_enum = ARWiFiBand.from_value(band)
         if band_enum is not ARWiFiBand.UNKNOWN:
-            result[band_enum] = band_id
+            result[band_enum] = unit
 
     return result
 
@@ -79,12 +67,10 @@ def _wifi_from_nband(data: IdentityData) -> dict[ARWiFiBand, int]:
     return result
 
 
-def _translate_wifi(
-    data: IdentityData, support: dict[ARSupportType, Any]
-) -> dict[ARWiFiBand, int]:
+def _translate_wifi(data: IdentityData) -> dict[ARWiFiBand, int]:
     """Parse the WiFi band -> unit map from the raw device payload."""
 
-    return _wifi_from_bands(data, support) or _wifi_from_nband(data)
+    return _wifi_from_bands(data) or _wifi_from_nband(data)
 
 
 def _translate_mac(data: IdentityData) -> MacAddress | None:
@@ -350,7 +336,7 @@ class ARDeviceIdentity:
             identity._serial,
         ) = _translate_identity_base(data)
         identity._operation_mode = _translate_operation_mode(data)
-        identity._wifi = _translate_wifi(data, identity._support)
+        identity._wifi = _translate_wifi(data)
 
         # Try to recover missing values indirectly
         recover_support(identity)
