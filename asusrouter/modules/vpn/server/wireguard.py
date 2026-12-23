@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+import re
 from typing import Any
 from urllib.parse import unquote
 
 from asusrouter.modules.common.command import ARService
-from asusrouter.modules.endpoint.hooks import ARHook, hook_value
+from asusrouter.modules.endpoint.hooks import ARHook, ARHookCall, hook_value
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
@@ -18,13 +20,18 @@ from asusrouter.modules.nvram import (
 from asusrouter.modules.service.action import ID_KEY, ARServiceInput
 from asusrouter.modules.vpn.enums import (
     ARVpnPeerField,
+    ARVpnProtocol,
     ARVpnServerField,
     ARVpnState,
 )
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int, raw_to_str
-from asusrouter.tools.identifiers import IpInterface, Password
-from asusrouter.tools.identifiers.ip import read_ip_interface_list
+from asusrouter.tools.identifiers import IpAddress, IpInterface, Password
+from asusrouter.tools.identifiers.ip import (
+    read_ip_interface_list,
+    split_host_port,
+)
 from asusrouter.tools.readers.table import read_table
+from asusrouter.tools.units.data import UnitOfData, read_data
 
 # Single WireGuard server unit on current firmware
 UNIT = 1
@@ -34,10 +41,32 @@ MAX_PEERS = 10
 
 HOOK = ARHook.WIREGUARD_SERVER_STATUS
 
+# The `wg show` text, not JSON, so it is requested on its own
+STATS_HOOK: ARHookCall = (ARHook.NVRAM_DUMP, '"wgs.log",""')
+
+# Where the source keeps the raw `wg show` text
+STATS_KEY = "wireguard_server_stats"
+
 # Fields of the status hook reply
 _KEY_CLIENT_STATUS = "client_status"
 _KEY_INDEX = "index"
 _KEY_STATUS = "status"
+
+# Lines of a peer in the `wg show` text
+_LINE_ENDPOINT = "endpoint"
+_LINE_HANDSHAKE = "latest handshake"
+_LINE_PEER = "peer"
+_LINE_TRANSFER = "transfer"
+
+# Seconds since the handshake, added by the firmware
+_HANDSHAKE_RE = re.compile(r"\(sec:(\d+)\)")
+_HANDSHAKE_NOW = "Now"
+_TRANSFER_RE = re.compile(
+    r"([\d.]+) (B|[KMGT]iB) received, ([\d.]+) (B|[KMGT]iB) sent"
+)
+
+# The age is in whole seconds, so the same handshake moves between reads
+_HANDSHAKE_JITTER = timedelta(seconds=5)
 
 
 def _decode(value: Any) -> str | None:
@@ -126,7 +155,120 @@ def nvram_items() -> list[ARNvramItem]:
     items: list[ARNvramItem] = [key for key, _, _ in _SETTINGS]
     for index in range(1, MAX_PEERS + 1):
         items.extend(ARNvramIndexSource(kind, index) for kind, _, _ in _PEER)
+        items.append(ARNvramIndexSource(ARNvramIndexType.WGS_PEER_PUB, index))
     return items
+
+
+def _read_endpoint(value: str) -> dict[ARVpnPeerField, Any]:
+    """Read the public address and port of a peer."""
+
+    host, port = split_host_port(value)
+    address = IpAddress.from_value_safe(host.strip("[]"))
+    if address is None:
+        return {}
+
+    fields: dict[ARVpnPeerField, Any] = {
+        ARVpnPeerField.REMOTE_ADDRESS: address
+    }
+    if port is not None:
+        fields[ARVpnPeerField.REMOTE_PORT] = port
+    return fields
+
+
+def _read_handshake(value: str, now: datetime) -> dict[ARVpnPeerField, Any]:
+    """Read when the latest handshake of a peer happened."""
+
+    if value.startswith(_HANDSHAKE_NOW):
+        return {ARVpnPeerField.LATEST_HANDSHAKE: now}
+
+    match = _HANDSHAKE_RE.search(value)
+    if match is None:
+        return {}
+
+    age = timedelta(seconds=int(match[1]))
+    return {ARVpnPeerField.LATEST_HANDSHAKE: now - age}
+
+
+def _read_size(value: str, unit: str) -> int | None:
+    """Read a data size as bytes."""
+
+    return read_data(UnitOfData(unit))(value)
+
+
+def _read_transfer(value: str) -> dict[ARVpnPeerField, Any]:
+    """Read the data received from and sent to a peer."""
+
+    match = _TRANSFER_RE.search(value)
+    if match is None:
+        return {}
+
+    rx = _read_size(match[1], match[2])
+    tx = _read_size(match[3], match[4])
+    # The router counts for itself, the peer has the other direction
+    return {
+        ARVpnPeerField.DOWNLOAD: tx,
+        ARVpnPeerField.RX: rx,
+        ARVpnPeerField.TX: tx,
+        ARVpnPeerField.UPLOAD: rx,
+    }
+
+
+def read_stats(
+    content: Any, now: datetime
+) -> dict[str, dict[ARVpnPeerField, Any]]:
+    """Read the live fields of every peer by its public key."""
+
+    peers: dict[str, dict[ARVpnPeerField, Any]] = {}
+    peer: dict[ARVpnPeerField, Any] | None = None
+
+    for line in (raw_to_str(content) or "").splitlines():
+        name, _, value = line.strip().partition(": ")
+        if name == _LINE_PEER:
+            peer = peers.setdefault(value, {})
+        elif peer is None:
+            continue
+        elif name == _LINE_ENDPOINT:
+            peer.update(_read_endpoint(value))
+        elif name == _LINE_HANDSHAKE:
+            peer.update(_read_handshake(value, now))
+        elif name == _LINE_TRANSFER:
+            peer.update(_read_transfer(value))
+
+    return peers
+
+
+def server_enabled(data: dict[str, Any]) -> bool:
+    """Whether the WireGuard server is enabled."""
+
+    return raw_to_bool(data.get(ARNvramType.WGS_ENABLE.value)) is True
+
+
+def _previous_peers(previous: Any) -> dict[int, dict[ARVpnPeerField, Any]]:
+    """Get the peers of the previous result."""
+
+    if not isinstance(previous, dict):
+        return {}
+
+    server = previous.get(ARVpnProtocol.WIREGUARD, {}).get(UNIT, {})
+    peers: dict[int, dict[ARVpnPeerField, Any]] = server.get(
+        ARVpnServerField.CLIENTS, {}
+    )
+    return peers
+
+
+def _keep_handshake(
+    peer: dict[ARVpnPeerField, Any], previous: dict[ARVpnPeerField, Any]
+) -> None:
+    """Keep the previous time of the same handshake."""
+
+    latest = peer.get(ARVpnPeerField.LATEST_HANDSHAKE)
+    known = previous.get(ARVpnPeerField.LATEST_HANDSHAKE)
+    if (
+        latest is not None
+        and known is not None
+        and abs(latest - known) <= _HANDSHAKE_JITTER
+    ):
+        peer[ARVpnPeerField.LATEST_HANDSHAKE] = known
 
 
 def _peer_status(data: dict[str, Any]) -> dict[int, ARVpnState]:
@@ -164,7 +306,9 @@ def _peer(
     return fields
 
 
-def translate(data: dict[str, Any]) -> dict[int, dict[ARVpnServerField, Any]]:
+def translate(
+    data: dict[str, Any], previous: Any = None
+) -> dict[int, dict[ARVpnServerField, Any]]:
     """Translate raw data into the WireGuard server profile keyed by unit."""
 
     fields = read_table(data, _SETTINGS)
@@ -178,6 +322,14 @@ def translate(data: dict[str, Any]) -> dict[int, dict[ARVpnServerField, Any]]:
         if (peer := _peer(data, index, status)) is not None
     }
     if peers:
+        stats = read_stats(
+            data.get(STATS_KEY), datetime.now(UTC).replace(microsecond=0)
+        )
+        known = _previous_peers(previous)
+        for index, peer in peers.items():
+            key = _decode(data.get(ARNvramIndexType.WGS_PEER_PUB.key(index)))
+            peer.update(stats.get(key or "", {}))
+            _keep_handshake(peer, known.get(index, {}))
         fields[ARVpnServerField.CLIENTS] = peers
 
     return {UNIT: fields}
