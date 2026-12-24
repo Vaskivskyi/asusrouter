@@ -75,11 +75,11 @@ const findComment = async (github, repo, number) => {
 const keysOf = (device) => {
   const names = [device.name, device.slug, ...(device.aliases || [])];
   const keys = new Set(names.map(normalize));
-  // ZenWiFi by code alone: `XT8`
-  const zen = /^zenwifi\s+(pro\s+)?(.+)$/i.exec(device.name);
-  if (zen) {
-    keys.add(normalize(zen[2]));
-    if (zen[1]) keys.add(normalize(`ZenWiFi ${zen[2]}`));
+  // ZenWiFi and ExpertWiFi by code alone: `XT8`, `EBA63`
+  const line = /^(zenwifi|expertwifi)\s+(pro\s+)?(.+)$/i.exec(device.name);
+  if (line) {
+    keys.add(normalize(line[3]));
+    if (line[2]) keys.add(normalize(`${line[1]} ${line[3]}`));
   }
   keys.delete('');
   return keys;
@@ -258,9 +258,6 @@ const syncIssue = async ({ github, context, core, registry }) => {
   const repo = context.repo;
   const current = issue.labels.map((l) => l.name);
 
-  // Maintainer labels by hand
-  if (current.includes(REVIEW)) return;
-
   const models = modelsOf(issue.body);
   if (models === null) return;
 
@@ -273,6 +270,10 @@ const syncIssue = async ({ github, context, core, registry }) => {
   }
   core.info(`Models: ${JSON.stringify(models)}; known: ${[...wanted.keys()]}; unknown: ${unknown}`);
 
+  // Maintainer labels by hand until every model is in the registry
+  const review = current.includes(REVIEW);
+  if (review && (unknown.length || !wanted.size)) return;
+
   const cache = new Set();
   for (const [name, device] of wanted) await ensureLabel(github, repo, name, labelStyle(device), cache);
 
@@ -280,6 +281,7 @@ const syncIssue = async ({ github, context, core, registry }) => {
   const remove = current.filter((name) => registry.isDeviceLabel(name) && !wanted.has(name));
   if (unknown.length && !current.includes(UNKNOWN)) add.push(UNKNOWN);
   if (!unknown.length && current.includes(UNKNOWN)) remove.push(UNKNOWN);
+  if (review) remove.push(REVIEW);
 
   if (unknown.length) await ensureLabel(github, repo, UNKNOWN, SPECIAL[UNKNOWN], cache);
   if (add.length) await github.rest.issues.addLabels({ ...repo, issue_number: issue.number, labels: add });
