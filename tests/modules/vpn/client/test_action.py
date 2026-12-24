@@ -95,6 +95,35 @@ class TestRunAction:
         assert '"rc_service":"stop_vpnc"' in push["request"]
         assert '"vpnc_unit":0' in push["request"]
 
+    @pytest.mark.parametrize(("maximum", "success"), [(1, False), (2, True)])
+    async def test_fusion_limit(self, maximum: int, success: bool) -> None:
+        """The active profile limit of the device stops the push."""
+
+        fetch_raw_callback = AsyncMock(return_value="NOT MODIFIED")
+        result = await run_action(
+            AsyncMock(),
+            ARVpnClientAction(ARVpnProtocol.WIREGUARD, True, unit=2),
+            fetch_data_callback=AsyncMock(
+                return_value={
+                    ARNvramType.VPNC_CLIENTLIST: (
+                        "A>OpenVPN>1>u>p>1>5><B>WireGuard>2>>>0>6>"
+                    )
+                }
+            ),
+            fetch_raw_callback=fetch_raw_callback,
+            identity=make_identity(
+                support={
+                    ARSupportType.VPN_CAPABILITIES: {
+                        ARVpnCapability.FUSION: True,
+                        ARVpnCapability.FUSION_CONNECTIONS: maximum,
+                    }
+                }
+            ),
+        )
+
+        assert result.success is success
+        assert fetch_raw_callback.await_count == int(success)
+
     async def test_classic_openvpn(self) -> None:
         """Without a clientlist, OpenVPN uses the per-unit service."""
 

@@ -74,7 +74,11 @@ async def run_action(
     payload: tuple[list[ARServiceInput], dict[str, Any]] | None
     if fusion.in_use(clientlist, identity):
         payload = fusion.build_toggle_payload(
-            clientlist, action.protocol, action.unit, action.state
+            clientlist,
+            action.protocol,
+            action.unit,
+            action.state,
+            fusion.max_active(identity),
         )
     else:
         payload = classic.build_toggle_payload(
