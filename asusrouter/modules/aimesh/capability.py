@@ -18,7 +18,7 @@ _reported_unknown_bits = ARSeenSet()
 # raw value, but do not warn about these - they are not new data
 _ACKNOWLEDGED_UNKNOWN: dict[int, frozenset[int]] = {
     1: frozenset({7}),
-    4: frozenset({6, 7, 11, 12, 13, 14, 15, 17, 19, 23, 24, 25, 27}),
+    4: frozenset({6, 7, 11, 12, 13, 14, 15, 17, 18, 19, 23, 24, 25, 27}),
 }
 
 
