@@ -261,13 +261,11 @@ class TestSendRequest:
         expected_exc: type[BaseException] | None,
         connection_factory: ConnectionFactory,
         make_request: AsyncPatch,
-        log_request: SyncPatch,
     ) -> None:
         """Covers success, status-check errors, and exception propagation."""
 
         conn = connection_factory()
         self._open_session(conn)
-        log_request(conn)
 
         if make_exc is not None:
             make_request(conn, side_effect=make_exc)
@@ -285,13 +283,11 @@ class TestSendRequest:
         self,
         connection_factory: ConnectionFactory,
         make_request: AsyncPatch,
-        log_request: SyncPatch,
     ) -> None:
         """Calls handle_access_error and raises on error_status in body."""
 
         conn = connection_factory()
         self._open_session(conn)
-        log_request(conn)
         content = '{"error_status": "8"}'
         make_request(conn, return_value=(200, {}, content))
 
@@ -324,7 +320,6 @@ class TestSendRequest:
         connection_factory: ConnectionFactory,
         make_request: AsyncPatch,
         fallback: AsyncPatch,
-        log_request: SyncPatch,
     ) -> None:
         """SSL cert error: strict and no-fallback raise; non-strict retries."""
 
@@ -335,7 +330,6 @@ class TestSendRequest:
             }
         )
         self._open_session(conn)
-        log_request(conn)
         mock_fallback = fallback(conn)
 
         call_count = 0
@@ -375,7 +369,6 @@ class TestSendRequest:
         connection_factory: ConnectionFactory,
         make_request: AsyncPatch,
         reset_auth: SyncPatch,
-        log_request: SyncPatch,
     ) -> None:
         """ClientConnectorError fallback path or raises and resets auth."""
 
@@ -383,7 +376,6 @@ class TestSendRequest:
             config={ARCCKey.ALLOW_FALLBACK: allow_fallback}
         )
         self._open_session(conn)
-        log_request(conn)
         make_request(
             conn,
             side_effect=aiohttp.ClientConnectorError(Mock(), Mock()),
@@ -429,7 +421,6 @@ class TestSendRequest:
         used: bool,
         connection_factory: ConnectionFactory,
         make_request: AsyncPatch,
-        log_request: SyncPatch,
     ) -> None:
         """Clears used fallbacks and locks unless multiple are allowed."""
 
@@ -440,7 +431,6 @@ class TestSendRequest:
             }
         )
         self._open_session(conn)
-        log_request(conn)
         make_request(conn, return_value=(200, {}, "ok"))
         if used:
             conn._used_fallbacks.add(ConnectionFallback.HTTP)
@@ -449,23 +439,6 @@ class TestSendRequest:
 
         assert not conn._used_fallbacks
         assert conn.config.get(ARCCKey.ALLOW_FALLBACK) is allow_multiple
-
-    async def test_log_request_called_with_correct_args(
-        self,
-        connection_factory: ConnectionFactory,
-        make_request: AsyncPatch,
-        log_request: SyncPatch,
-    ) -> None:
-        """_log_request is called before _make_request with correct args."""
-
-        conn = connection_factory()
-        self._open_session(conn)
-        mock_log = log_request(conn)
-        make_request(conn, return_value=(200, {}, "ok"))
-
-        await conn._send_request(self._ENDPOINT, payload="p")
-
-        mock_log.assert_called_once_with(self._ENDPOINT, "p")
 
 
 class TestAsyncMakeRequestRetried:
@@ -734,6 +707,31 @@ class TestMakeRequest:
         )
 
         assert peak == 2
+
+    async def test_logs_when_sent(
+        self,
+        connection_factory: ConnectionFactory,
+        log_request: SyncPatch,
+    ) -> None:
+        """A request is logged when it is sent, not while it waits."""
+
+        conn = connection_factory()
+        mock_session = self._setup_conn(conn)
+        mock_log = log_request(conn)
+        mock_session.request = MagicMock(
+            return_value=self._make_response_cm(200, {}, "ok")
+        )
+
+        async with conn._request_semaphore:
+            task = asyncio.create_task(
+                conn._make_request(AREndpoint.LOGIN, payload="p")
+            )
+            await asyncio.sleep(0)
+            mock_log.assert_not_called()
+
+        await task
+
+        mock_log.assert_called_once_with(AREndpoint.LOGIN, "p")
 
     async def test_custom_headers_override_default(
         self,
