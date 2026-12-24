@@ -18,6 +18,7 @@ const MARKER = '<!-- ar-device-check -->';
 // Answers that name no device
 const PLACEHOLDER = /^(n\/?a|none|no|unknown|-+)$/i;
 const PREFIX = 'device: ';
+const REGISTRY_FILE = { owner: 'Vaskivskyi', repo: 'docs-asusrouter', path: 'devices.json', ref: 'gh-pages' };
 const REGISTRY_URL = 'https://asusrouter.vaskivskyi.com/devices.json';
 const REVIEW = 'device-review';
 const UNKNOWN = 'device-unknown';
@@ -143,6 +144,12 @@ class Registry {
     return new Registry(await response.json());
   }
 
+  // The site is cached for minutes after a deploy, the branch is not
+  static async loadFresh(github) {
+    const { data } = await github.rest.repos.getContent({ ...REGISTRY_FILE, mediaType: { format: 'raw' } });
+    return new Registry(JSON.parse(data));
+  }
+
   match(text) {
     const tries = [
       text,
@@ -174,6 +181,24 @@ class Registry {
     return this.byLower.get(name.toLowerCase());
   }
 }
+
+// Open issues waiting for their device, after the registry changed
+const recheckIssues = async ({ github, core, registry, repo }) => {
+  const waiting = new Map();
+  for (const label of [REVIEW, UNKNOWN]) {
+    const issues = await github.paginate(github.rest.issues.listForRepo, {
+      ...repo,
+      labels: label,
+      state: 'open',
+      per_page: 100,
+    });
+    for (const issue of issues) if (!issue.pull_request) waiting.set(issue.number, issue);
+  }
+  core.info(`${repo.repo}: ${waiting.size} waiting`);
+  for (const issue of waiting.values()) {
+    await syncIssue({ github, context: { repo, payload: { issue } }, core, registry });
+  }
+};
 
 // One-off: never comments, never removes a registry label
 const relabelAll = async ({ github, context, core, registry, dryRun }) => {
@@ -317,6 +342,7 @@ module.exports = {
   labelOf,
   modelsOf,
   normalize,
+  recheckIssues,
   relabelAll,
   section,
   syncIssue,
