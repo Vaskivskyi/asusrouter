@@ -1,8 +1,8 @@
 name: Close milestone
 
 # Closes the issues of the milestone named after a published release, then
-# the milestone. Called by `close-milestone.yml` in this and the integration
-# repository
+# the milestone, and opens the next ones. Open pull requests move to the next
+# patch. Called by `close-milestone.yml` in this and the integration repository
 on:
   workflow_call:
     secrets:
@@ -27,26 +27,19 @@ jobs:
           client-id: ${{ secrets.app_id }}
           private-key: ${{ secrets.app_key }}
 
-      - name: Close the issues and the milestone
-        env:
-          GH_TOKEN: ${{ steps.bot-token.outputs.token }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          NUMBER=$(gh api "repos/$REPO/milestones?state=open&per_page=100" \
-            --paginate --jq ".[] | select(.title == \"$TAG\") | .number")
-          if [ -z "$NUMBER" ]; then
-            echo "No open milestone $TAG"
-            exit 0
-          fi
-          # Open pull requests stay as they are
-          ISSUES=$(gh api \
-            "repos/$REPO/issues?milestone=$NUMBER&state=open&per_page=100" \
-            --paginate --jq '.[] | select(.pull_request == null) | .number')
-          for ISSUE in $ISSUES; do
-            gh issue comment "$ISSUE" --repo "$REPO" \
-              --body "The fix is released in \`$TAG\` 😉"
-            gh issue close "$ISSUE" --repo "$REPO" --reason completed
-          done
-          gh api --method PATCH "repos/$REPO/milestones/$NUMBER" \
-            -f state=closed --silent
+      - name: Checkout the scripts
+        uses: actions/checkout@v7
+        with:
+          repository: Vaskivskyi/asusrouter
+          ref: dev
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+          path: automation
+
+      - name: Close the milestone and open the next
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.bot-token.outputs.token }}
+          script: |
+            const milestones = require(`${process.env.GITHUB_WORKSPACE}/automation/.github/scripts/milestones.js`);
+            await milestones.finishRelease({ github, context, core, tag: context.payload.release.tag_name });
