@@ -38,6 +38,7 @@ jobs:
           script: |
             const MARKER = '<!-- ar-disclosure -->';
             const LABEL = 'needs-disclosure';
+            const REVIEW = 'detailed-review';
             const pr = context.payload.pull_request;
             const body = pr.body || '';
             const repo = { owner: context.repo.owner, repo: context.repo.repo };
@@ -48,6 +49,7 @@ jobs:
             const noAi = ticked('No AI was used');
             const aiUsed = ticked('AI was used \\(tool and what for\\):');
             const understood = ticked('I fully understand the code');
+            const notUnderstood = /^\s*[-*]\s*\[\s*\]\s*I fully understand the code/m.test(body);
 
             const missing = [];
             if (Boolean(noAi) === Boolean(aiUsed)) {
@@ -55,8 +57,22 @@ jobs:
             } else if (aiUsed && !aiUsed[1].trim()) {
               missing.push('Name the AI tool and what it did, after **AI was used**');
             }
-            if (!understood) {
-              missing.push('Tick **I fully understand the code I am submitting**');
+            if (!understood && !notUnderstood) {
+              missing.push('Restore the line **I fully understand the code I am submitting** in the checklist');
+            }
+
+            const addLabel = async (name, style) => {
+              try {
+                await github.rest.issues.createLabel({ ...repo, name, ...style });
+              } catch (e) {}
+              await github.rest.issues.addLabels({ ...repo, issue_number: pr.number, labels: [name] });
+            };
+            // Stays when the box is ticked later, only the maintainer removes it
+            if (!understood && notUnderstood) {
+              await addLabel(REVIEW, {
+                color: 'fbca04',
+                description: 'Needs a more detailed review',
+              });
             }
 
             const { data: comments } = await github.rest.issues.listComments({
@@ -65,36 +81,29 @@ jobs:
               per_page: 100,
             });
             const previous = comments.find((c) => c.body.includes(MARKER));
+            const comment = async (text) => {
+              if (!previous) {
+                await github.rest.issues.createComment({ ...repo, issue_number: pr.number, body: text });
+              } else if (previous.body !== text) {
+                await github.rest.issues.updateComment({ ...repo, comment_id: previous.id, body: text });
+              }
+            };
 
             if (missing.length) {
-              const text = [
+              await comment([
                 MARKER,
                 'Thanks for the pull request. Please complete the description from the template:',
                 '',
                 ...missing.map((item) => `- ${item}`),
                 '',
                 'See `CONTRIBUTING.md` in the library repository, section "AI use"',
-              ].join('\n');
-              if (previous) {
-                await github.rest.issues.updateComment({ ...repo, comment_id: previous.id, body: text });
-              } else {
-                await github.rest.issues.createComment({ ...repo, issue_number: pr.number, body: text });
-              }
-              try {
-                await github.rest.issues.createLabel({ ...repo, name: LABEL, color: 'd93f0b' });
-              } catch (e) {}
-              await github.rest.issues.addLabels({ ...repo, issue_number: pr.number, labels: [LABEL] });
+              ].join('\n'));
+              await addLabel(LABEL, { color: 'd93f0b' });
               core.setFailed(`Missing: ${missing.join('; ')}`);
               return;
             }
 
-            if (previous) {
-              await github.rest.issues.updateComment({
-                ...repo,
-                comment_id: previous.id,
-                body: `${MARKER}\nThanks, the description is complete`,
-              });
-            }
+            await comment(`${MARKER}\nThank you for your PR. The maintainer will take a look at it`);
             try {
               await github.rest.issues.removeLabel({ ...repo, issue_number: pr.number, name: LABEL });
             } catch (e) {}
