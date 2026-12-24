@@ -87,6 +87,30 @@ def test_in_use_without_identity() -> None:
     assert fusion.in_use(_CLASSIC_LIST, None) is True
 
 
+@pytest.mark.parametrize(
+    ("support", "expected"),
+    [
+        (
+            {
+                ARSupportType.VPN_CAPABILITIES: {
+                    ARVpnCapability.FUSION: True,
+                    ARVpnCapability.FUSION_CONNECTIONS: 4,
+                }
+            },
+            4,
+        ),
+        ({ARSupportType.VPN_CAPABILITIES: {}}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_max_active(support: dict[Any, Any] | None, expected: Any) -> None:
+    """The limit comes from the capabilities, None when not known."""
+
+    identity = None if support is None else make_identity(support=support)
+    assert fusion.max_active(identity) == expected
+
+
 class TestNvramItems:
     """Tests for nvram_items."""
 
@@ -243,8 +267,69 @@ class TestTranslate:
         assert fusion.translate(data) == {}
 
 
+# Active NordVPN, OpenVPN and an inactive profile of each other kind
+_LIMIT_LIST = (
+    "N1>NordVPN>5>>>1>5>US<N2>NordVPN>4>>>0>6>US<O1>OpenVPN>1>u>p>1>7>"
+    "<S1>Surfshark>3>>>0>8><W1>WireGuard>2>>>0>9>"
+)
+
+
+@pytest.mark.parametrize(
+    ("protocol", "maximum", "expected"),
+    [
+        # One active profile per provider
+        (ARVpnProtocol.NORDVPN, None, False),
+        (ARVpnProtocol.NORDVPN, 4, False),
+        (ARVpnProtocol.SURFSHARK, 4, True),
+        # Other protocols can have more
+        (ARVpnProtocol.OPENVPN, 3, True),
+        (ARVpnProtocol.WIREGUARD, None, True),
+        # Two profiles are active already
+        (ARVpnProtocol.WIREGUARD, 2, False),
+        (ARVpnProtocol.WIREGUARD, 3, True),
+    ],
+)
+def test_can_enable(
+    protocol: ARVpnProtocol, maximum: int | None, expected: bool
+) -> None:
+    """The limits of the web UI apply to one more active profile."""
+
+    rows = _LIMIT_LIST.split("<")
+    assert fusion._can_enable(rows, protocol, maximum) is expected
+
+
 class TestBuildTogglePayload:
     """Tests for build_toggle_payload."""
+
+    def test_enable_over_limit(self) -> None:
+        """A second active profile of a provider yields None."""
+
+        assert (
+            fusion.build_toggle_payload(
+                _LIMIT_LIST, ARVpnProtocol.NORDVPN, 4, True
+            )
+            is None
+        )
+
+    @pytest.mark.parametrize("state", [True, False])
+    def test_active_at_limit(self, state: bool) -> None:
+        """An active profile is restarted and stopped at the limit."""
+
+        payload = fusion.build_toggle_payload(
+            _LIMIT_LIST, ARVpnProtocol.NORDVPN, 5, state, 2
+        )
+        assert payload is not None
+        assert payload[1]["vpnc_unit"] == 0
+
+    def test_disable_over_limit(self) -> None:
+        """An inactive profile can be set to stop over the limit."""
+
+        assert (
+            fusion.build_toggle_payload(
+                _LIMIT_LIST, ARVpnProtocol.NORDVPN, 4, False, 1
+            )
+            is not None
+        )
 
     def test_skips_leading_empty_row(self) -> None:
         """A leading empty clientlist row is skipped when locating the unit."""

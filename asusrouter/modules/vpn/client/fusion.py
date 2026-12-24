@@ -66,6 +66,9 @@ _STATE_MAP = {
     6: ARVpnState.ERROR,
 }
 
+# Providers with one active profile at a time in the web UI
+_SINGLE_PROTOCOLS = frozenset({ARVpnProtocol.NORDVPN, ARVpnProtocol.SURFSHARK})
+
 # Protocols reporting the WAN stop reason (`vpnc{idx}_sbstate_t`)
 _WAN_REASON_PROTOCOLS = frozenset(
     {ARVpnProtocol.IPSEC, ARVpnProtocol.L2TP, ARVpnProtocol.PPTP}
@@ -90,17 +93,34 @@ class _Context:
     default_wan: int | None
 
 
+def _capabilities(
+    identity: ARDeviceIdentity | None,
+) -> dict[ARVpnCapability, bool | int] | None:
+    """VPN capabilities of the device, None when not known."""
+
+    if identity is None:
+        return None
+    capabilities = support_value(
+        identity.support, ARSupportType.VPN_CAPABILITIES
+    )
+    return capabilities if isinstance(capabilities, dict) else None
+
+
+def max_active(identity: ARDeviceIdentity | None) -> int | None:
+    """Max profiles active at once, None when not known."""
+
+    return (_capabilities(identity) or {}).get(
+        ARVpnCapability.FUSION_CONNECTIONS
+    )
+
+
 def in_use(clientlist: Any, identity: ARDeviceIdentity | None) -> bool:
     """Whether the device runs the Fusion backend."""
 
     # The `vpn_fusion` flag decides; pre-Fusion builds keep a 5-column
     # `vpnc_clientlist`, so a filled list alone does not mean Fusion
-    capabilities = (
-        support_value(identity.support, ARSupportType.VPN_CAPABILITIES)
-        if identity is not None
-        else None
-    )
-    if isinstance(capabilities, dict):
+    capabilities = _capabilities(identity)
+    if capabilities is not None:
         return ARVpnCapability.FUSION in capabilities
     # Support not known yet: Fusion devices report a clientlist
     return raw_to_str(clientlist) is not None
@@ -290,17 +310,34 @@ def translate(
     return result
 
 
+def _can_enable(
+    rows: list[str], protocol: ARVpnProtocol, maximum: int | None
+) -> bool:
+    """Whether the web UI limits allow one more active profile."""
+
+    active = [
+        ARVpnProtocol.from_value(get_field(parts, _F_PROTO))
+        for parts in (row.split(">") for row in rows)
+        if get_field(parts, _F_ACTIVATE) == "1"
+    ]
+    if maximum is not None and len(active) >= maximum:
+        return False
+    return protocol not in _SINGLE_PROTOCOLS or protocol not in active
+
+
 def build_toggle_payload(
     clientlist_raw: Any,
     protocol: ARVpnProtocol,
     unit: int,
     state: bool,
+    maximum: int | None = None,
 ) -> tuple[list[ARServiceInput], dict[str, Any]] | None:
     """Build the `(services, arguments)` to toggle a Fusion client, or None.
 
     Locates the profile of `protocol` with client unit `unit`, flips its
     activate flag in a rewritten `vpnc_clientlist`, and targets it by position
     (`vpnc_unit`), mirroring the web UI's `VPNC_RESTART` / `VPNC_STOP` toggle.
+    Enabling a profile over the web UI limits gives None.
     """
 
     rows = split_rows(clientlist_raw)
@@ -315,6 +352,13 @@ def build_toggle_payload(
             and raw_to_int(get_field(parts, _F_SERVER)) == unit
             and len(parts) > _F_ACTIVATE
         ):
+            # An active profile can be restarted at the limit
+            if (
+                state
+                and parts[_F_ACTIVATE] != "1"
+                and not _can_enable(rows, protocol, maximum)
+            ):
+                return None
             parts[_F_ACTIVATE] = "1" if state else "0"
             rows[index] = ">".join(parts)
             target = position
