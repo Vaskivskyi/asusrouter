@@ -1,0 +1,96 @@
+name: Issue labels (reusable)
+
+# Issue device labels from the device registry. Called by `issue-labels.yml`
+# in this and the integration repository
+on:
+  workflow_call:
+    inputs:
+      dry_run:
+        description: "Relabel only: log the changes, change nothing"
+        type: boolean
+        default: true
+    secrets:
+      app_id:
+        required: true
+      app_key:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  labels:
+    name: Device labels
+    runs-on: ubuntu-latest
+    # No commands on pull requests or from bots
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (!github.event.issue.pull_request && github.event.comment.user.type != 'Bot')
+
+    steps:
+      - name: Generate bot token
+        id: bot-token
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          client-id: ${{ secrets.app_id }}
+          private-key: ${{ secrets.app_key }}
+
+      - name: Checkout the labeler
+        uses: actions/checkout@v7
+        with:
+          repository: Vaskivskyi/asusrouter
+          ref: dev
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+          path: labeler
+
+      - name: Assign maintainer
+        if: github.event_name == 'issues' && github.event.action == 'opened'
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.bot-token.outputs.token }}
+          script: |
+            await github.rest.issues.addAssignees({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.issue.number,
+              assignees: ['vaskivskyi'],
+            });
+
+      - name: Check form
+        if: github.event_name == 'issues'
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.bot-token.outputs.token }}
+          script: |
+            const form = require(`${process.env.GITHUB_WORKSPACE}/labeler/.github/scripts/issue-form.js`);
+            await form.checkForm({ github, context, core });
+
+      - name: Version hint
+        if: github.event_name == 'issues'
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.bot-token.outputs.token }}
+          script: |
+            const version = require(`${process.env.GITHUB_WORKSPACE}/labeler/.github/scripts/version-hint.js`);
+            await version.checkVersion({ github, context, core });
+
+      - name: Label
+        uses: actions/github-script@v9
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        with:
+          github-token: ${{ steps.bot-token.outputs.token }}
+          script: |
+            const labels = require(`${process.env.GITHUB_WORKSPACE}/labeler/.github/scripts/device-labels.js`);
+            const args = { github, context, core };
+            if (context.eventName === 'issue_comment') {
+              await labels.confirmModel(args);
+              return;
+            }
+            const registry = await labels.Registry.load();
+            if (context.eventName === 'workflow_dispatch') {
+              await labels.relabelAll({ ...args, registry, dryRun: process.env.DRY_RUN !== 'false' });
+            } else {
+              await labels.syncIssue({ ...args, registry });
+            }

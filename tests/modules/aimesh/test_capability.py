@@ -93,6 +93,8 @@ class TestTranslateFeatures:
 
         # idx 1 with bit 7 (`AURALED_NIGHT_MODE`) -> no warn
         translate_features({"1": "223"})
+        # idx 4 with bit 18, as on ExpertWiFi EBA63 -> no warn
+        translate_features({"4": "372604"})
         # idx 4 value with only acknowledged unknown bits -> no warn
         translate_features({"4": "62498685"})
         # idx 4 with bit 17 (`CENTRAL_OPTMZ`) -> no warn

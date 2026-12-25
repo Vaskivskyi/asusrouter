@@ -735,8 +735,6 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         await self._ensure_session()
 
         try:
-            _log_request(endpoint, payload)
-
             (
                 resp_status,
                 resp_headers,
@@ -906,30 +904,34 @@ class Connection:  # pylint: disable=too-many-instance-attributes
 
         # Bound the live request: hold a permit for the whole exchange,
         # including reading the body (the connection stays in use until then)
-        async with (
-            self._request_semaphore,
-            session.request(
+        async with self._request_semaphore:
+            # Not before the permit: a waiting request is not sent yet
+            _log_request(endpoint, payload)
+            async with session.request(
                 request_type.value,
                 url,
                 data=payload_to_send,
                 headers=headers,
                 ssl=self.config.get(ARCCKey.VERIFY_SSL),
-            ) as response,
-        ):
-            resp_status = response.status
-            resp_headers = response.headers
-            try:
-                resp_content = await response.text()
-            except UnicodeDecodeError:
-                _LOGGER.debug("Cannot decode response. Will ignore errors")
-                resp_content = await response.text(errors="ignore")
+            ) as response:
+                resp_status = response.status
+                resp_headers = response.headers
+                try:
+                    resp_content = await response.text()
+                except UnicodeDecodeError:
+                    _LOGGER.debug("Cannot decode response. Will ignore errors")
+                    resp_content = await response.text(errors="ignore")
 
-            if self._response_callback is not None:
-                await self._response_callback(
-                    endpoint, payload, resp_status, resp_headers, resp_content
-                )
+                if self._response_callback is not None:
+                    await self._response_callback(
+                        endpoint,
+                        payload,
+                        resp_status,
+                        resp_headers,
+                        resp_content,
+                    )
 
-            return (resp_status, resp_headers, resp_content)
+                return (resp_status, resp_headers, resp_content)
 
     # ---------------------------
     # <-- Request handling
