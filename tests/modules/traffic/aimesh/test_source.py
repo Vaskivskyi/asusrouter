@@ -47,8 +47,8 @@ _METRICS = {
     M.TX_SPEED: 2048.0,
     M.RX_SPEED_AVG: 3072.0,
     M.TX_SPEED_AVG: 4096.0,
-    M.PHY_RX_SPEED: 5 * 2**20,
-    M.PHY_TX_SPEED: 6 * 2**20,
+    M.PHY_RX_SPEED: 5e6,
+    M.PHY_TX_SPEED: 6e6,
 }
 
 

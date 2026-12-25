@@ -26,8 +26,8 @@ from asusrouter.tools.identifiers import IpAddress, MacAddress, Ssid
 from asusrouter.tools.readers.nvram_list import split_parallel
 from asusrouter.tools.units import UnitOfDataRate, read_data_rate
 
-# Link rates come as binary Mibit/s; read them as bits/s
-_read_mibps = read_data_rate(UnitOfDataRate.MEBIBIT_PER_SECOND)
+# Link rates come as decimal Mbit/s; read them as bits/s
+_read_mbps = read_data_rate(UnitOfDataRate.MEGABIT_PER_SECOND)
 
 # Raw hook keys that are not clients
 _SKIP_KEYS = frozenset({"maclist", "ClientAPILevel"})
@@ -108,9 +108,9 @@ def _clean(entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def _rate(value: Any) -> float | None:
-    """Convert a Mibit/s link rate to bits/s, or None when absent."""
+    """Convert a Mbit/s link rate to bits/s, or None when absent."""
 
-    return _read_mibps(value) if raw_to_str(value) is not None else None
+    return _read_mbps(value) if raw_to_str(value) is not None else None
 
 
 def _since_ts(value: Any) -> datetime | None:
