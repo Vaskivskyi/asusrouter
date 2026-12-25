@@ -28,9 +28,12 @@ const PAST_TENSE = {
   Handle: 'Handled',
   Improve: 'Improved',
   Keep: 'Kept',
+  Link: 'Linked',
   Log: 'Logged',
   Mark: 'Marked',
+  Mask: 'Masked',
   Move: 'Moved',
+  Pull: 'Pulled',
   Read: 'Read',
   Remove: 'Removed',
   Rename: 'Renamed',
@@ -175,15 +178,25 @@ const draftNotes = async ({ github, repo, version }) => {
   };
 };
 
-// Replaces the generated text of the draft, to be edited before publishing
-const updateDraft = async ({ github, context, core, version }) => {
+// The text is to be edited before publishing
+const createDraft = async ({ github, context, core, version }) => {
   const repo = context.repo;
-  const { data: releases } = await github.rest.repos.listReleases({ ...repo, per_page: 20 });
-  const draft = releases.find((r) => r.draft && r.tag_name === version);
-  if (!draft) throw new Error(`No draft release ${version}`);
-  const notes = await draftNotes({ github, repo, version });
-  core.info(`${notes.name}\n\n${notes.body}`);
-  await github.rest.repos.updateRelease({ ...repo, release_id: draft.id, draft: true, ...notes });
+  let notes;
+  try {
+    notes = await draftNotes({ github, repo, version });
+  } catch (error) {
+    core.warning(`Release text not written: ${error.message}`);
+    notes = { name: version, generate_release_notes: true };
+  }
+  // In one call: a draft just created may be missing in the list of releases
+  const { data } = await github.rest.repos.createRelease({
+    ...repo,
+    tag_name: version,
+    draft: true,
+    make_latest: 'true',
+    ...notes,
+  });
+  core.info(`${data.html_url}\n\n${data.name}\n\n${data.body}`);
 };
 
 // Major and minor releases, and the first beta of each
@@ -206,4 +219,4 @@ const openDiscussion = async ({ github, context, core, tag }) => {
   core.info(`Opened ${data.discussion_url}`);
 };
 
-module.exports = { draftNotes, openDiscussion, updateDraft };
+module.exports = { createDraft, draftNotes, openDiscussion };
