@@ -14,6 +14,8 @@ from asusrouter.modules.clients.models import (
     ARClientConnection,
     ARClientGroupState,
     ARClientLink,
+    ARClientLinkRate,
+    ARClientPort,
     ARClientsCount,
     ARClientsSummary,
 )
@@ -25,6 +27,7 @@ from asusrouter.modules.clients.source import (
 )
 from asusrouter.modules.clients.summary import (
     active_link,
+    read_link_rate,
     summarize_client_group,
     summarize_clients,
 )
@@ -34,6 +37,8 @@ __all__ = [
     "ARClientConnection",
     "ARClientGroupState",
     "ARClientLink",
+    "ARClientLinkRate",
+    "ARClientPort",
     "ARClientsCount",
     "ARClientsCountSource",
     "ARClientsCountSourceUniversal",
@@ -45,6 +50,7 @@ __all__ = [
     "ARClientsSummary",
     "active_link",
     "fetch_state",
+    "read_link_rate",
     "run_action",
     "summarize_client_group",
     "summarize_clients",

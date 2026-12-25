@@ -10,11 +10,17 @@ from asusrouter.modules.clients.models import (
     ARClientConnection,
     ARClientGroupState,
     ARClientLink,
+    ARClientLinkRate,
+    ARClientPort,
     ARClientsSummary,
 )
 from asusrouter.modules.common.connection import ARConnectionType
 from asusrouter.modules.common.parental_control import ARParentalControlType
+from asusrouter.modules.ports import ARPortProperty, ARPortsData, ARPortSpeed
 from asusrouter.tools.identifiers import MacAddress
+from asusrouter.tools.units import UnitOfDataRate, read_data_rate
+
+_read_mbps = read_data_rate(UnitOfDataRate.MEGABIT_PER_SECOND)
 
 
 def _link_rank(link: ARClientLink) -> tuple[float, float]:
@@ -43,6 +49,51 @@ def _connection_rank(
         since is not None,
         since.timestamp() if since is not None else 0.0,
     )
+
+
+def _port_rate(
+    ports: dict[MacAddress, ARPortsData], port: ARClientPort
+) -> float | None:
+    """Read the link rate of an Ethernet port, None when it is down."""
+
+    data = ports.get(port.node)
+    for item in data.ports if data is not None else ():
+        if item.get(ARPortProperty.NATIVE_NAME) != port.name:
+            continue
+        speed = item.get(ARPortProperty.LINK_RATE)
+        if isinstance(speed, ARPortSpeed) and speed > ARPortSpeed.DOWN:
+            rate: float = _read_mbps(speed.value)
+            return rate
+    return None
+
+
+def read_link_rate(
+    state: ARClientGroupState,
+    linked: Iterable[ARClientPort],
+    ports: dict[MacAddress, ARPortsData],
+) -> ARClientLinkRate:
+    """Read the link rate of the active client, wired or wireless.
+
+    A wired client has the rate of its fastest linked port.
+    """
+
+    connection = state.client.connection if state.client is not None else None
+    if connection is None:
+        return ARClientLinkRate()
+    if connection.type != ARConnectionType.WIRED:
+        return ARClientLinkRate(
+            rate=state.link.tx_speed if state.link is not None else None
+        )
+
+    best = ARClientLinkRate()
+    for port in linked:
+        # The client was moved, its port on another node is not in use
+        if connection.node is not None and port.node != connection.node:
+            continue
+        rate = _port_rate(ports, port)
+        if rate is not None and (best.rate is None or rate > best.rate):
+            best = ARClientLinkRate(rate=rate, port=port)
+    return best
 
 
 def summarize_client_group(

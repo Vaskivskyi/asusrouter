@@ -9,15 +9,20 @@ import pytest
 from asusrouter.modules.clients.models import (
     ARClient,
     ARClientConnection,
+    ARClientGroupState,
     ARClientLink,
+    ARClientLinkRate,
+    ARClientPort,
 )
 from asusrouter.modules.clients.summary import (
     active_link,
+    read_link_rate,
     summarize_client_group,
     summarize_clients,
 )
 from asusrouter.modules.common.connection import ARConnectionType
 from asusrouter.modules.common.parental_control import ARParentalControlType
+from asusrouter.modules.ports import ARPortProperty, ARPortsData, ARPortSpeed
 from asusrouter.tools.identifiers import MacAddress
 
 _C1 = MacAddress.from_value("AA:BB:CC:00:00:11")
@@ -108,6 +113,116 @@ class TestActiveLink:
         connection = ARClientConnection(mlo=True, links=links)
 
         assert active_link(connection) is links[expected]
+
+
+_NODE = MacAddress.from_value("AA:BB:CC:00:00:01")
+_OTHER_NODE = MacAddress.from_value("AA:BB:CC:00:00:02")
+_L1 = ARClientPort(_NODE, "L1")
+_L2 = ARClientPort(_NODE, "L2")
+_L3 = ARClientPort(_NODE, "L3")
+_L4 = ARClientPort(_NODE, "L4")
+_OTHER = ARClientPort(_OTHER_NODE, "L1")
+_PORTS = {
+    _NODE: ARPortsData(
+        info={},
+        ports=[
+            {
+                ARPortProperty.NATIVE_NAME: name,
+                ARPortProperty.LINK_RATE: speed,
+            }
+            for name, speed in (
+                ("L1", ARPortSpeed.MBPS_1000),
+                ("L2", ARPortSpeed.MBPS_2500),
+                ("L3", ARPortSpeed.DOWN),
+                ("L4", ARPortSpeed.UNKNOWN),
+            )
+        ],
+    ),
+    _OTHER_NODE: ARPortsData(
+        info={},
+        ports=[
+            {
+                ARPortProperty.NATIVE_NAME: "L1",
+                ARPortProperty.LINK_RATE: ARPortSpeed.MBPS_10000,
+            }
+        ],
+    ),
+}
+
+
+class TestReadLinkRate:
+    """Tests for read_link_rate."""
+
+    @pytest.mark.parametrize(
+        ("node", "linked", "expected"),
+        [
+            (_NODE, [_L1], ARClientLinkRate(1e9, _L1)),
+            # The fastest one, never the sum
+            (_NODE, [_L1, _L2, _L3], ARClientLinkRate(2.5e9, _L2)),
+            (_NODE, [_L2, _L1], ARClientLinkRate(2.5e9, _L2)),
+            # A port of another node is not in use
+            (_NODE, [_OTHER, _L1], ARClientLinkRate(1e9, _L1)),
+            (_NODE, [_OTHER], ARClientLinkRate()),
+            (None, [_L1], ARClientLinkRate(1e9, _L1)),
+            (_NODE, [_L3], ARClientLinkRate()),
+            (_NODE, [_L4], ARClientLinkRate()),
+            (_NODE, [ARClientPort(_NODE, "L9")], ARClientLinkRate()),
+            (_C1, [ARClientPort(_C1, "L1")], ARClientLinkRate()),
+            (_NODE, [], ARClientLinkRate()),
+        ],
+        ids=[
+            "one",
+            "fastest",
+            "fastest_first",
+            "moved_and_current",
+            "moved",
+            "unknown_node",
+            "down",
+            "unknown_speed",
+            "unknown_port",
+            "no_ports_data",
+            "not_linked",
+        ],
+    )
+    def test_wired(
+        self,
+        node: MacAddress | None,
+        linked: list[ARClientPort],
+        expected: ARClientLinkRate,
+    ) -> None:
+        """A wired client has the rate of its fastest linked port."""
+
+        client = _client(_C1, kind=_WIRED)
+        assert client.connection is not None
+        client.connection.node = node
+
+        assert (
+            read_link_rate(ARClientGroupState(client=client), linked, _PORTS)
+            == expected
+        )
+
+    @pytest.mark.parametrize(
+        ("link", "expected"),
+        [(ARClientLink(tx_speed=866e6), 866e6), (None, None)],
+    )
+    def test_wireless(
+        self, link: ARClientLink | None, expected: float | None
+    ) -> None:
+        """A wireless client never has the rate of its port."""
+
+        state = ARClientGroupState(client=_client(_C1), link=link)
+
+        assert read_link_rate(state, [_L1], _PORTS) == ARClientLinkRate(
+            expected
+        )
+
+    def test_offline(self) -> None:
+        """An offline client has no rate, even with its port up."""
+
+        assert (
+            read_link_rate(ARClientGroupState(), [_L1], _PORTS)
+            == ARClientLinkRate()
+        )
 
 
 class TestSummarizeClientGroup:
