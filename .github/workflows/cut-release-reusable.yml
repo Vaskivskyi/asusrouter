@@ -73,7 +73,7 @@ jobs:
 
       - name: Create GitHub App token
         id: app_token
-        uses: actions/create-github-app-token@v3.4.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.app_id }}
           private-key: ${{ secrets.app_key }}
@@ -117,6 +117,38 @@ jobs:
           git tag -a "$VERSION" -m "$VERSION"
           git push --atomic origin rc "refs/tags/$VERSION"
 
+      - name: Checkout the scripts
+        uses: actions/checkout@v7
+        with:
+          repository: Vaskivskyi/asusrouter
+          ref: dev
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+          path: automation
+
+      # 2.0.3 is never released once 2.1.0 is
+      - name: Take over skipped milestones
+        continue-on-error: true
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.app_token.outputs.token }}
+          script: |
+            const { execFileSync } = require('child_process');
+            const milestones = require(`${process.env.GITHUB_WORKSPACE}/automation/.github/scripts/milestones.js`);
+            const version = process.env.VERSION;
+            const log = execFileSync('git', ['log', '--format=%s', `refs/tags/${version}`], {
+              encoding: 'utf8',
+              maxBuffer: 2 ** 26,
+            });
+            const numbers = new Set([...log.matchAll(/\(#(\d+)\)$/gm)].map((m) => Number(m[1])));
+            await milestones.takeOverSkipped({
+              github,
+              context,
+              core,
+              version,
+              released: (number) => numbers.has(number),
+            });
+
       - name: Draft release
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
@@ -129,14 +161,30 @@ jobs:
             --title "$VERSION" \
             --generate-notes
 
+      # The generated notes stay if this fails
+      - name: Write the release text
+        continue-on-error: true
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ steps.app_token.outputs.token }}
+          script: |
+            const notes = require(`${process.env.GITHUB_WORKSPACE}/automation/.github/scripts/release-notes.js`);
+            await notes.updateDraft({ github, context, core, version: process.env.VERSION });
+
       - name: Mirror rc to main
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
         run: |
-          # One commit on top of main with the tree of the tag, so it never conflicts
+          # One commit on top of main with the tree of the tag, so it never conflicts.
+          # Made through the API, so GitHub signs it, as main requires
           BRANCH="release/$VERSION"
-          COMMIT=$(git commit-tree "refs/tags/$VERSION^{tree}" -p origin/main -m "$VERSION")
-          git push origin "$COMMIT:refs/heads/$BRANCH"
+          COMMIT=$(gh api "repos/${{ github.repository }}/git/commits" \
+            -f message="$VERSION" \
+            -f tree="$(git rev-parse "refs/tags/$VERSION^{tree}")" \
+            -f "parents[]=$(git rev-parse origin/main)" \
+            --jq .sha)
+          gh api "repos/${{ github.repository }}/git/refs" \
+            -f ref="refs/heads/$BRANCH" -f sha="$COMMIT" >/dev/null
           gh pr create --repo "${{ github.repository }}" --base main --head "$BRANCH" \
             --title "$VERSION" --body "Release $VERSION"
           # Merge directly where main requires nothing to wait for

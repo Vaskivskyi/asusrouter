@@ -1,0 +1,53 @@
+name: Release discussion (reusable)
+
+# Opens the discussion of a major or minor release, unless it was opened with
+# the release. Called by `release-discussion.yml` in this and the integration
+# repository
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      app_id:
+        required: true
+      app_key:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  discussion:
+    name: Release discussion
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Generate bot token
+        id: bot-token
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          client-id: ${{ secrets.app_id }}
+          private-key: ${{ secrets.app_key }}
+          permission-contents: write
+          permission-discussions: write
+
+      - name: Checkout the scripts
+        uses: actions/checkout@v7
+        with:
+          repository: Vaskivskyi/asusrouter
+          ref: dev
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+          path: automation
+
+      - name: Open the discussion
+        uses: actions/github-script@v9
+        env:
+          TAG: ${{ inputs.tag }}
+        with:
+          github-token: ${{ steps.bot-token.outputs.token }}
+          script: |
+            const notes = require(`${process.env.GITHUB_WORKSPACE}/automation/.github/scripts/release-notes.js`);
+            await notes.openDiscussion({ github, context, core, tag: process.env.TAG.trim() });

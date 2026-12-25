@@ -1,0 +1,87 @@
+name: Prepare release (reusable)
+
+# Brings a milestone onto `rc`: the repository files of `dev` in one commit,
+# then the pull requests of the milestone in the order they were merged.
+# `Cut release` is the next step. Called by `prepare-release.yml` in this and
+# the integration repository
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version, e.g. 2.0.3. Its milestone must exist"
+        required: true
+        type: string
+      dry_run:
+        description: "Show what would be picked, push nothing"
+        required: false
+        default: true
+        type: boolean
+    secrets:
+      app_id:
+        required: true
+      app_key:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare ${{ inputs.version }}
+    runs-on: ubuntu-latest
+
+    steps:
+      # Named permissions, so a missing one fails in the dry run already
+      - name: Create GitHub App token
+        id: app_token
+        uses: actions/create-github-app-token@v3.5.0
+        with:
+          client-id: ${{ secrets.app_id }}
+          private-key: ${{ secrets.app_key }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      - name: Checkout rc
+        uses: actions/checkout@v7
+        with:
+          ref: rc
+          fetch-depth: 0
+          token: ${{ steps.app_token.outputs.token }}
+
+      - name: Checkout the scripts
+        uses: actions/checkout@v7
+        with:
+          repository: Vaskivskyi/asusrouter
+          ref: dev
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+          path: automation
+
+      - name: Configure git
+        run: |
+          git config user.name "asusrouter-bot[bot]"
+          git config user.email "asusrouter-bot[bot]@users.noreply.github.com"
+
+      - name: Prepare rc
+        uses: actions/github-script@v9
+        env:
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        with:
+          github-token: ${{ steps.app_token.outputs.token }}
+          script: |
+            const release = require(`${process.env.GITHUB_WORKSPACE}/automation/.github/scripts/prepare-release.js`);
+            await release.prepareRelease({
+              github,
+              context,
+              core,
+              version: process.env.VERSION.trim(),
+              dryRun: process.env.DRY_RUN !== 'false',
+              cwd: process.env.GITHUB_WORKSPACE,
+            });
