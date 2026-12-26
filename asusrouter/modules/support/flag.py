@@ -172,6 +172,7 @@ class ARSupportValue(FromStrMixin, StrEnum):
     # SpeedTest
     SPEEDTEST = "ookla"
     SPEEDTEST_10G = "10g_speedTest"
+    SPEEDTEST_EOS = "ookla_eos"  # service ended, negative speedtest
 
     # USB
     USB = "usbX"
