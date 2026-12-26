@@ -16,6 +16,7 @@ from asusrouter.modules.firmware import (
     ARFirmwareSourceUniversal,
     ARFirmwareState,
     ARFirmwareSync,
+    ARFirmwareSyncState,
     ARFirmwareWeb,
     ARFirmwareWebError,
     ARFirmwareWebFetch,
@@ -269,6 +270,7 @@ class TestTranslateState:
         assert state.web.state is True
         assert state.web.state_beta is False
         assert state.web.release_note == "- Fix"
+        assert [line.text for line in state.web.release_note_lines] == ["Fix"]
 
         assert state.signature.version == "2.380"
         assert state.signature.update == 0
@@ -276,8 +278,19 @@ class TestTranslateState:
         assert state.signature.error == 0
         assert state.signature.flag == 1
 
-        assert state.sync.check is None
-        assert state.sync.upgrade is None
+        assert state.sync.check is ARFirmwareSyncState.UNKNOWN
+        assert state.sync.upgrade is ARFirmwareSyncState.UNKNOWN
+
+    def test_sync(self) -> None:
+        """The AiMesh group states are read as enums."""
+
+        update = {"cfg_check": "7", "cfg_upgrade": "0"}
+        state = translate_state(
+            {_FetchKey.UPDATE: update}, identity=_identity()
+        )
+
+        assert state.sync.check is ARFirmwareSyncState.CHECKED
+        assert state.sync.upgrade is ARFirmwareSyncState.NONE
 
     def test_available_gated_out_when_not_newer(self) -> None:
         """An older available firmware is dropped and state is False."""

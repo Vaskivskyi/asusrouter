@@ -18,6 +18,35 @@ class ARFirmwareCapability(FromStrMixin, StrEnum):
     LIVE_UPDATE = "live_update"  # online FW fetch
     MANUAL_UPLOAD = "manual_upload"
     REVERT = "revert"  # rollback to the previous FW
+    SYNC = "sync"  # FW update of the whole AiMesh group
+
+
+class ARFirmwareCommand(FromStrMixin, StrEnum):
+    """What a firmware action does."""
+
+    UNKNOWN = UNKNOWN_MEMBER_STR
+
+    CHECK = "check"
+    INSTALL = "install"  # this device only
+    INSTALL_ALL = "install_all"  # the whole AiMesh group
+
+
+class ARFirmwareSyncState(FromIntMixin, IntEnum):
+    """AiMesh group firmware state (`cfg_check`, `cfg_upgrade`)."""
+
+    UNKNOWN = UNKNOWN_MEMBER
+
+    NONE = 0
+    STARTED = 1
+    RETRIEVE_ERROR = 2
+    DOWNLOAD_ERROR = 3
+    FW_ERROR = 4
+    CHECKING = 5
+    DOWNLOADING = 6
+    CHECKED = 7
+    DOWNLOADED = 8
+    UP_TO_DATE = 9
+    UPGRADING = 10
 
 
 class ARFirmwareType(FromStrMixin, StrEnum):
@@ -88,6 +117,8 @@ AR_FW_MERLIN_LIKE: frozenset[ARFirmwareType] = frozenset(
 __all__ = [
     "AR_FW_MERLIN_LIKE",
     "ARFirmwareCapability",
+    "ARFirmwareCommand",
+    "ARFirmwareSyncState",
     "ARFirmwareType",
     "ARFirmwareUI",
     "ARFirmwareWebError",

@@ -9,12 +9,17 @@ from typing import TYPE_CHECKING, Any
 
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.firmware.enums import (
+    ARFirmwareSyncState,
     ARFirmwareWebError,
     ARFirmwareWebFetch,
     ARFirmwareWebNotify,
     ARFirmwareWebUpgrade,
 )
-from asusrouter.modules.firmware.note import read_firmware_note
+from asusrouter.modules.firmware.note import (
+    ARFirmwareNoteLine,
+    parse_firmware_note,
+    read_firmware_note,
+)
 from asusrouter.modules.firmware.version import ARFirmware, is_newer
 from asusrouter.modules.source import ARDataSource
 from asusrouter.registry import ARCallableRegistry as ARCallReg
@@ -52,8 +57,8 @@ class ARFirmwareSignature:
 class ARFirmwareSync:
     """AiMesh config-sync firmware state (`cfg_*`)."""
 
-    check: int | None = None
-    upgrade: int | None = None
+    check: ARFirmwareSyncState = ARFirmwareSyncState.UNKNOWN
+    upgrade: ARFirmwareSyncState = ARFirmwareSyncState.UNKNOWN
 
 
 @dataclass
@@ -71,6 +76,12 @@ class ARFirmwareWeb:
     state: bool = False
     state_beta: bool = False
     release_note: str | None = None
+
+    @property
+    def release_note_lines(self) -> tuple[ARFirmwareNoteLine, ...]:
+        """Release note with its headings and points told apart."""
+
+        return parse_firmware_note(self.release_note)
 
 
 @dataclass
@@ -144,8 +155,8 @@ _SIGNATURE: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
 
 # Raw key -> ARFirmwareSync field
 _SYNC: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
-    ("cfg_check", "check", raw_to_int),
-    ("cfg_upgrade", "upgrade", raw_to_int),
+    ("cfg_check", "check", ARFirmwareSyncState.from_value),
+    ("cfg_upgrade", "upgrade", ARFirmwareSyncState.from_value),
 )
 
 # Release-note endpoints, tried in order until one returns a note

@@ -34,13 +34,13 @@ class ARActionMode(FromStrMixin, StrEnum):
 
     # Firmware
     FIRMWARE_CHECK = "firmware_check"
+    FIRMWARE_UPGRADE = "firmware_upgrade"
 
     # Known but unverified/niche; enable when confirmed
     # APPLY_NEW = "apply_new"
     # AIMESH_FORCE_ROAMING = "force_roaming"
     # AIMESH_NODE_PREFER = "prefer_node_apply"
     # AIMESH_RESET_DEFAULT = "reset_default"  # factory reset
-    # FIRMWARE_UPGRADE = "firmware_upgrade"
     # IPTV_MULTISERVICE_WAN_DISABLE = "disable_multiservice_wan"
     # OPENVPN_CLIENT_IP_REFRESH = "refresh_vpn_ip"
     # UNIT_VPN_SERVER_CHANGE = "change_vpn_server_unit"  # apply.cgi

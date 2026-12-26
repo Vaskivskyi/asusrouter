@@ -108,11 +108,13 @@ class TestAsyncConnect:
 
         assert result is False
 
-    async def test_block_error_suppresses_timeout_log(
+    @pytest.mark.parametrize("block_error", [False, True])
+    async def test_timeout_is_no_error_log(
         self,
+        block_error: bool,
         connection_factory: ConnectionFactory,
     ) -> None:
-        """block_error=True prevents the error log on timeout."""
+        """A timeout is left to the caller, many requests can wait for it."""
 
         conn = connection_factory()
 
@@ -125,7 +127,7 @@ class TestAsyncConnect:
             patch("asusrouter.connection._LOGGER") as mock_logger,
         ):
             result = await conn.async_connect(
-                t_overwrite=0.001, block_error=True
+                t_overwrite=0.001, block_error=block_error
             )
 
         assert result is False

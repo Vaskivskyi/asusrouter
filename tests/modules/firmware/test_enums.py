@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from asusrouter.modules.firmware.enums import (
+    ARFirmwareSyncState,
     ARFirmwareWebError,
     ARFirmwareWebFetch,
     ARFirmwareWebNotify,
@@ -20,6 +21,8 @@ class TestWebEnumCodes:
     @pytest.mark.parametrize(
         ("enum", "raw", "expected"),
         [
+            (ARFirmwareSyncState, "", ARFirmwareSyncState.UNKNOWN),
+            (ARFirmwareSyncState, "10", ARFirmwareSyncState.UPGRADING),
             (ARFirmwareWebError, "0", ARFirmwareWebError.NONE),
             (ARFirmwareWebError, "3", ARFirmwareWebError.FW_ERROR),
             (ARFirmwareWebError, "42", ARFirmwareWebError.UNKNOWN),

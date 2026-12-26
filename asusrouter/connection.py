@@ -403,7 +403,8 @@ class Connection:  # pylint: disable=too-many-instance-attributes
             done, _ = await asyncio.wait({task}, timeout=timeout)
             if not done:
                 if not block_error:
-                    _LOGGER.error(
+                    # Left to the caller, every waiting request would repeat it
+                    _LOGGER.debug(
                         "Connection to %s timed out", self._log_hostname
                     )
                 # do not cancel the underlying task here; let it finish
@@ -760,7 +761,12 @@ class Connection:  # pylint: disable=too-many-instance-attributes
                 ex, endpoint, payload, headers, request_type
             )
 
-        except (aiohttp.ClientConnectionError, aiohttp.ClientOSError) as ex:
+        except (
+            aiohttp.ClientConnectionError,
+            aiohttp.ClientOSError,
+            # The device went down in the middle of its reply
+            aiohttp.ClientPayloadError,
+        ) as ex:
             raise AsusRouterConnectionError(
                 f"Cannot connect to `{render_for_log(self._log_hostname)}` "
                 f"on port `{self.port}`. Failed in `_send_request` with "

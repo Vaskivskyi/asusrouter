@@ -133,6 +133,7 @@ class ARSupportValue(FromStrMixin, StrEnum):
     FIRMWARE_NO_MANUAL = "noFwManual"  # negative manual upload
     FIRMWARE_NO_UPDATE = "noupdate"  # negative update
     FIRMWARE_REVERT = "revertfw"
+    FIRMWARE_SYNC = "cfg_sync"
 
     # FTP
     FTP_NO_FTP = "noftp"  # negative FTP
