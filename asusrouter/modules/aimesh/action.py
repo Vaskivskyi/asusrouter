@@ -158,8 +158,12 @@ async def run_action(
     )
     # Post raw when possible, so a failed post reads as a failure
     poster = fetch_raw_callback or callback
-    result = read_service_result(
-        await poster(endpoint=AREndpoint.PUSH_DATA, request=request)
+    response = await poster(endpoint=AREndpoint.PUSH_DATA, request=request)
+    # The device accepts a node command with an empty reply
+    result = (
+        ARServiceResult(success=True)
+        if response == ""
+        else read_service_result(response)
     )
 
     if result.success:
