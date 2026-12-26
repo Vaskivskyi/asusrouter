@@ -52,6 +52,8 @@ class ARClient:
 
     mac: MacAddress
     online: bool = False
+    # False when only kept from an earlier read
+    reported: bool = True
     name: str | None = None
     vendor: str | None = None
     vendor_class: str | None = None
