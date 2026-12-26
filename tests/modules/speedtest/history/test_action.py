@@ -122,14 +122,27 @@ class TestRunAction:
         await _run(callback, _result("new"))
         assert len(_written(callback)) == MAX_HISTORY
 
-    async def test_history_not_a_list(self) -> None:
-        """A non-list history is treated as empty and the new run written."""
+    @pytest.mark.parametrize("history", [[], [{}]])
+    async def test_history_empty(self, history: list[Any]) -> None:
+        """The first run is written to an empty history."""
 
-        callback = AsyncMock(return_value=None)
+        callback = AsyncMock(return_value={_HOOK: history})
         raw = AsyncMock(return_value="")
 
         assert await _run(callback, _result("x"), fetch_raw_callback=raw)
         assert [entry["result"]["id"] for entry in _written(raw)] == ["x"]
+
+    @pytest.mark.parametrize("reply", [None, {}, {_HOOK: ""}])
+    async def test_history_unread(self, reply: Any) -> None:
+        """A history that could not be read is never overwritten."""
+
+        callback = AsyncMock(return_value=reply)
+        raw = AsyncMock(return_value="")
+
+        assert (
+            await _run(callback, _result("x"), fetch_raw_callback=raw) is False
+        )
+        raw.assert_not_awaited()
 
     async def test_posts_raw_and_expires(self) -> None:
         """The write goes through the raw poster and expires the history."""
