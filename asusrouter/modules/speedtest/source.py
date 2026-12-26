@@ -9,7 +9,10 @@ from asusrouter.modules.action import async_start_run
 from asusrouter.modules.endpoint.hooks import ARHook, async_fetch_hook
 from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.speedtest.action import ARSpeedTestAction
-from asusrouter.modules.speedtest.enums import ARSpeedTestEventType
+from asusrouter.modules.speedtest.enums import (
+    ARSpeedTestError,
+    ARSpeedTestEventType,
+)
 from asusrouter.modules.speedtest.history import (
     ARSpeedTestHistoryAction,
     async_latest_for_server,
@@ -18,6 +21,7 @@ from asusrouter.modules.speedtest.models import (
     KEY_EVENT_TYPE,
     ARSpeedTestResult,
     ARSpeedTestTargetMixin,
+    failed_run_events,
     raw_result_from_events,
     raw_result_id,
     result_from_events,
@@ -25,6 +29,7 @@ from asusrouter.modules.speedtest.models import (
     stream_error_message,
     stream_has_error,
 )
+from asusrouter.modules.speedtest.quota import async_read_quota
 from asusrouter.modules.speedtest.support import speedtest_supported
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.poll import async_poll_until
@@ -150,6 +155,10 @@ async def _async_refresh_result(
     if run_action_callback is None:
         return {}
     action = ARSpeedTestAction(server_id=source.server_id, iface=source.iface)
+    # The WebUI does not start a run without quota either
+    if (await async_read_quota(callback)).exceeded:
+        _LOGGER.debug("Speedtest quota exceeded; run not started")
+        return failed_run_events(ARSpeedTestError.QUOTA_EXCEEDED.value)
     # Note the current result id, so a stale read is not taken as ours
     prior_id = _result_id(await _async_fetch_events(callback))
     if not await async_start_run(run_action_callback, action):
@@ -159,11 +168,10 @@ async def _async_refresh_result(
         _LOGGER.debug("Speedtest run did not finish; dropping result")
         return {}
     if stream_has_error(events):
-        _LOGGER.debug(
-            "Speedtest run failed: %s",
-            stream_error_message(events) or "unknown error",
-        )
-        return {}
+        message = stream_error_message(events)
+        _LOGGER.debug("Speedtest run failed: %s", message or "unknown error")
+        # Only the error, so an old result row is not taken as ours
+        return failed_run_events(message)
     # Persist the fresh run to history, if asked
     raw = raw_result_from_events(events)
     if (

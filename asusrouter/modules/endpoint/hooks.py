@@ -25,6 +25,7 @@ class ARHook(FromStrMixin, StrEnum):
 
     # SpeedTest
     OOKLA_SPEEDTEST_HISTORY = "ookla_speedtest_get_history"
+    OOKLA_SPEEDTEST_QUOTA = "ookla_speedtest_get_quota"
     OOKLA_SPEEDTEST_RESULT = "ookla_speedtest_get_result"
     OOKLA_SPEEDTEST_SERVERS = "ookla_speedtest_get_servers"
 
