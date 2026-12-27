@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Any
 
+from asusrouter.error import AsusRouterError
 from asusrouter.modules.common.connection import ARConnectionMethod
 from asusrouter.modules.common.metrics import ARMetricType
 from asusrouter.modules.device.identity import ARDeviceIdentity
@@ -16,6 +17,11 @@ from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
     async_fetch_values,
+)
+from asusrouter.modules.ports import (
+    ARPortProperty,
+    ARPortsSourceUniversal,
+    ARPortType,
 )
 from asusrouter.modules.traffic.base import ARTrafficLink, ARTrafficSource
 from asusrouter.modules.traffic.enums import ARTrafficType
@@ -114,13 +120,14 @@ class ARTrafficInterfaceSource(ARTrafficSource):
         # WAN name -> its last known protocol
         self._protocols: dict[str, ARConnectionMethod] = {}
 
-    def keep_wired(self, counters: _Counters) -> _Counters:
-        """Add the bytes of the disconnected ports to the wired total."""
+    @property
+    def wired_total(self) -> ARTrafficWiredTotal:
+        """Get the wired total, created on the first use."""
 
         # Not in the constructor, copies of the source must not share it
         if self._wired_total is None:
             self._wired_total = ARTrafficWiredTotal()
-        return self._wired_total.update(counters)
+        return self._wired_total
 
     def pick(
         self,
@@ -189,6 +196,29 @@ async def _fetch(
     return read_netdev(legacy) if isinstance(legacy, str) else {}
 
 
+async def _fetch_links(
+    fetch_data_callback: ARCallbackType | None,
+    identity: ARDeviceIdentity | None,
+) -> dict[str, bool]:
+    """Fetch the link of every Ethernet port, empty if not readable."""
+
+    if fetch_data_callback is None or identity is None:
+        return {}
+    try:
+        # Forced, a cached link can be older than the counters
+        data = await fetch_data_callback(ARPortsSourceUniversal, force=True)
+    except AsusRouterError:
+        return {}
+    ports = ((data or {}).get(ARPortsSourceUniversal) or {}).get(identity.mac)
+    if ports is None:
+        return {}
+    return {
+        port[ARPortProperty.NATIVE_NAME]: bool(port.get(ARPortProperty.STATE))
+        for port in ports.ports
+        if port.get(ARPortProperty.KIND) is not ARPortType.USB
+    }
+
+
 async def fetch_state(
     callback: ARCallbackType,
     source: ARTrafficInterfaceSource,
@@ -209,7 +239,13 @@ async def fetch_state(
         for name, item in _WAN_PROTOCOLS.items()
     }
     now_ts = datetime.now(UTC)
-    now = source.keep_wired(source.pick(entries, now_ts, protocols))
+    raw = source.pick(entries, now_ts, protocols)
+    links = (
+        await _fetch_links(fetch_data_callback, identity)
+        if source.wired_total.needs_links(raw)
+        else {}
+    )
+    now = source.wired_total.update(raw, links)
     prev, prev_ts = source.stash(now, now_ts)
     delta_time = (
         (now_ts - prev_ts).total_seconds() if prev_ts is not None else None

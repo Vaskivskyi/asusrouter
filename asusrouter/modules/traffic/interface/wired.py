@@ -2,16 +2,29 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any, Self
 
 _Counter = dict[str, int]
 _Counters = dict[str, _Counter]
 
 _WIRED = "WIRED"
-_KINDS = ("rx", "tx")
 
+_KEY_COUNTER = "counter"
 _KEY_LAST = "last"
 _KEY_LOST = "lost"
+_KEY_PORTS = "ports"
+
+
+@dataclass(slots=True)
+class _Lost:
+    """Bytes missing from the raw total since one fall."""
+
+    counter: _Counter
+    # Ports without a link which can bring the bytes back
+    ports: set[str] = field(default_factory=set)
+    # A port connected in the previous sample, its bytes can come late
+    connected: bool = False
 
 
 def _is_restart(last: _Counters, now: _Counters) -> bool:
@@ -41,8 +54,7 @@ class ARTrafficWiredTotal:
 
         # Last raw sample of every interface
         self._last: _Counters = {}
-        # Bytes missing from the raw total, one item per fall
-        self._lost: list[_Counter] = []
+        self._lost: list[_Lost] = []
 
     def __deepcopy__(self, memo: dict[int, Any]) -> Self:
         """Stay shared, so the owner can save what the source updates."""
@@ -57,7 +69,10 @@ class ARTrafficWiredTotal:
         total._last = {
             iface: dict(counter) for iface, counter in data[_KEY_LAST].items()
         }
-        total._lost = [dict(counter) for counter in data[_KEY_LOST]]
+        total._lost = [
+            _Lost(dict(item[_KEY_COUNTER]), set(item[_KEY_PORTS]))
+            for item in data[_KEY_LOST]
+        ]
         return total
 
     def to_dict(self) -> dict[str, Any]:
@@ -67,51 +82,115 @@ class ARTrafficWiredTotal:
             _KEY_LAST: {
                 iface: dict(counter) for iface, counter in self._last.items()
             },
-            _KEY_LOST: [dict(counter) for counter in self._lost],
+            _KEY_LOST: [
+                {
+                    _KEY_COUNTER: dict(lost.counter),
+                    _KEY_PORTS: sorted(lost.ports),
+                }
+                for lost in self._lost
+            ],
         }
 
-    def update(self, counters: _Counters) -> _Counters:
+    def needs_links(self, counters: _Counters) -> bool:
+        """Check if the port links are needed to read the raw sample."""
+
+        change = self._change(counters)
+        return bool(change) and (
+            bool(self._lost) or any(value < 0 for value in change.values())
+        )
+
+    def update(
+        self, counters: _Counters, links: dict[str, bool] | None = None
+    ) -> _Counters:
         """Take a raw sample and return it with the lost bytes added."""
 
         wired = counters.get(_WIRED)
         if wired is None:
             return counters
 
-        last = self._last.get(_WIRED)
-        if last is not None:
-            change = {
-                kind: wired[kind] - last[kind]
-                for kind in _KINDS
-                if kind in wired and kind in last
-            }
-            if _is_restart(self._last, counters):
-                self._lost.clear()
-            elif any(value < 0 for value in change.values()):
-                self._lost.append(
-                    {kind: max(-value, 0) for kind, value in change.items()}
-                )
+        change = self._change(counters)
+        if _is_restart(self._last, counters):
+            self._lost.clear()
+        elif change:
+            change = self._drop_connected(change, links or {})
+            if any(value < 0 for value in change.values()):
+                self._add_lost(change, links or {})
             else:
-                self._drop_returned(change)
+                self._drop_covered(change)
         self._last = counters
 
         return {
             **counters,
             _WIRED: {
-                kind: value + sum(lost.get(kind, 0) for lost in self._lost)
+                kind: value
+                + sum(lost.counter.get(kind, 0) for lost in self._lost)
                 for kind, value in wired.items()
             },
         }
 
-    def _drop_returned(self, change: _Counter) -> None:
-        """Forget the lost bytes which a rise of the raw total covers."""
+    def _change(self, counters: _Counters) -> _Counter:
+        """Get the change of the raw wired counter since the last sample."""
+
+        wired = counters.get(_WIRED, {})
+        last = self._last.get(_WIRED, {})
+        return {
+            kind: wired[kind] - last[kind] for kind in wired if kind in last
+        }
+
+    def _add_lost(self, change: _Counter, links: dict[str, bool]) -> None:
+        """Keep the bytes of a fall with the ports it can come from."""
+
+        known = {port for lost in self._lost for port in lost.ports}
+        self._lost.append(
+            _Lost(
+                {kind: max(-value, 0) for kind, value in change.items()},
+                {port for port, link in links.items() if not link} - known,
+            )
+        )
+
+    def _drop_connected(
+        self, change: _Counter, links: dict[str, bool]
+    ) -> _Counter:
+        """Drop the lost bytes which a connected port brought back."""
+
+        connected = {port for port, link in links.items() if link}
+        for lost in self._lost:
+            returned = bool(lost.ports & connected)
+            lost.ports -= connected
+            if returned or lost.connected:
+                back = {
+                    kind: min(value, max(change.get(kind, 0), 0))
+                    for kind, value in lost.counter.items()
+                }
+                lost.counter = {
+                    kind: value - back[kind]
+                    for kind, value in lost.counter.items()
+                }
+                change = {
+                    kind: value - back.get(kind, 0)
+                    for kind, value in change.items()
+                }
+            lost.connected = returned
+        self._lost = [
+            lost for lost in self._lost if any(lost.counter.values())
+        ]
+        return change
+
+    def _drop_covered(self, change: _Counter) -> None:
+        """Drop the lost bytes which a rise of the raw total covers."""
 
         # The largest first, a small one fits into any rise
         for lost in sorted(
-            self._lost, key=lambda item: sum(item.values()), reverse=True
+            self._lost,
+            key=lambda item: sum(item.counter.values()),
+            reverse=True,
         ):
-            if all(change.get(kind, 0) >= lost[kind] for kind in lost):
+            if all(
+                change.get(kind, 0) >= value
+                for kind, value in lost.counter.items()
+            ):
                 self._lost.remove(lost)
                 change = {
-                    kind: value - lost.get(kind, 0)
+                    kind: value - lost.counter.get(kind, 0)
                     for kind, value in change.items()
                 }
