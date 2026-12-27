@@ -586,6 +586,36 @@ class TestBackhaulBranches:
         bh_wired = _translate_backhaul({"mac": _WL}, 1, [])
         assert bh_wired.mac_parent is None
 
+    @pytest.mark.parametrize(
+        ("re_path", "pap", "ap"),
+        [
+            (2, "pap2g", "ap2g_fh"),
+            (4, "pap5g", "ap5g_fh"),
+            (4, "pap5g", "ap5g1_fh"),
+            (128, "pap6g", "ap6g_fh"),
+            (128, "pap6g", "ap6g1_fh"),
+        ],
+    )
+    def test_wireless_parent_fronthaul(
+        self, re_path: int, pap: str, ap: str
+    ) -> None:
+        """A fronthaul BSSID resolves the wireless parent."""
+
+        bh = _translate_backhaul(
+            {"mac": _WL, pap: "P"}, re_path, [{"mac": _ROOT, ap: "P"}]
+        )
+        assert bh.mac_parent == MacAddress(_ROOT)
+
+    def test_wireless_parent_fronthaul_last(self) -> None:
+        """A node repeating the fronthaul BSSID of the parent is skipped."""
+
+        nodes = [
+            {"mac": _WIRED, "ap5g": "N", "ap5g_fh": "P"},
+            {"mac": _ROOT, "ap5g": "P", "ap5g_fh": "P"},
+        ]
+        bh = _translate_backhaul({"mac": _WL, "pap5g": "P"}, 4, nodes)
+        assert bh.mac_parent == MacAddress(_ROOT)
+
     def test_wireless_parent_empty_pap(self) -> None:
         """An empty pap leaves the wireless parent None."""
 
