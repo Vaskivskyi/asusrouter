@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 import importlib
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -16,6 +17,7 @@ from asusrouter.modules.nvram import ARNvramIndexSource, ARNvramIndexType
 from asusrouter.modules.traffic.base import ARTrafficSource, ARTrafficType as T
 from asusrouter.modules.traffic.interface import (
     ARTrafficInterfaceSource,
+    ARTrafficWiredTotal,
     fetch_state,
     source as interface,
     translate_state,
@@ -80,6 +82,36 @@ _T0 = datetime(2026, 1, 1, tzinfo=UTC)
 _PORT = {"rx": 30, "tx": 40}
 _PPP = {"rx": 10, "tx": 20}
 _ZERO = {"rx": 0, "tx": 0}
+
+
+class TestKeepWired:
+    """Tests for ARTrafficInterfaceSource.keep_wired."""
+
+    _BEFORE: ClassVar = {"WIRED": _PORT, "BRIDGE": _PPP}
+    _AFTER: ClassVar = {"WIRED": _PPP, "BRIDGE": _PORT}
+
+    def test_copies_do_not_share(self) -> None:
+        """Copies of a source without a saved total are independent."""
+
+        source = ARTrafficInterfaceSource()
+        first, second = deepcopy(source), deepcopy(source)
+        first.keep_wired(self._BEFORE)
+
+        assert first.keep_wired(self._AFTER)["WIRED"] == _PORT
+        assert second.keep_wired(self._AFTER)["WIRED"] == _PPP
+
+    def test_saved_total_updated(self) -> None:
+        """The total given to the source is the one its copy updates."""
+
+        total = ARTrafficWiredTotal()
+        source = deepcopy(ARTrafficInterfaceSource(total))
+        source.keep_wired(self._BEFORE)
+        source.keep_wired(self._AFTER)
+
+        assert total.to_dict() == {
+            "last": self._AFTER,
+            "lost": [{"rx": 20, "tx": 20}],
+        }
 
 
 class TestPick:
@@ -258,6 +290,22 @@ class TestGetState:
         assert second[_FetchKey.PREV] == first[_FetchKey.NOW]
         assert isinstance(second[_FetchKey.DELTA_TIME], float)
         assert second[_FetchKey.DELTA_TIME] >= 0
+
+    async def test_disconnected_port(self) -> None:
+        """A disconnected port does not lower the wired total."""
+
+        source = ARTrafficInterfaceSource()
+        callback = AsyncMock(
+            side_effect=[
+                {"WIRED": [_PORT], "BRIDGE": [_PPP]},
+                {"WIRED": [_PPP], "BRIDGE": [_PORT]},
+            ]
+        )
+
+        await fetch_state(callback, source)
+        result = await fetch_state(callback, source)
+
+        assert result[_FetchKey.NOW] == {"WIRED": _PORT, "BRIDGE": _PORT}
 
 
 class TestTranslateState:

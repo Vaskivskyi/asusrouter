@@ -8,10 +8,12 @@ from asusrouter.modules.traffic.interface.source import (
     fetch_state,
     translate_state,
 )
+from asusrouter.modules.traffic.interface.wired import ARTrafficWiredTotal
 
 __all__ = [
     "INTERFACE_METRICS",
     "ARTrafficInterfaceSource",
+    "ARTrafficWiredTotal",
     "fetch_state",
     "translate_state",
 ]
