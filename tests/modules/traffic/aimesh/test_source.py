@@ -488,3 +488,42 @@ def test_registers_callable(monkeypatch: pytest.MonkeyPatch) -> None:
         fetch_state=aimesh.fetch_state,
         translate_state=aimesh.translate_state,
     )
+
+
+class TestIsWirelessBackhaul:
+    """Tests for the wireless backhaul check."""
+
+    @pytest.mark.parametrize(
+        ("medium", "expected"),
+        [
+            (ARAiMeshMedium.MLO, True),
+            (ARAiMeshMedium.MOCA, False),
+            (ARAiMeshMedium.PLC, False),
+            (ARAiMeshMedium.WIRED, False),
+            (ARAiMeshMedium.WIRELESS, True),
+        ],
+    )
+    def test_medium(self, medium: ARAiMeshMedium, expected: bool) -> None:
+        """Only WiFi mediums are wireless."""
+
+        identity = _identity(backhaul=ARAiMeshBackhaul(medium=medium))
+
+        assert (
+            aimesh.is_wireless_backhaul(MacAddress(_NODE), identity)
+            is expected
+        )
+
+    @pytest.mark.parametrize(
+        ("mac", "identity"),
+        [
+            (None, _identity()),
+            (MacAddress(_NODE), None),
+            (MacAddress(_NODE), _identity(node=False)),
+            (MacAddress(_NODE), _identity()),
+        ],
+        ids=["no-mac", "no-identity", "no-node", "no-backhaul"],
+    )
+    def test_missing(self, mac: Any, identity: Any) -> None:
+        """Without a known backhaul it is not wireless."""
+
+        assert aimesh.is_wireless_backhaul(mac, identity) is False

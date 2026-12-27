@@ -8,6 +8,12 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from asusrouter.modules.aimesh import (
+    ARAiMeshBackhaul,
+    ARAiMeshMedium,
+    ARAiMeshNode,
+    ARAiMeshTopology,
+)
 from asusrouter.modules.common.metrics import ARMetricType as M
 from asusrouter.modules.traffic import fetch_state, source as traffic_source
 from asusrouter.modules.traffic.aimesh import ARTrafficAiMeshSource
@@ -15,6 +21,7 @@ from asusrouter.modules.traffic.base import ARTrafficSource, ARTrafficType as T
 from asusrouter.modules.traffic.enums import ARTrafficPath
 from asusrouter.modules.traffic.interface import ARTrafficInterfaceSource
 from asusrouter.modules.wifi import ARWiFiBand
+from asusrouter.tools.identifiers import MacAddress
 from tests.helpers import make_identity
 
 _ROUTER = "AA:BB:CC:00:00:01"
@@ -169,6 +176,79 @@ class TestGetState:
         assert result == {}
         assert requested == []
 
+    async def test_backhaul_directions(self) -> None:
+        """The backhaul directions follow the medium of the node."""
+
+        metrics = {
+            M.PHY_RX_SPEED: 1.0,
+            M.PHY_TX_SPEED: 2.0,
+            M.RX_SPEED: 3.0,
+            M.RX_SPEED_AVG: 4.0,
+            M.TX_SPEED: 5.0,
+            M.TX_SPEED_AVG: 6.0,
+        }
+        node_side = {
+            M.PHY_DOWNLOAD_SPEED: 1.0,
+            M.PHY_UPLOAD_SPEED: 2.0,
+            M.DOWNLOAD_SPEED: 3.0,
+            M.DOWNLOAD_SPEED_AVG: 4.0,
+            M.UPLOAD_SPEED: 5.0,
+            M.UPLOAD_SPEED_AVG: 6.0,
+        }
+        parent_side = {
+            M.PHY_DOWNLOAD_SPEED: 2.0,
+            M.PHY_UPLOAD_SPEED: 1.0,
+            M.DOWNLOAD_SPEED: 5.0,
+            M.DOWNLOAD_SPEED_AVG: 6.0,
+            M.UPLOAD_SPEED: 3.0,
+            M.UPLOAD_SPEED_AVG: 4.0,
+        }
+        identity = make_identity(mac=_ROUTER)
+        source = ARTrafficSource(link=T.BACKHAUL, target=_REMOTE)
+
+        # The same source follows a node moved between cable and WiFi
+        for medium, expected in (
+            (ARAiMeshMedium.WIRED, node_side),
+            (ARAiMeshMedium.WIRELESS, parent_side),
+            (ARAiMeshMedium.MLO, parent_side),
+            (ARAiMeshMedium.PLC, node_side),
+            (ARAiMeshMedium.MOCA, node_side),
+        ):
+            mac = MacAddress(_REMOTE)
+            identity.update_aimesh(
+                ARAiMeshTopology(
+                    nodes={
+                        mac: ARAiMeshNode(
+                            mac=mac, backhaul=ARAiMeshBackhaul(medium=medium)
+                        )
+                    }
+                )
+            )
+            callback, _ = _callback(aimesh={T.BACKHAUL: dict(metrics)})
+
+            result = await fetch_state(
+                AsyncMock(),
+                source,
+                identity=identity,
+                fetch_data_callback=callback,
+            )
+
+            assert result == {T.BACKHAUL: {**metrics, **expected}}
+
+    async def test_unknown_no_directions(self) -> None:
+        """An unknown link keeps its metrics without a direction."""
+
+        callback, _ = _callback(aimesh={T.UNKNOWN: {M.RX_SPEED: 1.0}})
+
+        result = await fetch_state(
+            AsyncMock(),
+            ARTrafficSource(target=_REMOTE),
+            identity=make_identity(mac=_ROUTER),
+            fetch_data_callback=callback,
+        )
+
+        assert result == {T.UNKNOWN: {M.RX_SPEED: 1.0}}
+
     async def test_backhaul_aimesh_only(self) -> None:
         """The backhaul link is served by AiMesh, never interface."""
 
@@ -184,8 +264,9 @@ class TestGetState:
             fetch_data_callback=callback,
         )
 
-        # No direction for the backhaul
-        assert result == {T.BACKHAUL: {M.RX_SPEED: 80.0}}
+        assert result == {
+            T.BACKHAUL: {M.DOWNLOAD_SPEED: 80.0, M.RX_SPEED: 80.0}
+        }
         assert not any(
             isinstance(s, ARTrafficInterfaceSource) for s in requested
         )
@@ -357,12 +438,18 @@ class TestTrafficPaths:
             (
                 T.BACKHAUL,
                 {
+                    M.DOWNLOAD_SPEED,
+                    M.DOWNLOAD_SPEED_AVG,
+                    M.PHY_DOWNLOAD_SPEED,
                     M.PHY_RX_SPEED,
                     M.PHY_TX_SPEED,
+                    M.PHY_UPLOAD_SPEED,
                     M.RX_SPEED,
                     M.RX_SPEED_AVG,
                     M.TX_SPEED,
                     M.TX_SPEED_AVG,
+                    M.UPLOAD_SPEED,
+                    M.UPLOAD_SPEED_AVG,
                 },
             ),
             (
@@ -414,12 +501,12 @@ class TestTrafficPaths:
                 T.BACKHAUL,
                 None,
                 {
-                    M.PHY_RX_SPEED,
-                    M.PHY_TX_SPEED,
-                    M.RX_SPEED,
-                    M.RX_SPEED_AVG,
-                    M.TX_SPEED,
-                    M.TX_SPEED_AVG,
+                    M.DOWNLOAD_SPEED,
+                    M.DOWNLOAD_SPEED_AVG,
+                    M.PHY_DOWNLOAD_SPEED,
+                    M.PHY_UPLOAD_SPEED,
+                    M.UPLOAD_SPEED,
+                    M.UPLOAD_SPEED_AVG,
                 },
             ),
             (T.BACKHAUL, ARTrafficPath.INTERFACE, set()),
@@ -456,6 +543,13 @@ class TestTrafficPaths:
         assert (
             traffic_source.traffic_metrics(link, path, raw=False) == expected
         )
+
+    def test_link_metrics_unknown(self) -> None:
+        """An unknown link has only the raw metrics."""
+
+        raw = frozenset().union(*traffic_source.TRAFFIC_METRICS.values())
+
+        assert traffic_source.traffic_metrics(T.UNKNOWN) == raw
 
     def test_link_metrics_path_raw(self) -> None:
         """A path keeps the raw metrics by default."""

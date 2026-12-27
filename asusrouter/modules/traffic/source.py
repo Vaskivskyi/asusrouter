@@ -10,6 +10,7 @@ from asusrouter.modules.source import ARDataSource
 from asusrouter.modules.traffic.aimesh import (
     AIMESH_METRICS,
     ARTrafficAiMeshSource,
+    is_wireless_backhaul,
 )
 from asusrouter.modules.traffic.base import ARTrafficLink, ARTrafficSource
 from asusrouter.modules.traffic.enums import ARTrafficPath, ARTrafficType
@@ -57,8 +58,10 @@ _LINK_PATHS: dict[ARTrafficLink, frozenset[ARTrafficPath]] = {
 # download/upload for convenience
 
 # Links where the router receives the download
+# A WiFi backhaul is counted by the parent, so it is client-side there
 _WAN_SIDE: frozenset[ARTrafficLink] = frozenset(
     {
+        ARTrafficType.BACKHAUL,
         ARTrafficType.WAN,
         ARTrafficType.WAN_SECONDARY,
     }
@@ -106,10 +109,12 @@ def traffic_paths(link: ARTrafficLink) -> frozenset[ARTrafficPath]:
 
 
 def _directions(
-    link: ARTrafficLink,
+    link: ARTrafficLink, *, wireless_backhaul: bool = False
 ) -> dict[ARMetricType, ARMetricType] | None:
     """Get the download and upload table of a link, or None if unknown."""
 
+    if link is ARTrafficType.BACKHAUL and wireless_backhaul:
+        return _CLIENT_SIDE_DIRECTIONS
     if link in _WAN_SIDE:
         return _WAN_SIDE_DIRECTIONS
     if isinstance(link, ARWiFiBand) or link in _CLIENT_SIDE:
@@ -141,11 +146,14 @@ def traffic_metrics(
 
 
 def _add_directions(
-    link: ARTrafficLink, metrics: dict[ARMetricType, Any]
+    link: ARTrafficLink,
+    metrics: dict[ARMetricType, Any],
+    *,
+    wireless_backhaul: bool,
 ) -> dict[ARMetricType, Any]:
     """Add download and upload, copied from the router-side metrics."""
 
-    directions = _directions(link)
+    directions = _directions(link, wireless_backhaul=wireless_backhaul)
     if directions is None:
         return metrics
     for metric, directed in directions.items():
@@ -213,7 +221,13 @@ async def fetch_state(
     for key, value in aimesh.items():
         merged[key] = {**merged.get(key, {}), **value}
     # Directions only after the merge, so they follow the winning source
-    return {key: _add_directions(key, value) for key, value in merged.items()}
+    wireless_backhaul = is_wireless_backhaul(
+        target or (identity.mac if identity is not None else None), identity
+    )
+    return {
+        key: _add_directions(key, value, wireless_backhaul=wireless_backhaul)
+        for key, value in merged.items()
+    }
 
 
 ARCallReg.register_source(ARTrafficSource, fetch_state=fetch_state)
