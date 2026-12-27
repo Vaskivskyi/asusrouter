@@ -28,6 +28,18 @@ def _has_capability(
     )
 
 
+def _is_mesh_router(identity: ARDeviceIdentity) -> bool:
+    """Check whether the device is the router of an AiMesh."""
+
+    return bool(
+        support_capability(
+            identity.support,
+            ARSupportType.AIMESH_CAPABILITIES,
+            ARAiMeshCapability.ROUTER,
+        )
+    )
+
+
 def firmware_check_supported(identity: ARDeviceIdentity | None) -> bool:
     """Check whether the device can look for a firmware update."""
 
@@ -41,13 +53,7 @@ def firmware_install_all_supported(identity: ARDeviceIdentity | None) -> bool:
         identity is not None
         and firmware_install_supported(identity)
         and firmware_sync_supported(identity)
-        and bool(
-            support_capability(
-                identity.support,
-                ARSupportType.AIMESH_CAPABILITIES,
-                ARAiMeshCapability.ROUTER,
-            )
-        )
+        and _is_mesh_router(identity)
     )
 
 
@@ -62,6 +68,12 @@ def firmware_install_supported(identity: ARDeviceIdentity | None) -> bool:
     )
 
 
+def firmware_node_note_supported(identity: ARDeviceIdentity | None) -> bool:
+    """Check whether the device can get the release notes of its nodes."""
+
+    return identity is not None and _is_mesh_router(identity)
+
+
 def firmware_sync_supported(identity: ARDeviceIdentity | None) -> bool:
     """Check whether the device updates its firmware as an AiMesh group."""
 
@@ -72,5 +84,6 @@ __all__ = [
     "firmware_check_supported",
     "firmware_install_all_supported",
     "firmware_install_supported",
+    "firmware_node_note_supported",
     "firmware_sync_supported",
 ]
