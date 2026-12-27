@@ -42,12 +42,14 @@ from asusrouter.modules.firmware import (
 )
 from asusrouter.modules.firmware.action import (
     ARFirmwareAction,
+    ARFirmwareNodeInstallAction,
     ARFirmwareNoteAction,
     ARFirmwareNoteResult,
     _check_result,
     _is_installing,
     _read_note_request,
     run_action,
+    run_node_install_action,
     run_note_action,
 )
 from asusrouter.modules.support.flag import ARSupportType
@@ -63,6 +65,9 @@ _INSTALL = ARFirmwareAction(command=ARFirmwareCommand.INSTALL)
 _INSTALL_ALL = ARFirmwareAction(command=ARFirmwareCommand.INSTALL_ALL)
 
 _NODE = MacAddress.from_value("00:00:5e:00:53:02")
+_OTHER = MacAddress.from_value("00:00:5e:00:53:03")
+
+_INSTALL_NODE = ARFirmwareNodeInstallAction(node=_NODE)
 
 _S = ARFirmwareSyncState
 
@@ -133,15 +138,25 @@ def _web(
 _INSTALLING = _web(upgrade=ARFirmwareWebUpgrade.DOWNLOADING)
 
 
-def _topology(*, online: bool = True, update: bool = True) -> ARAiMeshTopology:
-    """Build a mesh with one node."""
+def _topology(
+    *, online: bool = True, update: bool = True, other: bool = False
+) -> ARAiMeshTopology:
+    """Build a mesh with one node, or with another one to update."""
 
-    node = ARAiMeshNode(mac=_NODE, online=online, firmware_update=update)
-    return ARAiMeshTopology(nodes={_NODE: node})
+    nodes = {
+        _NODE: ARAiMeshNode(mac=_NODE, online=online, firmware_update=update)
+    }
+    if other:
+        nodes[_OTHER] = ARAiMeshNode(
+            mac=_OTHER,
+            online=True,
+            firmware_available=ARFirmware.from_string(_STOCK),
+        )
+    return ARAiMeshTopology(nodes=nodes)
 
 
 async def _run(
-    action: ARFirmwareAction,
+    action: ARFirmwareAction | ARFirmwareNodeInstallAction,
     *states: Any,
     identity: ARDeviceIdentity | None = None,
     response: Any = "<html></html>",
@@ -162,7 +177,12 @@ async def _run(
 
     data = AsyncMock(side_effect=fetch)
     expire = AsyncMock()
-    result = await run_action(
+    run: Any = (
+        run_node_install_action
+        if isinstance(action, ARFirmwareNodeInstallAction)
+        else run_action
+    )
+    result = await run(
         AsyncMock(),
         action,
         fetch_data_callback=data,
@@ -466,6 +486,90 @@ class TestInstallAll:
 
         assert success is False
         poster.assert_not_awaited()
+
+
+class TestRunNodeInstallAction:
+    """Tests for run_node_install_action."""
+
+    def test_equality(self) -> None:
+        """Actions are equal by the node."""
+
+        assert ARFirmwareNodeInstallAction(node=_NODE) == _INSTALL_NODE
+        assert ARFirmwareNodeInstallAction(node=_OTHER) != _INSTALL_NODE
+
+    @pytest.mark.asyncio
+    async def test_node(self) -> None:
+        """The group upgrade runs when it updates only this node."""
+
+        success, poster, _, expire = await _run(
+            _INSTALL_NODE,
+            _sync(_S.CHECKED, offered=False),
+            _sync(_S.CHECKED, _S.DOWNLOADING, offered=False),
+            identity=_identity(sync=True),
+            response="",
+            topology=_topology(),
+        )
+
+        assert success is True
+        poster.assert_awaited_once()
+        payload = pushed_payload(poster)
+        assert payload[ACTION_MODE_KEY] == ARActionMode.FIRMWARE_UPGRADE
+        expire.assert_awaited_once_with(ARFirmwareSourceUniversal)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("state", "topology"),
+        [
+            pytest.param(_sync(_S.CHECKED), _topology(), id="router_too"),
+            pytest.param(
+                _sync(_S.CHECKED, offered=False),
+                _topology(other=True),
+                id="node_too",
+            ),
+            pytest.param(
+                _sync(_S.CHECKED, offered=False),
+                _topology(update=False),
+                id="up_to_date",
+            ),
+            pytest.param(_sync(_S.CHECKED, offered=False), None, id="unread"),
+            pytest.param(
+                _sync(_S.CHECKED, _S.DOWNLOADING, offered=False),
+                _topology(),
+                id="installing",
+            ),
+        ],
+    )
+    async def test_refused(self, state: Any, topology: Any) -> None:
+        """Nothing is sent when another device would be updated."""
+
+        success, poster, _, expire = await _run(
+            _INSTALL_NODE,
+            state,
+            identity=_identity(sync=True),
+            topology=topology,
+        )
+
+        assert success is False
+        poster.assert_not_awaited()
+        expire.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_unsupported(self) -> None:
+        """A device without an AiMesh group is never asked."""
+
+        success, poster, data, _ = await _run(_INSTALL_NODE)
+
+        assert success is False
+        poster.assert_not_awaited()
+        data.assert_not_awaited()
+
+    def test_registered(self) -> None:
+        """The action resolves to the module callable."""
+
+        assert (
+            ARCallReg.get_callable(_INSTALL_NODE, AR_CALL_RUN_ACTION)
+            is run_node_install_action
+        )
 
 
 class TestRunAction:

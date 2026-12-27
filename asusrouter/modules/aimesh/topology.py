@@ -739,6 +739,24 @@ class ARAiMeshTopology:
 
         return sum(node.online for node in self.nodes.values())
 
+    def is_only_update(self, mac: Any) -> bool:
+        """Whether an update of the group would update only this node."""
+
+        node = self.get(mac)
+        return (
+            node is not None
+            and node.role is not ARAiMeshRole.ROUTER
+            and node.online
+            and node.firmware_update
+            # The device decides what to install, so any other offer counts
+            and all(
+                other.firmware_available in (ARFirmware(), other.firmware)
+                for other in self.nodes.values()
+                if other is not node
+                and (other.online or other.role is ARAiMeshRole.ROUTER)
+            )
+        )
+
     def macs(self) -> list[MacAddress]:
         """All node MACs (for `all nodes` discovery)."""
 
