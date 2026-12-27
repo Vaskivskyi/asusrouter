@@ -19,6 +19,7 @@ from asusrouter.modules.nvram import (
 )
 from asusrouter.modules.traffic.base import ARTrafficLink, ARTrafficSource
 from asusrouter.modules.traffic.enums import ARTrafficType
+from asusrouter.modules.traffic.interface.wired import ARTrafficWiredTotal
 from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_int
@@ -100,17 +101,26 @@ class ARTrafficInterfaceSource(ARTrafficSource):
     for speeds.
     """
 
-    def __init__(self) -> None:
-        """Initialize the interface traffic source."""
+    def __init__(self, wired_total: ARTrafficWiredTotal | None = None) -> None:
+        """Initialize the source, with a saved wired total if there is one."""
 
         super().__init__()
 
+        self._wired_total = wired_total
         self._prev: _Counters | None = None
         self._prev_ts: datetime | None = None
         # Name -> when it was last seen repeated
         self._repeated: dict[str, datetime] = {}
         # WAN name -> its last known protocol
         self._protocols: dict[str, ARConnectionMethod] = {}
+
+    def keep_wired(self, counters: _Counters) -> _Counters:
+        """Add the bytes of the disconnected ports to the wired total."""
+
+        # Not in the constructor, copies of the source must not share it
+        if self._wired_total is None:
+            self._wired_total = ARTrafficWiredTotal()
+        return self._wired_total.update(counters)
 
     def pick(
         self,
@@ -199,7 +209,7 @@ async def fetch_state(
         for name, item in _WAN_PROTOCOLS.items()
     }
     now_ts = datetime.now(UTC)
-    now = source.pick(entries, now_ts, protocols)
+    now = source.keep_wired(source.pick(entries, now_ts, protocols))
     prev, prev_ts = source.stash(now, now_ts)
     delta_time = (
         (now_ts - prev_ts).total_seconds() if prev_ts is not None else None
