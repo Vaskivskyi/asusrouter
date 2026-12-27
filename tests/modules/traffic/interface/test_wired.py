@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+from typing import ClassVar
 
 import pytest
 
@@ -16,12 +17,15 @@ _Counter = dict[str, int]
 
 
 def _update(
-    total: ARTrafficWiredTotal, wired: _Counter, bridge: int
+    total: ARTrafficWiredTotal,
+    wired: _Counter,
+    bridge: int,
+    links: dict[str, bool] | None = None,
 ) -> _Counter:
     """Take a sample, with a bridge counter next to the wired one."""
 
     counters = {"WIRED": wired, "BRIDGE": {"rx": bridge, "tx": bridge}}
-    result = total.update(counters)
+    result = total.update(counters, links)
     assert result["BRIDGE"] == counters["BRIDGE"]
     return result["WIRED"]
 
@@ -61,6 +65,85 @@ def test_is_restart(
     """A restart lowers every other used counter."""
 
     assert _is_restart(last, now) is expected
+
+
+class TestNeedsLinks:
+    """Tests for ARTrafficWiredTotal.needs_links."""
+
+    def test_first_and_rising(self) -> None:
+        """A total which never fell needs no links."""
+
+        total = ARTrafficWiredTotal()
+
+        assert not total.needs_links({"WIRED": {"rx": 10}})
+        total.update({"WIRED": {"rx": 10}})
+        assert not total.needs_links({"WIRED": {"rx": 11}})
+        assert not total.needs_links({})
+
+    def test_missing_bytes(self) -> None:
+        """A fall needs the links until its bytes are back."""
+
+        total = ARTrafficWiredTotal()
+        _update(total, {"rx": 100}, 10)
+
+        assert total.needs_links({"WIRED": {"rx": 40}})
+        _update(total, {"rx": 40}, 11)
+        assert total.needs_links({"WIRED": {"rx": 101}})
+        _update(total, {"rx": 101}, 12)
+        assert not total.needs_links({"WIRED": {"rx": 102}})
+
+
+class TestUpdateLinks:
+    """Tests for ARTrafficWiredTotal.update with the port links."""
+
+    _BOTH_DOWN: ClassVar = {"L1": False, "L2": False, "L3": True}
+    _ONE_UP: ClassVar = {"L1": True, "L2": False, "L3": True}
+    _BOTH_UP: ClassVar = {"L1": True, "L2": True, "L3": True}
+
+    def test_return_one_by_one(self) -> None:
+        """Ports disconnected together can return separately."""
+
+        total = ARTrafficWiredTotal()
+        _update(total, {"rx": 100}, 10)
+        _update(total, {"rx": 10}, 11, self._BOTH_DOWN)
+
+        assert _update(total, {"rx": 60}, 12, self._ONE_UP) == {"rx": 100}
+        assert _update(total, {"rx": 61}, 13, self._ONE_UP) == {"rx": 100}
+        assert _update(total, {"rx": 102}, 14, self._BOTH_UP) == {"rx": 102}
+        assert total.to_dict()["lost"] == []
+
+    def test_bytes_after_the_link(self) -> None:
+        """The bytes can return one sample after the link."""
+
+        total = ARTrafficWiredTotal()
+        _update(total, {"rx": 100}, 10)
+        _update(total, {"rx": 10}, 11, self._BOTH_DOWN)
+
+        assert _update(total, {"rx": 10}, 12, self._ONE_UP) == {"rx": 100}
+        assert _update(total, {"rx": 60}, 13, self._ONE_UP) == {"rx": 100}
+
+    def test_falls_do_not_share_ports(self) -> None:
+        """A port returns the bytes of its own fall only."""
+
+        total = ARTrafficWiredTotal()
+        _update(total, {"rx": 100}, 10)
+        _update(total, {"rx": 60}, 11, self._ONE_UP)
+        _update(total, {"rx": 10}, 12, self._BOTH_DOWN)
+
+        assert total.to_dict()["lost"] == [
+            {"counter": {"rx": 40}, "ports": ["L2"]},
+            {"counter": {"rx": 50}, "ports": ["L1"]},
+        ]
+
+    def test_one_returns_while_one_falls(self) -> None:
+        """A fall is kept when another port returns in the same sample."""
+
+        total = ARTrafficWiredTotal()
+        _update(total, {"rx": 100}, 10)
+        _update(total, {"rx": 70}, 11, self._ONE_UP)
+
+        links = {"L1": False, "L2": True, "L3": True}
+        assert _update(total, {"rx": 40}, 12, links) == {"rx": 100}
 
 
 class TestUpdate:
@@ -166,7 +249,7 @@ def test_saved_and_restored() -> None:
 
     total = ARTrafficWiredTotal()
     _update(total, {"rx": 100, "tx": 1000}, 10)
-    _update(total, {"rx": 40, "tx": 300}, 11)
+    _update(total, {"rx": 40, "tx": 300}, 11, {"L1": False, "L2": True})
 
     restored = ARTrafficWiredTotal.from_dict(
         json.loads(json.dumps(total.to_dict()))

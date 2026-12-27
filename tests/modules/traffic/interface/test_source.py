@@ -10,10 +10,17 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from asusrouter.error import AsusRouterError
 from asusrouter.modules.common.connection import ARConnectionMethod as C
 from asusrouter.modules.common.metrics import ARMetricType as M
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.nvram import ARNvramIndexSource, ARNvramIndexType
+from asusrouter.modules.ports import (
+    ARPortProperty as P,
+    ARPortsData,
+    ARPortsSourceUniversal,
+    ARPortType,
+)
 from asusrouter.modules.traffic.base import ARTrafficSource, ARTrafficType as T
 from asusrouter.modules.traffic.interface import (
     ARTrafficInterfaceSource,
@@ -27,6 +34,7 @@ from asusrouter.modules.traffic.interface.source import (
     _FetchKey,
 )
 from asusrouter.modules.wifi import ARWiFiBand
+from asusrouter.tools.identifiers import MacAddress
 from tests.helpers import make_identity
 
 
@@ -84,8 +92,8 @@ _PPP = {"rx": 10, "tx": 20}
 _ZERO = {"rx": 0, "tx": 0}
 
 
-class TestKeepWired:
-    """Tests for ARTrafficInterfaceSource.keep_wired."""
+class TestWiredTotal:
+    """Tests for ARTrafficInterfaceSource.wired_total."""
 
     _BEFORE: ClassVar = {"WIRED": _PORT, "BRIDGE": _PPP}
     _AFTER: ClassVar = {"WIRED": _PPP, "BRIDGE": _PORT}
@@ -95,22 +103,22 @@ class TestKeepWired:
 
         source = ARTrafficInterfaceSource()
         first, second = deepcopy(source), deepcopy(source)
-        first.keep_wired(self._BEFORE)
+        first.wired_total.update(self._BEFORE)
 
-        assert first.keep_wired(self._AFTER)["WIRED"] == _PORT
-        assert second.keep_wired(self._AFTER)["WIRED"] == _PPP
+        assert first.wired_total.update(self._AFTER)["WIRED"] == _PORT
+        assert second.wired_total.update(self._AFTER)["WIRED"] == _PPP
 
     def test_saved_total_updated(self) -> None:
         """The total given to the source is the one its copy updates."""
 
         total = ARTrafficWiredTotal()
         source = deepcopy(ARTrafficInterfaceSource(total))
-        source.keep_wired(self._BEFORE)
-        source.keep_wired(self._AFTER)
+        source.wired_total.update(self._BEFORE)
+        source.wired_total.update(self._AFTER)
 
         assert total.to_dict() == {
             "last": self._AFTER,
-            "lost": [{"rx": 20, "tx": 20}],
+            "lost": [{"counter": {"rx": 20, "tx": 20}, "ports": []}],
         }
 
 
@@ -251,6 +259,72 @@ class TestFetch:
         assert await interface._fetch(callback, fetch_raw_callback) == {}
 
 
+_MAC = MacAddress.from_value("00:00:00:00:00:01")
+
+
+def _ports(**links: bool) -> dict[Any, Any]:
+    """Ports reply with the given links and a USB port."""
+
+    ports = [
+        {P.NATIVE_NAME: name, P.KIND: ARPortType.ETHERNET, P.STATE: link}
+        for name, link in links.items()
+    ]
+    usb = {P.NATIVE_NAME: "U1", P.KIND: ARPortType.USB, P.STATE: False}
+    return {
+        ARPortsSourceUniversal: {
+            _MAC: ARPortsData(info={}, ports=[*ports, usb])
+        }
+    }
+
+
+class TestFetchLinks:
+    """Tests for _fetch_links."""
+
+    async def test_links(self) -> None:
+        """The Ethernet ports of the device are read, never from the cache."""
+
+        callback = AsyncMock(return_value=_ports(L1=True, L2=False))
+
+        assert await interface._fetch_links(
+            callback, make_identity(mac=_MAC)
+        ) == {"L1": True, "L2": False}
+        callback.assert_awaited_once_with(ARPortsSourceUniversal, force=True)
+
+    @pytest.mark.parametrize(
+        "reply",
+        [None, {}, {ARPortsSourceUniversal: None}],
+        ids=["none", "empty", "no_ports"],
+    )
+    async def test_no_data(self, reply: Any) -> None:
+        """A device without readable ports has no links."""
+
+        assert (
+            await interface._fetch_links(
+                AsyncMock(return_value=reply), make_identity(mac=_MAC)
+            )
+            == {}
+        )
+
+    async def test_error(self) -> None:
+        """A failed read of the ports does not fail the traffic."""
+
+        callback = AsyncMock(side_effect=AsusRouterError)
+
+        assert (
+            await interface._fetch_links(callback, make_identity(mac=_MAC))
+            == {}
+        )
+
+    async def test_not_possible(self) -> None:
+        """Without a callback or an identity there are no links."""
+
+        callback = AsyncMock()
+
+        assert await interface._fetch_links(None, make_identity()) == {}
+        assert await interface._fetch_links(callback, None) == {}
+        callback.assert_not_awaited()
+
+
 class TestGetState:
     """Tests for fetch_state."""
 
@@ -306,6 +380,46 @@ class TestGetState:
         result = await fetch_state(callback, source)
 
         assert result[_FetchKey.NOW] == {"WIRED": _PORT, "BRIDGE": _PORT}
+
+    async def test_links_only_when_needed(self) -> None:
+        """The ports are read while bytes of the wired total are missing."""
+
+        source = ARTrafficInterfaceSource()
+        links = iter(
+            [
+                _ports(L1=False, L2=False),
+                _ports(L1=True, L2=False),
+                _ports(L1=True, L2=True),
+            ]
+        )
+
+        async def _fetch_data(request: Any, **_: Any) -> Any:
+            return next(links) if request is ARPortsSourceUniversal else {}
+
+        fetch_data_callback = AsyncMock(side_effect=_fetch_data)
+        totals = [100, 100, 10, 60, 101, 102]
+        callback = AsyncMock(
+            side_effect=[
+                {"WIRED": [{"rx": rx}], "BRIDGE": [{"rx": 50 + sample}]}
+                for sample, rx in enumerate(totals)
+            ]
+        )
+
+        result = [
+            (
+                await fetch_state(
+                    callback,
+                    source,
+                    identity=make_identity(mac=_MAC),
+                    fetch_data_callback=fetch_data_callback,
+                )
+            )[_FetchKey.NOW]["WIRED"]["rx"]
+            for _ in totals
+        ]
+
+        assert result == [100, 100, 100, 100, 101, 102]
+        # Every reply of the ports was used, no further read
+        assert next(links, None) is None
 
 
 class TestTranslateState:
