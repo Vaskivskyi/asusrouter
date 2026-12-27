@@ -529,6 +529,56 @@ class TestAsyncMakeRequestRetried:
 
         assert mock.await_count == 1
 
+    @pytest.mark.parametrize(
+        "first",
+        [
+            aiohttp.ConnectionTimeoutError("stalled"),
+            aiohttp.ClientConnectionResetError("closing"),
+        ],
+        ids=["stalled", "reset"],
+    )
+    async def test_repeats_stalled_twice(
+        self,
+        first: Exception,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """A repeat without a connection is repeated once more."""
+
+        conn = connection_factory()
+        mock = make_request(
+            conn,
+            side_effect=[
+                first,
+                aiohttp.ConnectionTimeoutError("stalled"),
+                self._OK,
+            ],
+        )
+
+        result = await conn._async_make_request_retried(
+            AREndpoint.START_APPLY, "p"
+        )
+
+        assert result == self._OK
+        assert mock.await_count == 3
+
+    async def test_stalled_fails(
+        self,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """A device which stays silent fails after two repeats."""
+
+        conn = connection_factory()
+        mock = make_request(
+            conn, side_effect=aiohttp.ConnectionTimeoutError("stalled")
+        )
+
+        with pytest.raises(aiohttp.ConnectionTimeoutError):
+            await conn._async_make_request_retried(AREndpoint.FETCH_DATA)
+
+        assert mock.await_count == 3
+
     async def test_repeat_fails(
         self,
         connection_factory: ConnectionFactory,

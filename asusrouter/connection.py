@@ -848,7 +848,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         headers: dict[str, str] | None = None,
         request_type: RequestType = RequestType.POST,
     ) -> tuple[int, Any, str]:
-        """Make a request, repeating it once after a dropped connection."""
+        """Make a request, repeating it after a dropped connection."""
 
         try:
             return await self._make_request(
@@ -877,6 +877,13 @@ class Connection:  # pylint: disable=too-many-instance-attributes
             endpoint,
             reason,
         )
+        try:
+            return await self._make_request(
+                endpoint, payload, headers, request_type
+            )
+        # The device can accept no connection for longer than one timeout
+        except aiohttp.ConnectionTimeoutError as ex:
+            _LOGGER.debug("Repeating `%s` request once more: %s", endpoint, ex)
         return await self._make_request(
             endpoint, payload, headers, request_type
         )
