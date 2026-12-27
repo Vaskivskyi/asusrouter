@@ -11,6 +11,7 @@ from asusrouter.modules.firmware.support import (
     firmware_check_supported,
     firmware_install_all_supported,
     firmware_install_supported,
+    firmware_node_note_supported,
     firmware_sync_supported,
 )
 from asusrouter.modules.support.flag import ARSupportType
@@ -100,6 +101,23 @@ def test_firmware_install_supported(
     """Only stock firmware with live update can be installed."""
 
     assert firmware_install_supported(identity) is expected
+
+
+@pytest.mark.parametrize(
+    ("identity", "expected"),
+    [
+        pytest.param(_identity(), True, id="router"),
+        pytest.param(_identity(firmware=_MERLIN), True, id="merlin"),
+        pytest.param(_identity(router=False), False, id="not_router"),
+        pytest.param(None, False, id="no_identity"),
+    ],
+)
+def test_firmware_node_note_supported(
+    identity: ARDeviceIdentity | None, expected: bool
+) -> None:
+    """Only an AiMesh router gets the release notes of its nodes."""
+
+    assert firmware_node_note_supported(identity) is expected
 
 
 @pytest.mark.parametrize(

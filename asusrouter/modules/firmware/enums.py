@@ -31,6 +31,17 @@ class ARFirmwareCommand(FromStrMixin, StrEnum):
     INSTALL_ALL = "install_all"  # the whole AiMesh group
 
 
+class ARFirmwareNoteState(FromIntMixin, IntEnum):
+    """Release note download of an AiMesh node (`cfg_note`)."""
+
+    UNKNOWN = UNKNOWN_MEMBER
+
+    DOWNLOADING = 0
+    READY = 1
+    REQUEST_ERROR = 2
+    DOWNLOAD_ERROR = 3
+
+
 class ARFirmwareSyncState(FromIntMixin, IntEnum):
     """AiMesh group firmware state (`cfg_check`, `cfg_upgrade`)."""
 

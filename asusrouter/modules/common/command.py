@@ -34,6 +34,7 @@ class ARActionMode(FromStrMixin, StrEnum):
 
     # Firmware
     FIRMWARE_CHECK = "firmware_check"
+    FIRMWARE_RELEASE_NOTE = "release_note"  # needs model and version
     FIRMWARE_UPGRADE = "firmware_upgrade"
 
     # Known but unverified/niche; enable when confirmed

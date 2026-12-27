@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 import logging
 from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
 
 from asusrouter.error import (
     AsusRouterConnectionError,
@@ -20,12 +21,19 @@ from asusrouter.modules.aimesh.source import ARAiMeshSourceUniversal
 from asusrouter.modules.aimesh.topology import ARAiMeshTopology
 from asusrouter.modules.common.command import ARActionMode, ARService
 from asusrouter.modules.endpoint import AREndpoint, build_push_request
+from asusrouter.modules.endpoint.hooks import ARHook
 from asusrouter.modules.firmware.enums import (
     ARFirmwareCommand,
+    ARFirmwareNoteState,
     ARFirmwareSyncState,
     ARFirmwareWebError,
     ARFirmwareWebFetch,
     ARFirmwareWebUpgrade,
+)
+from asusrouter.modules.firmware.note import (
+    ARFirmwareNoteLine,
+    parse_firmware_note,
+    read_firmware_note,
 )
 from asusrouter.modules.firmware.source import (
     ARFirmwareSourceUniversal,
@@ -35,6 +43,7 @@ from asusrouter.modules.firmware.support import (
     firmware_check_supported,
     firmware_install_all_supported,
     firmware_install_supported,
+    firmware_node_note_supported,
     firmware_sync_supported,
 )
 from asusrouter.modules.nvram import async_expire_state
@@ -45,13 +54,28 @@ from asusrouter.modules.service.action import (
 )
 from asusrouter.modules.source import async_fetch_source
 from asusrouter.registry import ARCallableRegistry as ARCallReg
+from asusrouter.tools.converters.raw import raw_to_str
+from asusrouter.tools.identifiers import MacAddress
 from asusrouter.tools.poll import async_poll_until
+from asusrouter.tools.readers import read_js_section
 from asusrouter.tools.types import ARCallbackType
 
 if TYPE_CHECKING:
     from asusrouter.modules.device.identity import ARDeviceIdentity
 
 _LOGGER = logging.getLogger(__name__)
+
+# Raw keys of the node and the state of its release note
+_KEY_MAC = "mac"
+_KEY_MODEL = "frs_model_name"
+_KEY_NOTE = "cfg_note"
+_KEY_VERSION = "newfwver"
+
+# Note polling, mirroring the web UI cadence. The delay lets the device
+# drop the state of the previous note
+_NOTE_DELAY = 2.0
+_NOTE_INTERVAL = 1.0
+_NOTE_ATTEMPTS = 60
 
 # Check polling, mirroring the web UI cadence. The delay lets the device
 # drop the result of the previous check
@@ -102,6 +126,31 @@ class ARFirmwareAction(ARAction):
         return (self.command,)
 
 
+@dataclass(eq=False, repr=False, kw_only=True)
+class ARFirmwareNoteAction(ARAction):
+    """Get the release note of the update offered to an AiMesh node."""
+
+    node: MacAddress
+
+    def _key(self) -> tuple[Any, ...]:
+        """Key by the node."""
+
+        return (self.node,)
+
+
+@dataclass
+class ARFirmwareNoteResult(ARServiceResult):
+    """The outcome of a release note request."""
+
+    lines: tuple[ARFirmwareNoteLine, ...] = ()
+
+
+# The device keeps a single note, so its requests run one at a time
+_NOTE_LOCKS: WeakKeyDictionary[ARDeviceIdentity, asyncio.Lock] = (
+    WeakKeyDictionary()
+)
+
+
 def _check_result(state: Any, *, sync: bool) -> bool | None:
     """Read the outcome of a check, None while it is running."""
 
@@ -147,14 +196,15 @@ async def _async_send_group(
     callback: ARCallbackType,
     action_mode: ARActionMode,
     fetch_raw_callback: ARCallbackType | None,
+    payload: dict[str, Any] | None = None,
 ) -> ARServiceResult:
-    """Send a command for the whole AiMesh group."""
+    """Send a command for the AiMesh group or one of its nodes."""
 
     # Post raw when possible, so a failed post reads as a failure
     poster = fetch_raw_callback or callback
     response = await poster(
         endpoint=AREndpoint.PUSH_DATA,
-        request=build_push_request(action_mode, {}),
+        request=build_push_request(action_mode, payload),
     )
     # The device accepts a group command with an empty reply
     if response == "":
@@ -341,10 +391,104 @@ async def run_action(
     return result
 
 
+def _read_note_request(data: Any, mac: MacAddress) -> dict[str, str] | None:
+    """Read what the device needs to find the release note of the node."""
+
+    nodes = read_js_section(data, ARHook.CFG_CLIENTLIST)
+    for node in nodes if isinstance(nodes, list) else ():
+        if MacAddress.from_value_safe(node.get(_KEY_MAC)) != mac:
+            continue
+        model = raw_to_str(node.get(_KEY_MODEL))
+        version = raw_to_str(node.get(_KEY_VERSION))
+        if model and version:
+            return {"model": model, "version": version}
+    return None
+
+
+async def _async_get_note(
+    callback: ARCallbackType,
+    fetch_raw_callback: ARCallbackType,
+    node: MacAddress,
+) -> ARFirmwareNoteResult:
+    """Let the device download the release note of the node and read it."""
+
+    request = _read_note_request(
+        await callback(endpoint=AREndpoint.FETCH_ONBOARDING), node
+    )
+    if request is None:
+        _LOGGER.debug("No release note: no update offered to the node")
+        return ARFirmwareNoteResult(success=False)
+
+    sent = await _async_send_group(
+        callback,
+        ARActionMode.FIRMWARE_RELEASE_NOTE,
+        fetch_raw_callback,
+        request,
+    )
+    if not sent.success:
+        return ARFirmwareNoteResult(success=False)
+
+    async def probe(**kwargs: Any) -> ARFirmwareNoteState:
+        data = await callback(endpoint=AREndpoint.FETCH_ONBOARDING)
+        return ARFirmwareNoteState.from_value(
+            data.get(_KEY_NOTE) if isinstance(data, dict) else None
+        )
+
+    await asyncio.sleep(_NOTE_DELAY)
+    state = await async_poll_until(
+        probe,
+        lambda state: (
+            state
+            not in (
+                ARFirmwareNoteState.DOWNLOADING,
+                ARFirmwareNoteState.UNKNOWN,
+            )
+        ),
+        interval=_NOTE_INTERVAL,
+        attempts=_NOTE_ATTEMPTS,
+    )
+    if state is not ARFirmwareNoteState.READY:
+        _LOGGER.debug("No release note: %s", state)
+        return ARFirmwareNoteResult(success=False)
+
+    content = raw_to_str(
+        await fetch_raw_callback(AREndpoint.FETCH_FIRMWARE_UPDATE_NOTE_AIMESH)
+    )
+    lines = parse_firmware_note(read_firmware_note(content or ""))
+    return ARFirmwareNoteResult(success=bool(lines), lines=lines)
+
+
+async def run_note_action(
+    callback: ARCallbackType,
+    action: ARFirmwareNoteAction,
+    *,
+    fetch_raw_callback: ARCallbackType | None = None,
+    **kwargs: Any,
+) -> ARFirmwareNoteResult:
+    """Get the release note of the node."""
+
+    identity: ARDeviceIdentity | None = kwargs.get("identity")
+
+    if (
+        identity is None
+        or fetch_raw_callback is None
+        or not firmware_node_note_supported(identity)
+    ):
+        _LOGGER.debug("The release note of a node needs the AiMesh router")
+        return ARFirmwareNoteResult(success=False)
+
+    async with _NOTE_LOCKS.setdefault(identity, asyncio.Lock()):
+        return await _async_get_note(callback, fetch_raw_callback, action.node)
+
+
 ARCallReg.register_action(ARFirmwareAction, run_action=run_action)
+ARCallReg.register_action(ARFirmwareNoteAction, run_action=run_note_action)
 
 
 __all__ = [
     "ARFirmwareAction",
+    "ARFirmwareNoteAction",
+    "ARFirmwareNoteResult",
     "run_action",
+    "run_note_action",
 ]

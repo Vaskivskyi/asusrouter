@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -22,10 +23,13 @@ from asusrouter.modules.common.command import (
     ARActionMode,
 )
 from asusrouter.modules.device.identity import ARDeviceIdentity
+from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.firmware import (
     ARFirmware,
     ARFirmwareCapability,
     ARFirmwareCommand,
+    ARFirmwareNoteLine,
+    ARFirmwareNoteType,
     ARFirmwareSourceUniversal,
     ARFirmwareState,
     ARFirmwareSync,
@@ -38,9 +42,13 @@ from asusrouter.modules.firmware import (
 )
 from asusrouter.modules.firmware.action import (
     ARFirmwareAction,
+    ARFirmwareNoteAction,
+    ARFirmwareNoteResult,
     _check_result,
     _is_installing,
+    _read_note_request,
     run_action,
+    run_note_action,
 )
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.registry import ARCallableRegistry as ARCallReg
@@ -63,6 +71,9 @@ _S = ARFirmwareSyncState
 def _no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """Poll without waiting."""
 
+    monkeypatch.setattr(action_module, "_NOTE_ATTEMPTS", 3)
+    monkeypatch.setattr(action_module, "_NOTE_DELAY", 0)
+    monkeypatch.setattr(action_module, "_NOTE_INTERVAL", 0)
     monkeypatch.setattr(action_module, "_POLL_ATTEMPTS", 3)
     monkeypatch.setattr(action_module, "_POLL_DELAY", 0)
     monkeypatch.setattr(action_module, "_POLL_INTERVAL", 0)
@@ -518,3 +529,206 @@ class TestRunAction:
         """The action resolves to the module callable."""
 
         assert ARCallReg.get_callable(_CHECK, AR_CALL_RUN_ACTION) is run_action
+
+
+_NODE_REQUEST = {"model": "RT-TEST", "version": "3.0.0.4.388_24242-g1a2b3c4"}
+_NOTE_ACTION = ARFirmwareNoteAction(node=_NODE)
+
+
+def _onboarding(note: str = "1", **kwargs: str) -> dict[str, Any]:
+    """Build the raw topology with the node and the state of the note."""
+
+    return {
+        "cfg_note": note,
+        "get_cfg_clientlist": [
+            [
+                {"mac": "00:00:5E:00:53:01"},
+                {
+                    "mac": "00:00:5E:00:53:02",
+                    "frs_model_name": _NODE_REQUEST["model"],
+                    "newfwver": _NODE_REQUEST["version"],
+                    **kwargs,
+                },
+            ]
+        ],
+    }
+
+
+def _raw(note: str = "Release Note\n- Fix A\n", reply: str = "") -> AsyncMock:
+    """Answer the request with the reply and the read with the note."""
+
+    async def fetch(endpoint: AREndpoint, **kwargs: Any) -> str:
+        return reply if endpoint is AREndpoint.PUSH_DATA else note
+
+    return AsyncMock(side_effect=fetch)
+
+
+class TestReadNoteRequest:
+    """Tests for _read_note_request."""
+
+    def test_node(self) -> None:
+        """The model and the version are sent as the device reports them."""
+
+        assert _read_note_request(_onboarding(), _NODE) == _NODE_REQUEST
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            None,
+            {},
+            _onboarding(mac="00:00:5E:00:53:03"),
+            _onboarding(frs_model_name=""),
+            _onboarding(newfwver=""),
+        ],
+        ids=["no_data", "no_nodes", "other_node", "no_model", "no_version"],
+    )
+    def test_nothing(self, data: Any) -> None:
+        """Without an offered update there is nothing to request."""
+
+        assert _read_note_request(data, _NODE) is None
+
+
+class TestRunNoteAction:
+    """Tests for run_note_action."""
+
+    @staticmethod
+    async def _run(
+        callback: AsyncMock, raw: AsyncMock | None, **kwargs: Any
+    ) -> ARFirmwareNoteResult:
+        """Run the action on the AiMesh router."""
+
+        return await run_note_action(
+            callback,
+            _NOTE_ACTION,
+            **{
+                "fetch_raw_callback": raw,
+                "identity": _identity(),
+                **kwargs,
+            },
+        )
+
+    def test_registered(self) -> None:
+        """The action is registered."""
+
+        assert (
+            ARCallReg.get_callable(_NOTE_ACTION, AR_CALL_RUN_ACTION)
+            is run_note_action
+        )
+
+    def test_key(self) -> None:
+        """Actions are equal by the node."""
+
+        assert ARFirmwareNoteAction(node=_NODE) == _NOTE_ACTION
+
+    @pytest.mark.asyncio
+    async def test_note(self) -> None:
+        """The note is read once the device has downloaded it."""
+
+        callback = AsyncMock(
+            side_effect=[_onboarding(), None, _onboarding("0"), _onboarding()]
+        )
+        raw = _raw()
+        result = await self._run(callback, raw)
+
+        assert result.success is True
+        assert result.lines == (
+            ARFirmwareNoteLine(type=ARFirmwareNoteType.ITEM, text="Fix A"),
+        )
+        posted = AsyncMock()
+        posted.await_args = raw.await_args_list[0]
+        assert pushed_payload(posted) == {
+            ACTION_MODE_KEY: ARActionMode.FIRMWARE_RELEASE_NOTE,
+            **_NODE_REQUEST,
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("state", ["0", "2", "3"])
+    async def test_no_download(self, state: str) -> None:
+        """An old note is not read when the download did not finish."""
+
+        raw = _raw()
+        result = await self._run(
+            AsyncMock(return_value=_onboarding(state)), raw
+        )
+
+        assert result == ARFirmwareNoteResult(success=False)
+        raw.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_no_update(self) -> None:
+        """Nothing is requested for a node without an update."""
+
+        raw = _raw()
+        result = await self._run(
+            AsyncMock(return_value=_onboarding(newfwver="")), raw
+        )
+
+        assert result == ARFirmwareNoteResult(success=False)
+        raw.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_refused(self) -> None:
+        """A refused request is not waited for."""
+
+        callback = AsyncMock(return_value=_onboarding())
+        result = await self._run(callback, _raw(reply='{"modify": "0"}'))
+
+        assert result == ARFirmwareNoteResult(success=False)
+        callback.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_empty_note(self) -> None:
+        """An empty note is no success."""
+
+        result = await self._run(
+            AsyncMock(return_value=_onboarding()), _raw(note="")
+        )
+
+        assert result == ARFirmwareNoteResult(success=False)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"identity": None},
+            {"identity": make_identity()},
+            {"fetch_raw_callback": None},
+        ],
+        ids=["no_identity", "not_router", "no_raw_callback"],
+    )
+    async def test_not_supported(self, kwargs: dict[str, Any]) -> None:
+        """Only the AiMesh router is asked."""
+
+        callback = AsyncMock()
+        result = await self._run(callback, _raw(), **kwargs)
+
+        assert result == ARFirmwareNoteResult(success=False)
+        callback.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_one_at_a_time(self) -> None:
+        """A second request waits until the first note was read."""
+
+        order: list[AREndpoint] = []
+
+        async def fetch(endpoint: AREndpoint, **kwargs: Any) -> str:
+            order.append(endpoint)
+            await asyncio.sleep(0)
+            return "" if endpoint is AREndpoint.PUSH_DATA else "- Fix A"
+
+        raw = AsyncMock(side_effect=fetch)
+        callback = AsyncMock(return_value=_onboarding())
+        identity = _identity()
+        await asyncio.gather(
+            self._run(callback, raw, identity=identity),
+            self._run(callback, raw, identity=identity),
+        )
+
+        assert (
+            order
+            == [
+                AREndpoint.PUSH_DATA,
+                AREndpoint.FETCH_FIRMWARE_UPDATE_NOTE_AIMESH,
+            ]
+            * 2
+        )
