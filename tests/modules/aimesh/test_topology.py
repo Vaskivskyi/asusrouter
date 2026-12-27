@@ -240,6 +240,32 @@ class TestParseTopology:
         assert radio.mac_ap is None
         assert radio.state is False
 
+    def test_radios_offline(self) -> None:
+        """An offline node has no radios listed only in band_info."""
+
+        raw = _wired_raw()
+        raw["online"] = "0"
+        # The router repeats the radios of the node before it
+        raw["band_info"] = _root_raw()["band_info"]
+
+        assert translate_topology([_root_raw(), raw]).get(_WIRED).radios == {}
+
+        raw["ap2g"] = "BB:00:00:00:00:90"
+        radios = translate_topology([_root_raw(), raw]).get(_WIRED).radios
+
+        assert set(radios) == {ARWiFiBand.BAND_2G1}
+        assert radios[ARWiFiBand.BAND_2G1].unit is None
+
+    def test_radios_root_without_online(self) -> None:
+        """The router keeps its radios without an online state."""
+
+        raw = _root_raw()
+        del raw["online"]
+
+        root = translate_topology([raw]).get(_ROOT)
+
+        assert root.radios[ARWiFiBand.BAND_6G1].unit == 2
+
     def test_radio_sta_mac(self) -> None:
         """Each radio carries its station MAC (even when off)."""
 
