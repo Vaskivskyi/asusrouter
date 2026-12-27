@@ -623,7 +623,9 @@ def _translate_node(
     if alias is not None:
         alias = MacAddress.from_value_safe(alias) or alias
 
-    units = _translate_band_units(raw)
+    online = raw_to_bool(raw.get(_KEY_ONLINE)) or False
+    # The router can report the radios of another node for an offline one
+    units = _translate_band_units(raw) if root or online else {}
     raw_config = raw.get(_KEY_CONFIG)
     config: dict[str, Any] = raw_config if isinstance(raw_config, dict) else {}
     radios = _translate_radios(raw, units, config)
@@ -644,7 +646,7 @@ def _translate_node(
         firmware=firmware,
         firmware_available=firmware_available,
         firmware_update=is_newer(firmware, firmware_available),
-        online=raw_to_bool(raw.get(_KEY_ONLINE)) or False,
+        online=online,
         level=raw_to_int(raw.get(_KEY_LEVEL)) or 0,
         role=role,
         backhaul=backhaul,
