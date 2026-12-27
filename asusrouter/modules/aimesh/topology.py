@@ -423,9 +423,11 @@ def _parent_wireless(
     pap = raw.get(_KEY_PAP.format(suffix))
     if not pap:
         return None
-    for other in nodes:
-        if other is not raw and any(other.get(ap) == pap for ap in ap_fields):
-            return MacAddress.from_value_safe(other.get(_KEY_MAC))
+    # A node can repeat the fronthaul BSSIDs of its parent, match those last
+    for fields in (ap_fields, tuple(f"{ap}_fh" for ap in ap_fields)):
+        for other in nodes:
+            if other is not raw and any(other.get(ap) == pap for ap in fields):
+                return MacAddress.from_value_safe(other.get(_KEY_MAC))
     return None
 
 
