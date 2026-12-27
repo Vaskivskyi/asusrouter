@@ -25,6 +25,7 @@ from asusrouter.const import (
     DEFAULT_PORT_HTTP,
     DEFAULT_PORT_HTTPS,
     DEFAULT_TIMEOUT,
+    DEFAULT_TIMEOUT_CONNECT,
     DEFAULT_TIMEOUT_FALLBACK,
     HTTPD_VERSION_HEADER,
     USER_AGENT,
@@ -859,10 +860,14 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         except (
             aiohttp.ClientConnectionResetError,
             aiohttp.ClientConnectorError,
+            aiohttp.ConnectionTimeoutError,
         ) as ex:
             reason: Exception = ex
         # The device may have handled the request: repeat only reads
-        except aiohttp.ServerDisconnectedError as ex:
+        except (
+            aiohttp.ClientOSError,
+            aiohttp.ServerDisconnectedError,
+        ) as ex:
             if not is_read_endpoint(endpoint):
                 raise
             reason = ex
@@ -908,6 +913,14 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         else:
             payload_to_send = None
 
+        # A stalled connect blocks all the waiting requests
+        timeout = aiohttp.ClientTimeout(
+            total=session.timeout.total,
+            connect=session.timeout.connect,
+            sock_read=session.timeout.sock_read,
+            sock_connect=DEFAULT_TIMEOUT_CONNECT,
+        )
+
         # Bound the live request: hold a permit for the whole exchange,
         # including reading the body (the connection stays in use until then)
         async with self._request_semaphore:
@@ -919,6 +932,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
                 data=payload_to_send,
                 headers=headers,
                 ssl=self.config.get(ARCCKey.VERIFY_SSL),
+                timeout=timeout,
             ) as response:
                 resp_status = response.status
                 resp_headers = response.headers
