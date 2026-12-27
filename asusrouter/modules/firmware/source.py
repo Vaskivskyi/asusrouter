@@ -159,12 +159,6 @@ _SYNC: tuple[tuple[str, str, Callable[[Any], Any]], ...] = (
     ("cfg_upgrade", "upgrade", ARFirmwareSyncState.from_value),
 )
 
-# Release-note endpoints, tried in order until one returns a note
-_NOTE_ENDPOINTS: tuple[AREndpoint, ...] = (
-    AREndpoint.FETCH_FIRMWARE_UPDATE_NOTE,
-    AREndpoint.FETCH_FIRMWARE_UPDATE_NOTE_AIMESH,
-)
-
 
 def _available(raw: Any) -> ARFirmware | None:
     """Parse an available-firmware string, or None when unparsable."""
@@ -186,16 +180,13 @@ def _offered(
 
 
 async def _fetch_note(fetch_raw_callback: ARCallbackType) -> str | None:
-    """Fetch the release note from the first endpoint that returns one."""
+    """Fetch the release note of the device itself."""
 
-    for endpoint in _NOTE_ENDPOINTS:
-        content = raw_to_str(await fetch_raw_callback(endpoint))
-        if not content:
-            continue
-        note = read_firmware_note(content)
-        if note:
-            return note
-    return None
+    # The AiMesh endpoint can hold the note of any other model
+    content = raw_to_str(
+        await fetch_raw_callback(AREndpoint.FETCH_FIRMWARE_UPDATE_NOTE)
+    )
+    return read_firmware_note(content) if content else None
 
 
 async def fetch_state(
