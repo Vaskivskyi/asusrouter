@@ -360,6 +360,17 @@ class TestOnboardingStatus:
         assert list(topo.nodes) == [MacAddress(_ROOT)]
 
 
+_FW_NEW = ARFirmware.from_string("3.0.0.4.388_24386-g1a2b3c4")
+_FW_OLD = ARFirmware.from_string("3.0.0.4.388_24346-g1a2b3c4")
+_FW_OLDER = ARFirmware.from_string("3.0.0.4.388_24000-g1a2b3c4")
+_OFFERED: dict[str, Any] = {
+    "firmware": _FW_OLD,
+    "firmware_available": _FW_NEW,
+    "firmware_update": True,
+    "online": True,
+}
+
+
 class TestTopologyHelpers:
     """Tests for the ARAiMeshTopology reconstruction helpers."""
 
@@ -373,6 +384,62 @@ class TestTopologyHelpers:
         assert topo.get(_ROOT).mac == MacAddress(_ROOT)
         assert topo.get("bad") is None
         assert len(topo.macs()) == 3
+
+    @pytest.mark.parametrize(
+        ("other", "expected"),
+        [
+            ({}, True),
+            ({"firmware_available": _FW_OLD}, True),
+            ({"firmware_available": _FW_NEW}, False),
+            ({"firmware_available": _FW_OLDER}, False),
+            ({"firmware_available": _FW_NEW, "online": False}, True),
+            (
+                {
+                    "firmware_available": _FW_NEW,
+                    "online": False,
+                    "role": ARAiMeshRole.ROUTER,
+                },
+                False,
+            ),
+        ],
+        ids=["none", "same", "newer", "older", "offline", "router"],
+    )
+    def test_is_only_update(
+        self, other: dict[str, Any], expected: bool
+    ) -> None:
+        """Any other offer in the group counts, not of an offline node."""
+
+        node, second = MacAddress(_WL), MacAddress(_WIRED)
+        topo = ARAiMeshTopology(
+            nodes={
+                node: ARAiMeshNode(mac=node, **_OFFERED),
+                second: ARAiMeshNode(
+                    mac=second, **{"firmware": _FW_OLD, "online": True} | other
+                ),
+            }
+        )
+
+        assert topo.is_only_update(node) is expected
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"firmware_update": False},
+            {"online": False},
+            {"role": ARAiMeshRole.ROUTER},
+        ],
+        ids=["up_to_date", "offline", "router"],
+    )
+    def test_is_only_update_not_offered(self, changes: dict[str, Any]) -> None:
+        """Only an online node with an update can be updated."""
+
+        mac = MacAddress(_WL)
+        topo = ARAiMeshTopology(
+            nodes={mac: ARAiMeshNode(mac=mac, **_OFFERED | changes)}
+        )
+
+        assert topo.is_only_update(mac) is False
+        assert topo.is_only_update(_WIRED) is False
 
     def test_parent_and_children(self) -> None:
         """Parent/children resolve across the star."""

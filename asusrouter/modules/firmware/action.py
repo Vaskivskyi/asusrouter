@@ -127,6 +127,18 @@ class ARFirmwareAction(ARAction):
 
 
 @dataclass(eq=False, repr=False, kw_only=True)
+class ARFirmwareNodeInstallAction(ARAction):
+    """Install the update of an AiMesh node, the only one in the group."""
+
+    node: MacAddress
+
+    def _key(self) -> tuple[Any, ...]:
+        """Key by the node."""
+
+        return (self.node,)
+
+
+@dataclass(eq=False, repr=False, kw_only=True)
 class ARFirmwareNoteAction(ARAction):
     """Get the release note of the update offered to an AiMesh node."""
 
@@ -180,15 +192,20 @@ def _is_installing(state: ARFirmwareState) -> bool:
 
 async def _async_node_offered(
     fetch_data_callback: ARCallbackType | None,
+    node: MacAddress | None = None,
 ) -> bool:
-    """Check whether any online AiMesh node has an update."""
+    """Check whether any online node, or only the given one, has an update."""
 
     topology = await async_fetch_source(
         fetch_data_callback, ARAiMeshSourceUniversal
     )
-    return isinstance(topology, ARAiMeshTopology) and any(
-        node.online and node.firmware_update
-        for node in topology.nodes.values()
+    if not isinstance(topology, ARAiMeshTopology):
+        return False
+    if node is not None:
+        return topology.is_only_update(node)
+    return any(
+        device.online and device.firmware_update
+        for device in topology.nodes.values()
     )
 
 
@@ -308,6 +325,7 @@ async def _async_install(
     fetch_raw_callback: ARCallbackType | None,
     *,
     group: bool,
+    node: MacAddress | None = None,
 ) -> ARServiceResult:
     """Start the installation of the offered update."""
 
@@ -318,10 +336,16 @@ async def _async_install(
         _LOGGER.debug("Install rejected: state unknown or already installing")
         return ARServiceResult(success=False)
 
-    # The group can have an update for the nodes only
-    offered = state.web.state or (
-        group and await _async_node_offered(fetch_data_callback)
-    )
+    if node is not None:
+        # The group command takes no target
+        offered = not state.web.state and await _async_node_offered(
+            fetch_data_callback, node
+        )
+    else:
+        # The group can have an update for the nodes only
+        offered = state.web.state or (
+            group and await _async_node_offered(fetch_data_callback)
+        )
     if not offered:
         _LOGGER.debug("Install rejected: no update offered")
         return ARServiceResult(success=False)
@@ -386,6 +410,33 @@ async def run_action(
             fetch_raw_callback,
             group=action.command is ARFirmwareCommand.INSTALL_ALL,
         )
+    if result.success:
+        await async_expire_state(expire_callback, ARFirmwareSourceUniversal)
+    return result
+
+
+async def run_node_install_action(
+    callback: ARCallbackType,
+    action: ARFirmwareNodeInstallAction,
+    *,
+    fetch_data_callback: ARCallbackType | None = None,
+    fetch_raw_callback: ARCallbackType | None = None,
+    expire_callback: ARCallbackType | None = None,
+    **kwargs: Any,
+) -> ARServiceResult:
+    """Install the update of the node."""
+
+    if not firmware_install_all_supported(kwargs.get("identity")):
+        _LOGGER.debug("The update of a node needs the AiMesh router")
+        return ARServiceResult(success=False)
+
+    result = await _async_install(
+        callback,
+        fetch_data_callback,
+        fetch_raw_callback,
+        group=True,
+        node=action.node,
+    )
     if result.success:
         await async_expire_state(expire_callback, ARFirmwareSourceUniversal)
     return result
@@ -482,13 +533,18 @@ async def run_note_action(
 
 
 ARCallReg.register_action(ARFirmwareAction, run_action=run_action)
+ARCallReg.register_action(
+    ARFirmwareNodeInstallAction, run_action=run_node_install_action
+)
 ARCallReg.register_action(ARFirmwareNoteAction, run_action=run_note_action)
 
 
 __all__ = [
     "ARFirmwareAction",
+    "ARFirmwareNodeInstallAction",
     "ARFirmwareNoteAction",
     "ARFirmwareNoteResult",
     "run_action",
+    "run_node_install_action",
     "run_note_action",
 ]
