@@ -13,7 +13,11 @@ import pytest
 
 from asusrouter.config.connection import ARConnectionConfigKey as ARCCKey
 from asusrouter.connection import ConnectionFallback
-from asusrouter.const import DEFAULT_PORT_HTTP, RequestType
+from asusrouter.const import (
+    DEFAULT_PORT_HTTP,
+    DEFAULT_TIMEOUT_CONNECT,
+    RequestType,
+)
 from asusrouter.error import (
     AsusRouter404Error,
     AsusRouterAccessError,
@@ -463,9 +467,20 @@ class TestAsyncMakeRequestRetried:
                 AREndpoint.START_APPLY,
                 aiohttp.ClientConnectorError(Mock(), OSError("reset")),
             ),
+            (
+                AREndpoint.START_APPLY,
+                aiohttp.ConnectionTimeoutError("stalled"),
+            ),
+            (AREndpoint.FETCH_DATA, aiohttp.ClientOSError(None, "body")),
             (AREndpoint.FETCH_DATA, aiohttp.ServerDisconnectedError()),
         ],
-        ids=["reset_write", "connector_write", "disconnected_read"],
+        ids=[
+            "reset_write",
+            "connector_write",
+            "connect_timeout_write",
+            "os_error_read",
+            "disconnected_read",
+        ],
     )
     async def test_repeats_once(
         self,
@@ -487,6 +502,7 @@ class TestAsyncMakeRequestRetried:
     @pytest.mark.parametrize(
         ("endpoint", "error"),
         [
+            (AREndpoint.START_APPLY, aiohttp.ClientOSError(None, "body")),
             (AREndpoint.START_APPLY, aiohttp.ServerDisconnectedError()),
             (
                 AREndpoint.FETCH_DATA,
@@ -494,7 +510,7 @@ class TestAsyncMakeRequestRetried:
             ),
             (AREndpoint.FETCH_DATA, TimeoutError("t/o")),
         ],
-        ids=["disconnected_write", "ssl", "timeout"],
+        ids=["os_error_write", "disconnected_write", "ssl", "timeout"],
     )
     async def test_raises_without_repeat(
         self,
@@ -558,6 +574,9 @@ class TestMakeRequest:
     _HOST = "router"
     _PORT = DEFAULT_PORT_HTTP
     _DEFAULT_HEADERS: dict[str, str] = {"default": "header"}
+    _SESSION_TIMEOUT = aiohttp.ClientTimeout(
+        total=60, connect=50, sock_read=40, sock_connect=30
+    )
 
     def _setup_conn(self, conn: Any) -> MagicMock:
         """Configure conn for URL building and return the session mock."""
@@ -569,6 +588,7 @@ class TestMakeRequest:
         conn._response_callback = None
         mock_session = MagicMock()
         mock_session.closed = False
+        mock_session.timeout = self._SESSION_TIMEOUT
         conn._session = mock_session
         return mock_session
 
@@ -653,6 +673,12 @@ class TestMakeRequest:
             data=expect_data,
             headers=self._DEFAULT_HEADERS,
             ssl=conn.config.get(ARCCKey.VERIFY_SSL),
+            timeout=aiohttp.ClientTimeout(
+                total=60,
+                connect=50,
+                sock_read=40,
+                sock_connect=DEFAULT_TIMEOUT_CONNECT,
+            ),
         )
 
     async def test_raw_payload_endpoint_not_quoted(
