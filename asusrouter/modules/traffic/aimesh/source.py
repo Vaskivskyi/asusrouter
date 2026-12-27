@@ -54,6 +54,21 @@ class ARTrafficAiMeshSource(ARTrafficSource):
     """AiMesh traffic source."""
 
 
+def is_wireless_backhaul(
+    node_mac: MacAddress | None, identity: ARDeviceIdentity | None
+) -> bool:
+    """Whether the node is connected to its parent over WiFi."""
+
+    if node_mac is None or identity is None:
+        return False
+    node = identity.aimesh.get(node_mac)
+    return (
+        node is not None
+        and node.backhaul is not None
+        and node.backhaul.medium in _WIRELESS_BACKHAUL
+    )
+
+
 def _resolve_band(
     link: ARWiFiBand,
     node_mac: MacAddress,
