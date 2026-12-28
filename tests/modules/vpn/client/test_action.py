@@ -9,6 +9,7 @@ import pytest
 
 from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.firmware import ARFirmware
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.modules.support.flag import ARSupportType
@@ -188,6 +189,35 @@ class TestRunAction:
         assert result.success is True
         request = fetch_raw_callback.await_args.kwargs["request"]
         assert '"vpn_clientx_eas":"2,"' in request
+
+    async def test_merlin_with_fusion_flag(self) -> None:
+        """Merlin toggles the classic client although it sets the flag."""
+
+        fetch_raw_callback = AsyncMock(return_value="NOT MODIFIED")
+
+        result = await run_action(
+            AsyncMock(),
+            ARVpnClientAction(ARVpnProtocol.OPENVPN, True, unit=2),
+            fetch_data_callback=AsyncMock(
+                return_value={
+                    ARNvramType.VPNC_CLIENTLIST: "",
+                    ARNvramType.VPN_CLIENT_EAS: "1,",
+                }
+            ),
+            fetch_raw_callback=fetch_raw_callback,
+            identity=make_identity(
+                firmware=ARFirmware.from_string("3.0.0.6.102.10_0"),
+                support={
+                    ARSupportType.VPN_CAPABILITIES: {
+                        ARVpnCapability.FUSION: True
+                    }
+                },
+            ),
+        )
+
+        assert result.success is True
+        request = fetch_raw_callback.await_args.kwargs["request"]
+        assert '"rc_service":"start_vpnclient2;start_vpnrouting2"' in request
 
     async def test_classic_wireguard(self) -> None:
         """Classic WireGuard flips the enable flag with `start_wgc`."""

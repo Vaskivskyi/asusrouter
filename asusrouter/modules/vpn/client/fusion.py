@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from asusrouter.modules.common.command import ARService
 from asusrouter.modules.common.wan import ARWanStopReason
 from asusrouter.modules.endpoint.hooks import ARHook
+from asusrouter.modules.firmware import ARFirmwareType
 from asusrouter.modules.nvram import (
     ARNvramIndexSource,
     ARNvramIndexType,
@@ -116,6 +117,13 @@ def max_active(identity: ARDeviceIdentity | None) -> int | None:
 
 def in_use(clientlist: Any, identity: ARDeviceIdentity | None) -> bool:
     """Whether the device runs the Fusion backend."""
+
+    # Merlin sets the `vpn_fusion` flag, but runs the classic clients
+    if (
+        identity is not None
+        and identity.firmware.firmware_type is ARFirmwareType.MERLIN
+    ):
+        return False
 
     # The `vpn_fusion` flag decides; pre-Fusion builds keep a 5-column
     # `vpnc_clientlist`, so a filled list alone does not mean Fusion

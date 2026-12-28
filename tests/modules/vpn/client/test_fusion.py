@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from asusrouter.modules.common.wan import ARWanStopReason
+from asusrouter.modules.firmware import ARFirmware, ARFirmwareType
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.vpn.client import fusion, wireguard
 from asusrouter.modules.vpn.enums import (
@@ -79,6 +80,30 @@ def test_in_use(
         )
     )
     assert fusion.in_use(clientlist, identity) is expected
+
+
+@pytest.mark.parametrize(
+    ("version", "firmware_type", "expected"),
+    [
+        ("3.0.0.6.102.10_0", ARFirmwareType.MERLIN, False),
+        ("3.0.0.4.388.8_2-gnuton1", ARFirmwareType.GNUTON, True),
+        ("3.0.0.6.102_37094", ARFirmwareType.STOCK, True),
+    ],
+)
+def test_in_use_firmware(
+    version: str, firmware_type: ARFirmwareType, expected: bool
+) -> None:
+    """Merlin runs the classic clients although it sets the flag."""
+
+    firmware = ARFirmware.from_string(version)
+    assert firmware.firmware_type is firmware_type
+    identity = make_identity(
+        firmware=firmware,
+        support={
+            ARSupportType.VPN_CAPABILITIES: {ARVpnCapability.FUSION: True}
+        },
+    )
+    assert fusion.in_use(None, identity) is expected
 
 
 def test_in_use_without_identity() -> None:
