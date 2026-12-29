@@ -518,6 +518,73 @@ class TestMLO:
         assert conn.links[1].band is None
         assert conn.links[1].frequency is ARWiFiFrequency.UNKNOWN
 
+    @pytest.mark.parametrize(
+        ("model", "tags"),
+        [
+            (None, ["6G1", "5G1", "5G2", "2G", "6G2", "7G"]),
+            ("GT-BE98", ["6G1", "5G1", "5G2", "2G", "6G2", "7G"]),
+            ("BQ16", ["6G1", "5G2", "5G1", "2G", "6G2", "7G"]),
+            ("BQ16_PRO", ["6G1", "5G1", "6G2", "2G", "5G2", "7G"]),
+            ("BT6", ["5G2", "5G1", "2G", "6G1", "6G2", "7G"]),
+            ("BT8", ["5G2", "5G1", "2G", "6G1", "6G2", "7G"]),
+            ("RT-BE95U", ["5G1", "6G1", "2G", "5G2", "6G2", "7G"]),
+        ],
+    )
+    def test_mlo_links_order(self, model: str | None, tags: list[str]) -> None:
+        """The main link of the model comes first, unlisted bands last."""
+
+        raw = {
+            "get_clientlist": {
+                _C1: {
+                    "mac": _C1,
+                    "isOnline": "1",
+                    "isWL": "2",
+                    "mlo": "1",
+                    "mlo_links": {
+                        tag: {"mac": _C2}
+                        for tag in ("2G", "5G1", "5G2", "6G1", "6G2", "7G")
+                    },
+                }
+            }
+        }
+
+        conn = build_clients(raw, make_identity(mac=_ROUTER, model=model))[
+            MacAddress(_C1)
+        ].connection
+
+        assert conn is not None
+        assert [link.band for link in conn.links] == [
+            translate._tag_to_band(tag) for tag in tags
+        ]
+
+    def test_links_without_mlo_flag(self) -> None:
+        """The links are read without the flag, the client is not MLO."""
+
+        raw = {
+            "get_clientlist": {
+                _C1: {
+                    "mac": _C1,
+                    "isOnline": "1",
+                    "isWL": "4",
+                    "mlo": "0",
+                    "rssi": "0",
+                    "mlo_links": {
+                        "6G1": {"mac": _C2, "rssi": "-45", "mlo": "1"}
+                    },
+                }
+            }
+        }
+
+        conn = build_clients(raw, make_identity(mac=_ROUTER))[
+            MacAddress(_C1)
+        ].connection
+
+        assert conn is not None
+        assert conn.mlo is False
+        assert len(conn.links) == 1
+        assert conn.links[0].band is ARWiFiBand.BAND_6G1
+        assert conn.links[0].rssi == -45
+
     def test_offline_mlo_from_db_macs(self) -> None:
         """MLO without live links uses DB per-band MACs; junk is skipped."""
 

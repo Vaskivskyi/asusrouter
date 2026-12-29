@@ -23,19 +23,10 @@ from asusrouter.tools.units import UnitOfDataRate, read_data_rate
 _read_mbps = read_data_rate(UnitOfDataRate.MEGABIT_PER_SECOND)
 
 
-def _link_rank(link: ARClientLink) -> tuple[float, float]:
-    """Rank a link by its rate, then by its signal."""
-
-    tx = link.tx_speed if link.tx_speed is not None else float("-inf")
-    rssi = link.rssi if link.rssi is not None else float("-inf")
-    return tx, rssi
-
-
 def active_link(connection: ARClientConnection) -> ARClientLink | None:
-    """Pick the link carrying the traffic, None without wireless links."""
+    """Pick the main link, None without wireless links."""
 
-    # The device's own top-level MLO rates are those of the busiest link
-    return max(connection.links, key=_link_rank, default=None)
+    return connection.links[0] if connection.links else None
 
 
 def _connection_rank(
