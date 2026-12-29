@@ -83,7 +83,6 @@ _KEY_WL_AUTH = "wlAuth"
 _KEY_WL_CONNECT_TIME = "wlConnectTime"
 
 # Fields read from a database entry
-_KEY_CONN_TS = "conn_ts"
 _KEY_MLO_ALL_MAC = "mlo_all_mac"
 _KEY_OS_TYPE = "os_type"
 _KEY_VENDOR_CLASS = "vendorclass"
@@ -113,13 +112,6 @@ def _rate(value: Any) -> float | None:
     return _read_mbps(value) if raw_to_str(value) is not None else None
 
 
-def _since_ts(value: Any) -> datetime | None:
-    """Convert a unix connection timestamp to a datetime."""
-
-    ts = raw_to_int(value)
-    return datetime.fromtimestamp(ts, UTC) if ts else None
-
-
 def _uptime_timedelta(value: str) -> timedelta:
     """Parse a `HH:MM:SS` uptime string into a timedelta."""
 
@@ -132,25 +124,25 @@ def _uptime_timedelta(value: str) -> timedelta:
         return timedelta()
 
 
+def _since_duration(duration: timedelta) -> datetime:
+    """Convert a connection duration to its start."""
+
+    return datetime.now(UTC).replace(microsecond=0) - duration
+
+
 def _since_delta(value: Any) -> datetime | None:
     """Convert a `HH:MM:SS` connection duration to a datetime."""
 
     text = raw_to_str(value)
-    if not text:
-        return None
-
-    now = datetime.now(UTC).replace(microsecond=0)
-    return now - _uptime_timedelta(text)
+    return _since_duration(_uptime_timedelta(text)) if text else None
 
 
-def _wireless_since(live: dict[str, Any]) -> datetime | None:
+def _wireless_duration(live: dict[str, Any]) -> timedelta | None:
     """Read the live wireless connection duration, if reported."""
 
     # `00:00:00` is also the value for clients without wireless data
     text = raw_to_str(live.get(_KEY_WL_CONNECT_TIME))
-    if not text or not _uptime_timedelta(text):
-        return None
-    return _since_delta(text)
+    return (_uptime_timedelta(text) or None) if text else None
 
 
 def _band_frequency(band: ARWiFiBand) -> ARWiFiFrequency:
@@ -315,6 +307,9 @@ def _build_connection(
         (False, []) if wired else _build_links(live, db, dualband=dualband)
     )
 
+    # The database `conn_ts` is the last access time, not the start
+    duration = None if wired else _wireless_duration(live)
+
     sdn_raw = raw_to_str(live.get(_KEY_SDN_TYPE))
     sdn = ARNetworkType.from_value(sdn_raw) if sdn_raw else None
     # A client on the main fronthaul is not a guest
@@ -341,9 +336,10 @@ def _build_connection(
         guest=guest,
         sdn=sdn,
         mlo=mlo,
-        # The database stamp first, else the live wireless duration
-        connected_since=_since_ts(db.get(_KEY_CONN_TS))
-        or (None if wired else _wireless_since(live)),
+        connected_since=(
+            None if duration is None else _since_duration(duration)
+        ),
+        duration=duration,
         links=links,
     )
 

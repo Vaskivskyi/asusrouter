@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
 from asusrouter.modules.clients.models import ARClient
@@ -34,6 +35,10 @@ _REQUEST = hook_request(
 )
 
 
+# The connection duration of the device jitters between reads
+_DURATION_JITTER = timedelta(seconds=10)
+
+
 async def fetch_state(
     callback: ARCallbackType,
     source: ARClientsSource,
@@ -50,6 +55,20 @@ def _has_live_list(data: Any) -> bool:
     return isinstance(data, dict) and isinstance(
         data.get(ARHook.CLIENTLIST), dict
     )
+
+
+def _keep_since(client: ARClient, previous: ARClient) -> None:
+    """Keep the start of a connection until its duration starts over."""
+
+    new, old = client.connection, previous.connection
+    if (
+        new is not None
+        and old is not None
+        and new.duration is not None
+        and old.duration is not None
+        and new.duration > old.duration - _DURATION_JITTER
+    ):
+        new.connected_since = old.connected_since
 
 
 def translate_state(
@@ -72,7 +91,9 @@ def translate_state(
     result = build_clients(data, identity)
     if isinstance(previous, dict):
         for mac, client in previous.items():
-            if mac not in result:
+            if mac in result:
+                _keep_since(result[mac], client)
+            else:
                 result[mac] = replace(
                     client, online=False, reported=False, connection=None
                 )

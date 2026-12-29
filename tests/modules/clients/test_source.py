@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 import importlib
 from typing import Any
 from unittest.mock import AsyncMock, Mock
@@ -27,6 +28,7 @@ _ROUTER = "AA:BB:CC:00:00:01"
 _C1 = "AA:BB:CC:00:00:11"
 _C2 = "AA:BB:CC:00:00:22"
 _C3 = "AA:BB:CC:00:00:33"
+_SINCE = datetime(2026, 12, 29, 8, tzinfo=UTC)
 _RAW = {"get_clientlist": {_C1: {"mac": _C1, "isOnline": "1", "isWL": "0"}}}
 
 
@@ -150,6 +152,79 @@ class TestTranslateState:
         """A missing previous result adds nothing."""
 
         assert list(translate_state(_RAW, previous=None)) == [MacAddress(_C1)]
+
+    @pytest.mark.parametrize(
+        ("old", "new", "kept"),
+        [
+            pytest.param(60, 90, True, id="grown"),
+            pytest.param(60, 60, True, id="stands still"),
+            pytest.param(60, 51, True, id="jitter"),
+            pytest.param(60, 50, False, id="reconnected"),
+            pytest.param(None, 60, False, id="first"),
+            pytest.param(60, None, False, id="gone"),
+        ],
+    )
+    def test_connected_since_kept(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        old: int | None,
+        new: int | None,
+        kept: bool,
+    ) -> None:
+        """The start is kept until the connection duration starts over."""
+
+        mac = MacAddress(_C1)
+
+        def _clients(
+            since: datetime, seconds: int | None
+        ) -> dict[MacAddress, ARClient]:
+            """Create an online client with the reported duration."""
+
+            connection = ARClientConnection(
+                connected_since=since,
+                duration=(
+                    None if seconds is None else timedelta(seconds=seconds)
+                ),
+            )
+            return {mac: ARClient(mac=mac, connection=connection)}
+
+        later = _SINCE + timedelta(seconds=30)
+        monkeypatch.setattr(
+            clients_source, "build_clients", lambda *_: _clients(later, new)
+        )
+
+        connection = translate_state(_RAW, previous=_clients(_SINCE, old))[
+            mac
+        ].connection
+
+        assert connection is not None
+        assert connection.connected_since == (_SINCE if kept else later)
+
+    @pytest.mark.parametrize(
+        ("old", "new"),
+        [(None, ARClientConnection()), (ARClientConnection(), None)],
+        ids=["came online", "went offline"],
+    )
+    def test_connected_since_without_connection(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        old: ARClientConnection | None,
+        new: ARClientConnection | None,
+    ) -> None:
+        """A client without a connection on either read is left as is."""
+
+        mac = MacAddress(_C1)
+        monkeypatch.setattr(
+            clients_source,
+            "build_clients",
+            lambda *_: {mac: ARClient(mac=mac, connection=new)},
+        )
+
+        result = translate_state(
+            _RAW, previous={mac: ARClient(mac=mac, connection=old)}
+        )
+
+        assert result[mac].connection == new
 
     def test_parental_control_rule_types(self) -> None:
         """Each client gets its configured rule type, None without a rule."""
