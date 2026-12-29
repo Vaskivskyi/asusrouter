@@ -9,7 +9,7 @@ from asusrouter.tools.enum import FromIntMixin
 
 # Version information
 MAJOR_VERSION: Final[int] = 2
-MINOR_VERSION: Final[int] = 1
+MINOR_VERSION: Final[int] = 2
 PATCH_VERSION: Final[str] = "0.dev0"
 __version__: Final[str] = f"{MAJOR_VERSION}.{MINOR_VERSION}.{PATCH_VERSION}"
 
