@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 from asusrouter.modules.clients.models import (
     ARClient,
@@ -442,29 +443,44 @@ def rule_types(raw: Any) -> dict[MacAddress, ARParentalControlType]:
     return result
 
 
+class _Association(NamedTuple):
+    """A client observation from one AiMesh radio."""
+
+    parent: MacAddress
+    rssi: int | None
+
+
 def _mesh_associations(
     raw: dict[str, Any], identity: ARDeviceIdentity | None
-) -> dict[MacAddress, tuple[MacAddress, int | None]]:
-    """Index unambiguous wireless associations on online AiMesh devices."""
+) -> dict[MacAddress, _Association]:
+    """Map each client MAC to its sole reporting radio's AP and signal."""
 
-    result: dict[MacAddress, tuple[MacAddress, int | None]] = {}
     if identity is None:
-        return result
+        return {}
 
-    ambiguous: set[MacAddress] = set()
+    observations: defaultdict[MacAddress, list[_Association]] = defaultdict(
+        list
+    )
     for parent, bands in _entries(raw, ARHook.ALLCLIENTLIST).items():
+        # A disconnected node can retain its last client list.
         node = identity.aimesh.get(parent)
         if node is None or not node.online:
             continue
-        # wired_mac includes the router's bridge view of satellite clients.
+
+        # The router also lists satellite clients under wired_mac because
+        # it sees them across the Ethernet backhaul.
         for band in ("2G", "5G", "5G1"):
-            for mac, info in _entries(bands, band).items():
-                if mac in result:
-                    ambiguous.add(mac)
-                result[mac] = parent, raw_to_int(info.get(_KEY_RSSI))
-    for mac in ambiguous:
-        del result[mac]
-    return result
+            for client, info in _entries(bands, band).items():
+                rssi = raw_to_int(info.get(_KEY_RSSI))
+                observations[client].append(_Association(parent, rssi))
+
+    # During a roam two radios can claim the same client. The hook
+    # supplies no timestamp to tell which association is newer.
+    return {
+        client: reports[0]
+        for client, reports in observations.items()
+        if len(reports) == 1
+    }
 
 
 def build_clients(
@@ -494,6 +510,8 @@ def build_clients(
             clients[mac] = _build_client(
                 mac, entry, db.get(mac, {}), router, dualband=dualband
             )
+            # On Merlin the live list can omit amesh_papMac and report
+            # the main router's RSSI for a client on a satellite.
             connection = clients[mac].connection
             if (
                 mac in associations
@@ -502,10 +520,10 @@ def build_clients(
                 and connection.links
                 and not entry.get(_KEY_AMESH_PAP_MAC)
             ):
-                parent, rssi = associations[mac]
-                connection.node = parent
-                if rssi is not None:
-                    connection.links[0].rssi = rssi
+                association = associations[mac]
+                connection.node = association.parent
+                if association.rssi is not None:
+                    connection.links[0].rssi = association.rssi
     for mac, entry in db.items():
         if mac not in excluded and mac not in clients:
             clients[mac] = _build_client(
