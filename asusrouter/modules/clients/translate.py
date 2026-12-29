@@ -147,6 +147,13 @@ def _rate(value: Any) -> float | None:
     return _read_mbps(value) if raw_to_str(value) is not None else None
 
 
+def _signal(value: Any) -> int | None:
+    """Read a signal strength in dBm, or None when the router has none."""
+
+    # 0 is sent without a measurement, e.g. while the client roams
+    return raw_to_int(value) or None
+
+
 def _uptime_timedelta(value: str) -> timedelta:
     """Parse a `HH:MM:SS` uptime string into a timedelta."""
 
@@ -234,7 +241,7 @@ def _mlo_live_links(mlo_links: dict[str, Any]) -> list[ARClientLink]:
                 ),
                 band=band,
                 mac=MacAddress.from_value_safe(info.get(_KEY_MAC)),
-                rssi=raw_to_int(info.get(_KEY_RSSI)),
+                rssi=_signal(info.get(_KEY_RSSI)),
                 rx_speed=_rate(info.get(_KEY_RX)),
                 tx_speed=_rate(info.get(_KEY_TX)),
                 connected_since=_since_delta(info.get(_KEY_CONN_TIME)),
@@ -302,7 +309,7 @@ def _single_link(
         ARClientLink(
             frequency=frequency,
             band=band,
-            rssi=raw_to_int(live.get(_KEY_RSSI)),
+            rssi=_signal(live.get(_KEY_RSSI)),
             rx_speed=_rate(live.get(_KEY_CUR_RX)),
             tx_speed=_rate(live.get(_KEY_CUR_TX)),
         )
