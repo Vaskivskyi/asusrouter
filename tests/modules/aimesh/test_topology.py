@@ -240,6 +240,32 @@ class TestParseTopology:
         assert radio.mac_ap is None
         assert radio.state is False
 
+    def test_radios_offline(self) -> None:
+        """An offline node has no radios listed only in band_info."""
+
+        raw = _wired_raw()
+        raw["online"] = "0"
+        # The router repeats the radios of the node before it
+        raw["band_info"] = _root_raw()["band_info"]
+
+        assert translate_topology([_root_raw(), raw]).get(_WIRED).radios == {}
+
+        raw["ap2g"] = "BB:00:00:00:00:90"
+        radios = translate_topology([_root_raw(), raw]).get(_WIRED).radios
+
+        assert set(radios) == {ARWiFiBand.BAND_2G1}
+        assert radios[ARWiFiBand.BAND_2G1].unit is None
+
+    def test_radios_root_without_online(self) -> None:
+        """The router keeps its radios without an online state."""
+
+        raw = _root_raw()
+        del raw["online"]
+
+        root = translate_topology([raw]).get(_ROOT)
+
+        assert root.radios[ARWiFiBand.BAND_6G1].unit == 2
+
     def test_radio_sta_mac(self) -> None:
         """Each radio carries its station MAC (even when off)."""
 
@@ -334,6 +360,17 @@ class TestOnboardingStatus:
         assert list(topo.nodes) == [MacAddress(_ROOT)]
 
 
+_FW_NEW = ARFirmware.from_string("3.0.0.4.388_24386-g1a2b3c4")
+_FW_OLD = ARFirmware.from_string("3.0.0.4.388_24346-g1a2b3c4")
+_FW_OLDER = ARFirmware.from_string("3.0.0.4.388_24000-g1a2b3c4")
+_OFFERED: dict[str, Any] = {
+    "firmware": _FW_OLD,
+    "firmware_available": _FW_NEW,
+    "firmware_update": True,
+    "online": True,
+}
+
+
 class TestTopologyHelpers:
     """Tests for the ARAiMeshTopology reconstruction helpers."""
 
@@ -347,6 +384,62 @@ class TestTopologyHelpers:
         assert topo.get(_ROOT).mac == MacAddress(_ROOT)
         assert topo.get("bad") is None
         assert len(topo.macs()) == 3
+
+    @pytest.mark.parametrize(
+        ("other", "expected"),
+        [
+            ({}, True),
+            ({"firmware_available": _FW_OLD}, True),
+            ({"firmware_available": _FW_NEW}, False),
+            ({"firmware_available": _FW_OLDER}, False),
+            ({"firmware_available": _FW_NEW, "online": False}, True),
+            (
+                {
+                    "firmware_available": _FW_NEW,
+                    "online": False,
+                    "role": ARAiMeshRole.ROUTER,
+                },
+                False,
+            ),
+        ],
+        ids=["none", "same", "newer", "older", "offline", "router"],
+    )
+    def test_is_only_update(
+        self, other: dict[str, Any], expected: bool
+    ) -> None:
+        """Any other offer in the group counts, not of an offline node."""
+
+        node, second = MacAddress(_WL), MacAddress(_WIRED)
+        topo = ARAiMeshTopology(
+            nodes={
+                node: ARAiMeshNode(mac=node, **_OFFERED),
+                second: ARAiMeshNode(
+                    mac=second, **{"firmware": _FW_OLD, "online": True} | other
+                ),
+            }
+        )
+
+        assert topo.is_only_update(node) is expected
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"firmware_update": False},
+            {"online": False},
+            {"role": ARAiMeshRole.ROUTER},
+        ],
+        ids=["up_to_date", "offline", "router"],
+    )
+    def test_is_only_update_not_offered(self, changes: dict[str, Any]) -> None:
+        """Only an online node with an update can be updated."""
+
+        mac = MacAddress(_WL)
+        topo = ARAiMeshTopology(
+            nodes={mac: ARAiMeshNode(mac=mac, **_OFFERED | changes)}
+        )
+
+        assert topo.is_only_update(mac) is False
+        assert topo.is_only_update(_WIRED) is False
 
     def test_parent_and_children(self) -> None:
         """Parent/children resolve across the star."""
@@ -492,6 +585,36 @@ class TestBackhaulBranches:
         assert bh.mac_parent is None
         bh_wired = _translate_backhaul({"mac": _WL}, 1, [])
         assert bh_wired.mac_parent is None
+
+    @pytest.mark.parametrize(
+        ("re_path", "pap", "ap"),
+        [
+            (2, "pap2g", "ap2g_fh"),
+            (4, "pap5g", "ap5g_fh"),
+            (4, "pap5g", "ap5g1_fh"),
+            (128, "pap6g", "ap6g_fh"),
+            (128, "pap6g", "ap6g1_fh"),
+        ],
+    )
+    def test_wireless_parent_fronthaul(
+        self, re_path: int, pap: str, ap: str
+    ) -> None:
+        """A fronthaul BSSID resolves the wireless parent."""
+
+        bh = _translate_backhaul(
+            {"mac": _WL, pap: "P"}, re_path, [{"mac": _ROOT, ap: "P"}]
+        )
+        assert bh.mac_parent == MacAddress(_ROOT)
+
+    def test_wireless_parent_fronthaul_last(self) -> None:
+        """A node repeating the fronthaul BSSID of the parent is skipped."""
+
+        nodes = [
+            {"mac": _WIRED, "ap5g": "N", "ap5g_fh": "P"},
+            {"mac": _ROOT, "ap5g": "P", "ap5g_fh": "P"},
+        ]
+        bh = _translate_backhaul({"mac": _WL, "pap5g": "P"}, 4, nodes)
+        assert bh.mac_parent == MacAddress(_ROOT)
 
     def test_wireless_parent_empty_pap(self) -> None:
         """An empty pap leaves the wireless parent None."""

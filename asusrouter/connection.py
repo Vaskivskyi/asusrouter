@@ -25,6 +25,7 @@ from asusrouter.const import (
     DEFAULT_PORT_HTTP,
     DEFAULT_PORT_HTTPS,
     DEFAULT_TIMEOUT,
+    DEFAULT_TIMEOUT_CONNECT,
     DEFAULT_TIMEOUT_FALLBACK,
     HTTPD_VERSION_HEADER,
     USER_AGENT,
@@ -403,7 +404,8 @@ class Connection:  # pylint: disable=too-many-instance-attributes
             done, _ = await asyncio.wait({task}, timeout=timeout)
             if not done:
                 if not block_error:
-                    _LOGGER.error(
+                    # Left to the caller, every waiting request would repeat it
+                    _LOGGER.debug(
                         "Connection to %s timed out", self._log_hostname
                     )
                 # do not cancel the underlying task here; let it finish
@@ -760,7 +762,12 @@ class Connection:  # pylint: disable=too-many-instance-attributes
                 ex, endpoint, payload, headers, request_type
             )
 
-        except (aiohttp.ClientConnectionError, aiohttp.ClientOSError) as ex:
+        except (
+            aiohttp.ClientConnectionError,
+            aiohttp.ClientOSError,
+            # The device went down in the middle of its reply
+            aiohttp.ClientPayloadError,
+        ) as ex:
             raise AsusRouterConnectionError(
                 f"Cannot connect to `{render_for_log(self._log_hostname)}` "
                 f"on port `{self.port}`. Failed in `_send_request` with "
@@ -841,7 +848,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         headers: dict[str, str] | None = None,
         request_type: RequestType = RequestType.POST,
     ) -> tuple[int, Any, str]:
-        """Make a request, repeating it once after a dropped connection."""
+        """Make a request, repeating it after a dropped connection."""
 
         try:
             return await self._make_request(
@@ -853,10 +860,14 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         except (
             aiohttp.ClientConnectionResetError,
             aiohttp.ClientConnectorError,
+            aiohttp.ConnectionTimeoutError,
         ) as ex:
             reason: Exception = ex
         # The device may have handled the request: repeat only reads
-        except aiohttp.ServerDisconnectedError as ex:
+        except (
+            aiohttp.ClientOSError,
+            aiohttp.ServerDisconnectedError,
+        ) as ex:
             if not is_read_endpoint(endpoint):
                 raise
             reason = ex
@@ -866,6 +877,13 @@ class Connection:  # pylint: disable=too-many-instance-attributes
             endpoint,
             reason,
         )
+        try:
+            return await self._make_request(
+                endpoint, payload, headers, request_type
+            )
+        # The device can accept no connection for longer than one timeout
+        except aiohttp.ConnectionTimeoutError as ex:
+            _LOGGER.debug("Repeating `%s` request once more: %s", endpoint, ex)
         return await self._make_request(
             endpoint, payload, headers, request_type
         )
@@ -902,6 +920,14 @@ class Connection:  # pylint: disable=too-many-instance-attributes
         else:
             payload_to_send = None
 
+        # A stalled connect blocks all the waiting requests
+        timeout = aiohttp.ClientTimeout(
+            total=session.timeout.total,
+            connect=session.timeout.connect,
+            sock_read=session.timeout.sock_read,
+            sock_connect=DEFAULT_TIMEOUT_CONNECT,
+        )
+
         # Bound the live request: hold a permit for the whole exchange,
         # including reading the body (the connection stays in use until then)
         async with self._request_semaphore:
@@ -913,6 +939,7 @@ class Connection:  # pylint: disable=too-many-instance-attributes
                 data=payload_to_send,
                 headers=headers,
                 ssl=self.config.get(ARCCKey.VERIFY_SSL),
+                timeout=timeout,
             ) as response:
                 resp_status = response.status
                 resp_headers = response.headers

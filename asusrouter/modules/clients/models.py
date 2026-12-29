@@ -52,6 +52,8 @@ class ARClient:
 
     mac: MacAddress
     online: bool = False
+    # False when only kept from an earlier read
+    reported: bool = True
     name: str | None = None
     vendor: str | None = None
     vendor_class: str | None = None
@@ -83,6 +85,24 @@ class ARClientGroupState:
         """Whether any client of the group is online."""
 
         return self.client is not None
+
+
+@dataclass(frozen=True)
+class ARClientPort:
+    """A physical port a client is plugged into, set by the user."""
+
+    node: MacAddress
+    # As in `ARPortProperty.NATIVE_NAME`
+    name: str
+
+
+@dataclass(frozen=True)
+class ARClientLinkRate:
+    """Link rate of the active connection of a client."""
+
+    rate: float | None = None  # bits/s
+    # The port of the rate, None when wireless
+    port: ARClientPort | None = None
 
 
 @dataclass

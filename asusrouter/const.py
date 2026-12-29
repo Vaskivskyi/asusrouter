@@ -9,8 +9,8 @@ from asusrouter.tools.enum import FromIntMixin
 
 # Version information
 MAJOR_VERSION: Final[int] = 2
-MINOR_VERSION: Final[int] = 0
-PATCH_VERSION: Final[str] = "3"
+MINOR_VERSION: Final[int] = 1
+PATCH_VERSION: Final[str] = "0"
 __version__: Final[str] = f"{MAJOR_VERSION}.{MINOR_VERSION}.{PATCH_VERSION}"
 
 
@@ -65,6 +65,7 @@ AR_CALL_TRANSLATE_STATE = "translate_state"
 # Library defaults
 DEFAULT_CACHE_TIME = 2.0
 DEFAULT_TIMEOUT = 15
+DEFAULT_TIMEOUT_CONNECT = 5
 DEFAULT_TIMEOUT_FALLBACK = 5
 
 # Other defaults

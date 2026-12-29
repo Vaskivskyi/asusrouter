@@ -16,6 +16,14 @@ class ARSpeedTestCapability(FromStrMixin, StrEnum):
     SPEED_10G = "speed_10g"
 
 
+class ARSpeedTestError(FromStrMixin, StrEnum):
+    """Reason of a failed run."""
+
+    UNKNOWN = UNKNOWN_MEMBER_STR
+
+    QUOTA_EXCEEDED = "quota exceeded"
+
+
 class ARSpeedTestEventType(FromStrMixin, StrEnum):
     """Event type of a row in the Ookla result stream."""
 
@@ -47,6 +55,7 @@ class ARSpeedTestState(FromStrMixin, StrEnum):
 
 __all__ = [
     "ARSpeedTestCapability",
+    "ARSpeedTestError",
     "ARSpeedTestEventType",
     "ARSpeedTestState",
 ]

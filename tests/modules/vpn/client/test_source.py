@@ -9,6 +9,7 @@ from asusrouter.const import AR_CALL_FETCH_STATE
 from asusrouter.modules.clock import source as clock_source
 from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.firmware import ARFirmware
 from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.modules.vpn.client.source import (
     ARVpnClientSource,
@@ -86,6 +87,38 @@ class TestGetState:
             callback.await_args.kwargs["endpoint"]
             is AREndpoint.FETCH_VPN_STATUS
         )
+
+    async def test_merlin_with_fusion_flag(self) -> None:
+        """Merlin reads the classic clients although it sets the flag."""
+
+        identity = make_identity(
+            firmware=ARFirmware.from_string("3.0.0.6.102.10_0"),
+            support={
+                ARSupportType.VPN_CAPABILITIES: {ARVpnCapability.FUSION: True}
+            },
+        )
+        callback = AsyncMock(
+            side_effect=[
+                {
+                    "vpnc_clientlist": "",
+                    "vpn_client1_state": "2",
+                    "wgc1_enable": "1",
+                },
+                {},
+            ]
+        )
+        data = await fetch_state(
+            callback, ARVpnClientSourceUniversal, identity=identity
+        )
+
+        assert (
+            callback.await_args.kwargs["endpoint"]
+            is AREndpoint.FETCH_VPN_STATUS
+        )
+        assert set(translate_state(data, identity=identity)) == {
+            ARVpnProtocol.OPENVPN,
+            ARVpnProtocol.WIREGUARD,
+        }
 
     async def test_classic_reads_clock(self) -> None:
         """The classic stamps need the device clock, so it is read."""

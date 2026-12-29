@@ -27,7 +27,7 @@ _C1 = "AA:BB:CC:00:00:11"
 _C2 = "AA:BB:CC:00:00:12"
 _C3 = "AA:BB:CC:00:00:13"
 _NODE = "AA:BB:CC:00:00:2F"
-_MIB = 1048576.0
+_MBIT = 1000000.0
 
 
 class TestHelpers:
@@ -112,7 +112,7 @@ class TestHelpers:
 
     @pytest.mark.parametrize(
         ("value", "expected"),
-        [("1", _MIB), ("0", 0.0), ("", None), (None, None)],
+        [("1", _MBIT), ("0", 0.0), ("", None), (None, None)],
         ids=["one", "zero", "empty", "none"],
     )
     def test_rate(self, value: Any, expected: float | None) -> None:
@@ -344,7 +344,7 @@ class TestBuildClients:
         link = conn.links[0]
         assert link.frequency is ARWiFiFrequency.FREQ_5G
         assert link.rssi == -46
-        assert link.rx_speed == _MIB
+        assert link.rx_speed == _MBIT
         assert link.tx_speed == 0.0
 
 
@@ -520,7 +520,7 @@ class TestMLO:
         assert link.frequency is ARWiFiFrequency.FREQ_5G
         assert link.mac == MacAddress(_C2)
         assert link.rssi == -63
-        assert link.tx_speed == _MIB
+        assert link.tx_speed == _MBIT
         assert isinstance(link.connected_since, datetime)
         # Unmapped radio -> no band, unknown frequency
         assert conn.links[1].band is None

@@ -13,6 +13,7 @@ from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook
 from asusrouter.modules.speedtest import (
     ARSpeedTestAction,
+    ARSpeedTestError,
     ARSpeedTestHistoryAction,
     ARSpeedTestResult,
     ARSpeedTestSource,
@@ -49,6 +50,9 @@ def _reply(result_id: str) -> dict:
 
     return {_HOOK: _events(result_id)}
 
+
+# Reply of a firmware without the quota
+_NO_QUOTA: dict = {}
 
 _HISTORY_HOOK = ARHook.OOKLA_SPEEDTEST_HISTORY.value
 
@@ -221,7 +225,7 @@ class TestGetState:
     async def test_refresh_run_not_started(self) -> None:
         """A run that fails to start drops the result without polling."""
 
-        # The prior-id read happens first, then the failed trigger
+        # The quota and prior-id reads happen first, then the failed trigger
         callback = AsyncMock(return_value=_reply("old"))
         result = await fetch_state(
             callback,
@@ -232,7 +236,7 @@ class TestGetState:
         )
 
         assert result == {}
-        callback.assert_awaited_once()
+        assert callback.await_count == 2
 
     async def test_refresh_times_out(self) -> None:
         """A run whose result never turns fresh drops the result."""
@@ -256,7 +260,12 @@ class TestGetState:
         fresh = _events("new")
         # prior read (old), first poll still old, then the fresh result
         callback = AsyncMock(
-            side_effect=[_reply("old"), _reply("old"), {_HOOK: fresh}]
+            side_effect=[
+                _NO_QUOTA,
+                _reply("old"),
+                _reply("old"),
+                {_HOOK: fresh},
+            ]
         )
         run_action_callback = AsyncMock(return_value=True)
 
@@ -278,7 +287,9 @@ class TestGetState:
         """A refresh triggers the run, waits, then reads the fresh result."""
 
         fresh = _events("new")
-        callback = AsyncMock(side_effect=[_reply("old"), {_HOOK: fresh}])
+        callback = AsyncMock(
+            side_effect=[_NO_QUOTA, _reply("old"), {_HOOK: fresh}]
+        )
         run_action_callback = AsyncMock(return_value=True)
 
         result = await fetch_state(
@@ -297,7 +308,9 @@ class TestGetState:
         """The source's bound server/interface drive the run action."""
 
         fresh = _events("new")
-        callback = AsyncMock(side_effect=[_reply("old"), {_HOOK: fresh}])
+        callback = AsyncMock(
+            side_effect=[_NO_QUOTA, _reply("old"), {_HOOK: fresh}]
+        )
         run_action_callback = AsyncMock(return_value=True)
 
         await fetch_state(
@@ -324,11 +337,13 @@ class TestGetState:
                     "message": "No servers defined",
                     "level": "error",
                 },
-                {},
+                *_events("old"),
             ]
         }
         # prior read (old), then the error stream from the failed run
-        callback = AsyncMock(side_effect=[_reply("old"), error_stream])
+        callback = AsyncMock(
+            side_effect=[_NO_QUOTA, _reply("old"), error_stream]
+        )
 
         with (
             patch("asusrouter.tools.poll.asyncio.sleep", AsyncMock()),
@@ -342,8 +357,34 @@ class TestGetState:
                 refresh=True,
             )
 
-        assert result == {}
+        assert translate_state(result) == ARSpeedTestResult(
+            error=ARSpeedTestError.UNKNOWN
+        )
         assert "No servers defined" in caplog.text
+
+    async def test_refresh_quota_exceeded(self) -> None:
+        """No run is started once the quota is used up."""
+
+        callback = AsyncMock(
+            return_value={
+                ARHook.OOKLA_SPEEDTEST_QUOTA.value: {
+                    "remaining_cnt": 0,
+                    "reset_remaining": 3600,
+                }
+            }
+        )
+        run_action_callback = AsyncMock()
+        result = await fetch_state(
+            callback,
+            ARSpeedTestSourceUniversal,
+            identity=_IDENTITY,
+            run_action_callback=run_action_callback,
+            refresh=True,
+        )
+
+        assert translate_state(result).error is ARSpeedTestError.QUOTA_EXCEEDED
+        callback.assert_awaited_once()
+        run_action_callback.assert_not_awaited()
 
     @pytest.mark.parametrize(
         ("saved", "logged"), [(True, False), (False, True)]
@@ -354,7 +395,9 @@ class TestGetState:
         """A fresh row goes to the history action; a failed save is logged."""
 
         fresh = _events("new")
-        callback = AsyncMock(side_effect=[_reply("old"), {_HOOK: fresh}])
+        callback = AsyncMock(
+            side_effect=[_NO_QUOTA, _reply("old"), {_HOOK: fresh}]
+        )
         run = AsyncMock(side_effect=[True, saved])
 
         with caplog.at_level("DEBUG"):

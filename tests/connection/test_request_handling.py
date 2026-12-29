@@ -13,7 +13,11 @@ import pytest
 
 from asusrouter.config.connection import ARConnectionConfigKey as ARCCKey
 from asusrouter.connection import ConnectionFallback
-from asusrouter.const import DEFAULT_PORT_HTTP, RequestType
+from asusrouter.const import (
+    DEFAULT_PORT_HTTP,
+    DEFAULT_TIMEOUT_CONNECT,
+    RequestType,
+)
 from asusrouter.error import (
     AsusRouter404Error,
     AsusRouterAccessError,
@@ -237,6 +241,11 @@ class TestSendRequest:
                 AsusRouterConnectionError,
             ),
             (None, aiohttp.ClientOSError("err"), AsusRouterConnectionError),
+            (
+                None,
+                aiohttp.ClientPayloadError("err"),
+                AsusRouterConnectionError,
+            ),
             (None, TimeoutError("t/o"), AsusRouterTimeoutError),
             (None, asyncio.CancelledError(), asyncio.CancelledError),
             (None, AsusRouterError("known"), AsusRouterError),
@@ -248,6 +257,7 @@ class TestSendRequest:
             "non_200",
             "client_connection_error",
             "client_os_error",
+            "client_payload_error",
             "timeout",
             "cancelled_propagates",
             "asusrouter_error_passthrough",
@@ -457,9 +467,20 @@ class TestAsyncMakeRequestRetried:
                 AREndpoint.START_APPLY,
                 aiohttp.ClientConnectorError(Mock(), OSError("reset")),
             ),
+            (
+                AREndpoint.START_APPLY,
+                aiohttp.ConnectionTimeoutError("stalled"),
+            ),
+            (AREndpoint.FETCH_DATA, aiohttp.ClientOSError(None, "body")),
             (AREndpoint.FETCH_DATA, aiohttp.ServerDisconnectedError()),
         ],
-        ids=["reset_write", "connector_write", "disconnected_read"],
+        ids=[
+            "reset_write",
+            "connector_write",
+            "connect_timeout_write",
+            "os_error_read",
+            "disconnected_read",
+        ],
     )
     async def test_repeats_once(
         self,
@@ -481,6 +502,7 @@ class TestAsyncMakeRequestRetried:
     @pytest.mark.parametrize(
         ("endpoint", "error"),
         [
+            (AREndpoint.START_APPLY, aiohttp.ClientOSError(None, "body")),
             (AREndpoint.START_APPLY, aiohttp.ServerDisconnectedError()),
             (
                 AREndpoint.FETCH_DATA,
@@ -488,7 +510,7 @@ class TestAsyncMakeRequestRetried:
             ),
             (AREndpoint.FETCH_DATA, TimeoutError("t/o")),
         ],
-        ids=["disconnected_write", "ssl", "timeout"],
+        ids=["os_error_write", "disconnected_write", "ssl", "timeout"],
     )
     async def test_raises_without_repeat(
         self,
@@ -506,6 +528,56 @@ class TestAsyncMakeRequestRetried:
             await conn._async_make_request_retried(endpoint)
 
         assert mock.await_count == 1
+
+    @pytest.mark.parametrize(
+        "first",
+        [
+            aiohttp.ConnectionTimeoutError("stalled"),
+            aiohttp.ClientConnectionResetError("closing"),
+        ],
+        ids=["stalled", "reset"],
+    )
+    async def test_repeats_stalled_twice(
+        self,
+        first: Exception,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """A repeat without a connection is repeated once more."""
+
+        conn = connection_factory()
+        mock = make_request(
+            conn,
+            side_effect=[
+                first,
+                aiohttp.ConnectionTimeoutError("stalled"),
+                self._OK,
+            ],
+        )
+
+        result = await conn._async_make_request_retried(
+            AREndpoint.START_APPLY, "p"
+        )
+
+        assert result == self._OK
+        assert mock.await_count == 3
+
+    async def test_stalled_fails(
+        self,
+        connection_factory: ConnectionFactory,
+        make_request: AsyncPatch,
+    ) -> None:
+        """A device which stays silent fails after two repeats."""
+
+        conn = connection_factory()
+        mock = make_request(
+            conn, side_effect=aiohttp.ConnectionTimeoutError("stalled")
+        )
+
+        with pytest.raises(aiohttp.ConnectionTimeoutError):
+            await conn._async_make_request_retried(AREndpoint.FETCH_DATA)
+
+        assert mock.await_count == 3
 
     async def test_repeat_fails(
         self,
@@ -552,6 +624,9 @@ class TestMakeRequest:
     _HOST = "router"
     _PORT = DEFAULT_PORT_HTTP
     _DEFAULT_HEADERS: dict[str, str] = {"default": "header"}
+    _SESSION_TIMEOUT = aiohttp.ClientTimeout(
+        total=60, connect=50, sock_read=40, sock_connect=30
+    )
 
     def _setup_conn(self, conn: Any) -> MagicMock:
         """Configure conn for URL building and return the session mock."""
@@ -563,6 +638,7 @@ class TestMakeRequest:
         conn._response_callback = None
         mock_session = MagicMock()
         mock_session.closed = False
+        mock_session.timeout = self._SESSION_TIMEOUT
         conn._session = mock_session
         return mock_session
 
@@ -647,6 +723,12 @@ class TestMakeRequest:
             data=expect_data,
             headers=self._DEFAULT_HEADERS,
             ssl=conn.config.get(ARCCKey.VERIFY_SSL),
+            timeout=aiohttp.ClientTimeout(
+                total=60,
+                connect=50,
+                sock_read=40,
+                sock_connect=DEFAULT_TIMEOUT_CONNECT,
+            ),
         )
 
     async def test_raw_payload_endpoint_not_quoted(

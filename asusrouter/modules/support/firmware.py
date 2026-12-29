@@ -15,6 +15,7 @@ _CAPABILITY_FLAGS = {
     ),
     ARSupportValue.FIRMWARE_BETA.value: ARFirmwareCapability.BETA,
     ARSupportValue.FIRMWARE_REVERT.value: ARFirmwareCapability.REVERT,
+    ARSupportValue.FIRMWARE_SYNC.value: ARFirmwareCapability.SYNC,
 }
 
 

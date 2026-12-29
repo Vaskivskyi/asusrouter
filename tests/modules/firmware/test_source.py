@@ -9,6 +9,7 @@ import pytest
 
 from asusrouter.const import AR_CALL_FETCH_STATE, AR_CALL_TRANSLATE_STATE
 from asusrouter.modules.device.identity import ARDeviceIdentity
+from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.firmware import (
     ARFirmware,
     ARFirmwareSignature,
@@ -16,6 +17,7 @@ from asusrouter.modules.firmware import (
     ARFirmwareSourceUniversal,
     ARFirmwareState,
     ARFirmwareSync,
+    ARFirmwareSyncState,
     ARFirmwareWeb,
     ARFirmwareWebError,
     ARFirmwareWebFetch,
@@ -129,36 +131,27 @@ class TestFetchNote:
     """Tests for _fetch_note."""
 
     @pytest.mark.asyncio
-    async def test_first_endpoint(self) -> None:
-        """The first endpoint returning a note wins."""
+    async def test_note(self) -> None:
+        """The note of the device itself is read."""
 
         callback = AsyncMock(return_value="Release Note\n- Fix A\n")
         assert await _fetch_note(callback) == "- Fix A"
+        callback.assert_awaited_once_with(
+            AREndpoint.FETCH_FIRMWARE_UPDATE_NOTE
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "content",
+        ["", "Firmware version 1\nRelease Note\n"],
+        ids=["empty", "only_headers"],
+    )
+    async def test_no_note(self, content: str) -> None:
+        """Without a note, the one of another model is not used."""
+
+        callback = AsyncMock(return_value=content)
+        assert await _fetch_note(callback) is None
         callback.assert_awaited_once()
-
-    @pytest.mark.asyncio
-    async def test_fallback_to_second(self) -> None:
-        """An empty first endpoint falls through to the second."""
-
-        callback = AsyncMock(side_effect=["", "Release Note\n- Fix B\n"])
-        assert await _fetch_note(callback) == "- Fix B"
-        assert callback.await_count == 2
-
-    @pytest.mark.asyncio
-    async def test_none_when_all_empty(self) -> None:
-        """No content anywhere yields None."""
-
-        callback = AsyncMock(return_value="")
-        assert await _fetch_note(callback) is None
-        assert callback.await_count == 2
-
-    @pytest.mark.asyncio
-    async def test_none_when_only_headers(self) -> None:
-        """A header-only note is treated as empty."""
-
-        callback = AsyncMock(return_value="Firmware version 1\nRelease Note\n")
-        assert await _fetch_note(callback) is None
-        assert callback.await_count == 2
 
 
 class TestGetState:
@@ -269,6 +262,7 @@ class TestTranslateState:
         assert state.web.state is True
         assert state.web.state_beta is False
         assert state.web.release_note == "- Fix"
+        assert [line.text for line in state.web.release_note_lines] == ["Fix"]
 
         assert state.signature.version == "2.380"
         assert state.signature.update == 0
@@ -276,8 +270,19 @@ class TestTranslateState:
         assert state.signature.error == 0
         assert state.signature.flag == 1
 
-        assert state.sync.check is None
-        assert state.sync.upgrade is None
+        assert state.sync.check is ARFirmwareSyncState.UNKNOWN
+        assert state.sync.upgrade is ARFirmwareSyncState.UNKNOWN
+
+    def test_sync(self) -> None:
+        """The AiMesh group states are read as enums."""
+
+        update = {"cfg_check": "7", "cfg_upgrade": "0"}
+        state = translate_state(
+            {_FetchKey.UPDATE: update}, identity=_identity()
+        )
+
+        assert state.sync.check is ARFirmwareSyncState.CHECKED
+        assert state.sync.upgrade is ARFirmwareSyncState.NONE
 
     def test_available_gated_out_when_not_newer(self) -> None:
         """An older available firmware is dropped and state is False."""

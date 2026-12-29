@@ -73,7 +73,9 @@ def translate_state(
     if isinstance(previous, dict):
         for mac, client in previous.items():
             if mac not in result:
-                result[mac] = replace(client, online=False, connection=None)
+                result[mac] = replace(
+                    client, online=False, reported=False, connection=None
+                )
 
     # After the merge, so a kept client loses a rule removed meanwhile
     rules = rule_types(data)

@@ -8,7 +8,10 @@ from typing import Any
 
 from asusrouter.const import RequestType
 from asusrouter.modules.common.metrics import ARMetricType
-from asusrouter.modules.speedtest.enums import ARSpeedTestEventType
+from asusrouter.modules.speedtest.enums import (
+    ARSpeedTestError,
+    ARSpeedTestEventType,
+)
 from asusrouter.tools.converters.raw import (
     raw_to_float,
     raw_to_int,
@@ -57,6 +60,10 @@ _KEY_LEVEL = "level"
 _KEY_MESSAGE = "message"
 KEY_EVENT_TYPE = "type"
 
+# Fields of the quota object
+_KEY_REMAINING = "remaining_cnt"
+_KEY_RESET = "reset_remaining"
+
 # Fields of the run and start-time requests (`id` shared with servers)
 _KEY_EXE_TYPE = "type"
 _KEY_IFACE = "iface"
@@ -69,6 +76,20 @@ _PING_METRICS: tuple[tuple[str, ARMetricType], ...] = (
     (_KEY_LOW, ARMetricType.LATENCY_MIN),
     (_KEY_HIGH, ARMetricType.LATENCY_MAX),
 )
+
+
+@dataclass
+class ARSpeedTestQuota:
+    """Quota of speedtest runs."""
+
+    remaining: int | None = None
+    reset_in: int | None = None  # seconds, None without a planned reset
+
+    @property
+    def exceeded(self) -> bool:
+        """Whether the device refuses a new run until the reset."""
+
+        return self.remaining == 0 and self.reset_in is not None
 
 
 @dataclass
@@ -85,12 +106,13 @@ class ARSpeedTestServer:
 
 @dataclass
 class ARSpeedTestResult:
-    """A completed speedtest result."""
+    """A speedtest result, with the error set if the run failed."""
 
     result_id: str | None = None
     timestamp: str | None = None
     server: ARSpeedTestServer | None = None
     metrics: dict[ARMetricType, float | int] = field(default_factory=dict)
+    error: ARSpeedTestError | None = None
 
 
 # The exe.cgi trigger accepts `type` (empty to run, `list` to fetch servers),
@@ -220,6 +242,18 @@ def result_from_dict(data: dict[str, Any]) -> ARSpeedTestResult:
     )
 
 
+def quota_from_dict(data: Any) -> ARSpeedTestQuota:
+    """Build a quota from the raw quota object."""
+
+    if not isinstance(data, dict):
+        return ARSpeedTestQuota()
+    reset_in = raw_to_int(data.get(_KEY_RESET))
+    return ARSpeedTestQuota(
+        remaining=raw_to_int(data.get(_KEY_REMAINING)),
+        reset_in=reset_in if reset_in is not None and reset_in >= 0 else None,
+    )
+
+
 def _row_is_error(row: Any) -> bool:
     """Whether a single stream row signals a terminal error."""
 
@@ -292,10 +326,22 @@ def raw_result_from_events(events: Any) -> dict[str, Any] | None:
 
 
 def result_from_events(events: Any) -> ARSpeedTestResult | None:
-    """Extract the final result from an Ookla event stream."""
+    """Extract the final result or the error from an Ookla event stream."""
 
     final = raw_result_from_events(events)
-    return result_from_dict(final) if final is not None else None
+    if final is not None:
+        return result_from_dict(final)
+    if stream_has_error(events):
+        return ARSpeedTestResult(
+            error=ARSpeedTestError.from_value(stream_error_message(events))
+        )
+    return None
+
+
+def failed_run_events(message: str | None) -> list[dict[str, Any]]:
+    """Build the event stream of a failed run."""
+
+    return [{_KEY_ERROR: message}]
 
 
 def history_from_list(data: Any) -> list[ARSpeedTestResult]:
@@ -325,14 +371,17 @@ __all__ = [
     "EXE_TYPE_LIST",
     "EXE_TYPE_RUN",
     "KEY_EVENT_TYPE",
+    "ARSpeedTestQuota",
     "ARSpeedTestResult",
     "ARSpeedTestServer",
     "ARSpeedTestTargetMixin",
     "build_history_request",
     "build_run_request",
     "build_start_time_request",
+    "failed_run_events",
     "history_from_list",
     "normalize_server_id",
+    "quota_from_dict",
     "raw_result_from_events",
     "raw_result_id",
     "result_server_id",
