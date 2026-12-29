@@ -19,6 +19,20 @@ from asusrouter.modules.support.speedtest import (
     [
         ({ARSupportValue.SPEEDTEST.value: 1}, True),
         ({ARSupportValue.SPEEDTEST.value: "0"}, False),
+        (
+            {
+                ARSupportValue.SPEEDTEST.value: 1,
+                ARSupportValue.SPEEDTEST_EOS.value: 1,
+            },
+            False,
+        ),
+        (
+            {
+                ARSupportValue.SPEEDTEST.value: 1,
+                ARSupportValue.SPEEDTEST_EOS.value: 0,
+            },
+            True,
+        ),
         ({}, False),
     ],
 )

@@ -423,9 +423,11 @@ def _parent_wireless(
     pap = raw.get(_KEY_PAP.format(suffix))
     if not pap:
         return None
-    for other in nodes:
-        if other is not raw and any(other.get(ap) == pap for ap in ap_fields):
-            return MacAddress.from_value_safe(other.get(_KEY_MAC))
+    # A node can repeat the fronthaul BSSIDs of its parent, match those last
+    for fields in (ap_fields, tuple(f"{ap}_fh" for ap in ap_fields)):
+        for other in nodes:
+            if other is not raw and any(other.get(ap) == pap for ap in fields):
+                return MacAddress.from_value_safe(other.get(_KEY_MAC))
     return None
 
 
@@ -623,7 +625,9 @@ def _translate_node(
     if alias is not None:
         alias = MacAddress.from_value_safe(alias) or alias
 
-    units = _translate_band_units(raw)
+    online = raw_to_bool(raw.get(_KEY_ONLINE)) or False
+    # The router can report the radios of another node for an offline one
+    units = _translate_band_units(raw) if root or online else {}
     raw_config = raw.get(_KEY_CONFIG)
     config: dict[str, Any] = raw_config if isinstance(raw_config, dict) else {}
     radios = _translate_radios(raw, units, config)
@@ -644,7 +648,7 @@ def _translate_node(
         firmware=firmware,
         firmware_available=firmware_available,
         firmware_update=is_newer(firmware, firmware_available),
-        online=raw_to_bool(raw.get(_KEY_ONLINE)) or False,
+        online=online,
         level=raw_to_int(raw.get(_KEY_LEVEL)) or 0,
         role=role,
         backhaul=backhaul,
@@ -736,6 +740,24 @@ class ARAiMeshTopology:
         """Number of online nodes, the router included."""
 
         return sum(node.online for node in self.nodes.values())
+
+    def is_only_update(self, mac: Any) -> bool:
+        """Whether an update of the group would update only this node."""
+
+        node = self.get(mac)
+        return (
+            node is not None
+            and node.role is not ARAiMeshRole.ROUTER
+            and node.online
+            and node.firmware_update
+            # The device decides what to install, so any other offer counts
+            and all(
+                other.firmware_available in (ARFirmware(), other.firmware)
+                for other in self.nodes.values()
+                if other is not node
+                and (other.online or other.role is ARAiMeshRole.ROUTER)
+            )
+        )
 
     def macs(self) -> list[MacAddress]:
         """All node MACs (for `all nodes` discovery)."""

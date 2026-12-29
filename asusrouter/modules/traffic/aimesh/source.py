@@ -28,7 +28,7 @@ from asusrouter.tools.writers import dict_to_request
 _LOGGER = logging.getLogger(__name__)
 
 _read_kibps = read_data_rate(UnitOfDataRate.KIBIBIT_PER_SECOND)
-_read_mibps = read_data_rate(UnitOfDataRate.MEBIBIT_PER_SECOND)
+_read_mbps = read_data_rate(UnitOfDataRate.MEGABIT_PER_SECOND)
 
 _OK_STATUS = 200
 
@@ -41,8 +41,8 @@ _TRANSLATION_TABLE: tuple[tuple[str, ARMetricType, ARCallableType], ...] = (
     ("data_tx", ARMetricType.TX_SPEED, _read_kibps),
     ("data_avg_rx", ARMetricType.RX_SPEED_AVG, _read_kibps),
     ("data_avg_tx", ARMetricType.TX_SPEED_AVG, _read_kibps),
-    ("phy_rx", ARMetricType.PHY_RX_SPEED, _read_mibps),
-    ("phy_tx", ARMetricType.PHY_TX_SPEED, _read_mibps),
+    ("phy_rx", ARMetricType.PHY_RX_SPEED, _read_mbps),
+    ("phy_tx", ARMetricType.PHY_TX_SPEED, _read_mbps),
 )
 
 AIMESH_METRICS: frozenset[ARMetricType] = frozenset(
@@ -52,6 +52,21 @@ AIMESH_METRICS: frozenset[ARMetricType] = frozenset(
 
 class ARTrafficAiMeshSource(ARTrafficSource):
     """AiMesh traffic source."""
+
+
+def is_wireless_backhaul(
+    node_mac: MacAddress | None, identity: ARDeviceIdentity | None
+) -> bool:
+    """Whether the node is connected to its parent over WiFi."""
+
+    if node_mac is None or identity is None:
+        return False
+    node = identity.aimesh.get(node_mac)
+    return (
+        node is not None
+        and node.backhaul is not None
+        and node.backhaul.medium in _WIRELESS_BACKHAUL
+    )
 
 
 def _resolve_band(

@@ -138,6 +138,11 @@ class ARVpnPeerField(FromStrMixin, StrEnum):
     # WireGuard peer
     ALLOWED_IPS = "allowed_ips"  # peer's allowed IPs on the server side
     CLIENT_ALLOWED_IPS = "client_allowed_ips"  # allowed IPs pushed to the peer
+    DOWNLOAD = "download"  # bytes the peer downloaded, same as TX
+    LATEST_HANDSHAKE = "latest_handshake"
+    RX = "rx"  # bytes the router received from the peer
+    TX = "tx"  # bytes the router sent to the peer
+    UPLOAD = "upload"  # bytes the peer uploaded, same as RX
 
 
 class ARVpnClientField(FromStrMixin, StrEnum):

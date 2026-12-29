@@ -57,11 +57,14 @@ async def run_action(
         return ARServiceResult(success=False)
 
     current = await async_fetch_hook(callback, ARHook.OOKLA_SPEEDTEST_HISTORY)
-    existing = (
-        [entry for entry in current if isinstance(entry, dict) and entry]
-        if isinstance(current, list)
-        else []
-    )
+    # An empty history is a list too, anything else is a failed read
+    if not isinstance(current, list):
+        _LOGGER.debug("History could not be read; not saving to history")
+        return ARServiceResult(success=False)
+
+    existing = [
+        entry for entry in current if isinstance(entry, dict) and entry
+    ]
     if any(raw_result_id(entry) == new_id for entry in existing):
         _LOGGER.debug("Result %s already in history; skipping write", new_id)
         return ARServiceResult(success=True)

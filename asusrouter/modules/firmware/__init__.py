@@ -5,12 +5,19 @@ from __future__ import annotations
 from asusrouter.modules.firmware.enums import (
     AR_FW_MERLIN_LIKE,
     ARFirmwareCapability,
+    ARFirmwareCommand,
+    ARFirmwareNoteState,
+    ARFirmwareSyncState,
     ARFirmwareType,
     ARFirmwareUI,
     ARFirmwareWebError,
     ARFirmwareWebFetch,
     ARFirmwareWebNotify,
     ARFirmwareWebUpgrade,
+)
+from asusrouter.modules.firmware.note import (
+    ARFirmwareNoteLine,
+    ARFirmwareNoteType,
 )
 from asusrouter.modules.firmware.source import (
     ARFirmwareSignature,
@@ -29,11 +36,16 @@ __all__ = [
     "AR_FW_MERLIN_LIKE",
     "ARFirmware",
     "ARFirmwareCapability",
+    "ARFirmwareCommand",
+    "ARFirmwareNoteLine",
+    "ARFirmwareNoteState",
+    "ARFirmwareNoteType",
     "ARFirmwareSignature",
     "ARFirmwareSource",
     "ARFirmwareSourceUniversal",
     "ARFirmwareState",
     "ARFirmwareSync",
+    "ARFirmwareSyncState",
     "ARFirmwareType",
     "ARFirmwareUI",
     "ARFirmwareWeb",

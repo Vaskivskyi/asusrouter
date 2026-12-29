@@ -103,16 +103,20 @@ class TestTranslateState:
         kept = result[MacAddress(_C2)]
         assert kept.online is False
         assert kept.connection is None
+        assert kept.reported is False
         assert previous[MacAddress(_C2)].online is True
 
     def test_current_client_wins_over_previous(self) -> None:
         """A client in the reply replaces its previous state."""
 
-        previous = {MacAddress(_C1): ARClient(mac=MacAddress(_C1))}
+        previous = {
+            MacAddress(_C1): ARClient(mac=MacAddress(_C1), reported=False)
+        }
 
         result = translate_state(_RAW, previous=previous)
 
         assert result[MacAddress(_C1)].online is True
+        assert result[MacAddress(_C1)].reported is True
 
     @pytest.mark.parametrize(
         "data",

@@ -44,6 +44,7 @@ async def fetch_state(
     callback: ARCallbackType,
     source: ARVpnServerSource,
     *,
+    fetch_raw_callback: ARCallbackType | None = None,
     identity: ARDeviceIdentity | None = None,
     **kwargs: Any,
 ) -> Any:
@@ -58,6 +59,16 @@ async def fetch_state(
             endpoint=AREndpoint.FETCH_VPN_OPENVPN_STATUS
         )
 
+    if (
+        fetch_raw_callback is not None
+        and isinstance(data, dict)
+        and wireguard.server_enabled(data)
+    ):
+        data[wireguard.STATS_KEY] = await fetch_raw_callback(
+            endpoint=AREndpoint.FETCH_DATA,
+            request=hook_request(wireguard.STATS_HOOK),
+        )
+
     return data
 
 
@@ -65,6 +76,7 @@ def translate_state(
     data: Any,
     *,
     identity: ARDeviceIdentity | None = None,
+    previous: Any = None,
     **kwargs: Any,
 ) -> dict[ARVpnProtocol, dict[int, dict[ARVpnServerField, Any]]]:
     """Translate raw data into VPN server profiles grouped by protocol."""
@@ -73,7 +85,7 @@ def translate_state(
         return {}
 
     translated = {
-        ARVpnProtocol.WIREGUARD: wireguard.translate(data),
+        ARVpnProtocol.WIREGUARD: wireguard.translate(data, previous),
         ARVpnProtocol.OPENVPN: openvpn.translate(data, identity),
     }
     return {

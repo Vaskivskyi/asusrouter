@@ -9,6 +9,7 @@ import pytest
 
 from asusrouter.const import AR_CALL_RUN_ACTION
 from asusrouter.modules.endpoint import AREndpoint
+from asusrouter.modules.firmware import ARFirmware
 from asusrouter.modules.nvram import ARNvramType
 from asusrouter.modules.service.action import ARServiceResult
 from asusrouter.modules.support.flag import ARSupportType
@@ -95,6 +96,35 @@ class TestRunAction:
         assert '"rc_service":"stop_vpnc"' in push["request"]
         assert '"vpnc_unit":0' in push["request"]
 
+    @pytest.mark.parametrize(("maximum", "success"), [(1, False), (2, True)])
+    async def test_fusion_limit(self, maximum: int, success: bool) -> None:
+        """The active profile limit of the device stops the push."""
+
+        fetch_raw_callback = AsyncMock(return_value="NOT MODIFIED")
+        result = await run_action(
+            AsyncMock(),
+            ARVpnClientAction(ARVpnProtocol.WIREGUARD, True, unit=2),
+            fetch_data_callback=AsyncMock(
+                return_value={
+                    ARNvramType.VPNC_CLIENTLIST: (
+                        "A>OpenVPN>1>u>p>1>5><B>WireGuard>2>>>0>6>"
+                    )
+                }
+            ),
+            fetch_raw_callback=fetch_raw_callback,
+            identity=make_identity(
+                support={
+                    ARSupportType.VPN_CAPABILITIES: {
+                        ARVpnCapability.FUSION: True,
+                        ARVpnCapability.FUSION_CONNECTIONS: maximum,
+                    }
+                }
+            ),
+        )
+
+        assert result.success is success
+        assert fetch_raw_callback.await_count == int(success)
+
     async def test_classic_openvpn(self) -> None:
         """Without a clientlist, OpenVPN uses the per-unit service."""
 
@@ -159,6 +189,35 @@ class TestRunAction:
         assert result.success is True
         request = fetch_raw_callback.await_args.kwargs["request"]
         assert '"vpn_clientx_eas":"2,"' in request
+
+    async def test_merlin_with_fusion_flag(self) -> None:
+        """Merlin toggles the classic client although it sets the flag."""
+
+        fetch_raw_callback = AsyncMock(return_value="NOT MODIFIED")
+
+        result = await run_action(
+            AsyncMock(),
+            ARVpnClientAction(ARVpnProtocol.OPENVPN, True, unit=2),
+            fetch_data_callback=AsyncMock(
+                return_value={
+                    ARNvramType.VPNC_CLIENTLIST: "",
+                    ARNvramType.VPN_CLIENT_EAS: "1,",
+                }
+            ),
+            fetch_raw_callback=fetch_raw_callback,
+            identity=make_identity(
+                firmware=ARFirmware.from_string("3.0.0.6.102.10_0"),
+                support={
+                    ARSupportType.VPN_CAPABILITIES: {
+                        ARVpnCapability.FUSION: True
+                    }
+                },
+            ),
+        )
+
+        assert result.success is True
+        request = fetch_raw_callback.await_args.kwargs["request"]
+        assert '"rc_service":"start_vpnclient2;start_vpnrouting2"' in request
 
     async def test_classic_wireguard(self) -> None:
         """Classic WireGuard flips the enable flag with `start_wgc`."""

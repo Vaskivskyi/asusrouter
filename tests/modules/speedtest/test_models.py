@@ -11,18 +11,22 @@ import pytest
 from asusrouter.modules.common.metrics import ARMetricType as M
 from asusrouter.modules.speedtest import ARSpeedTestAction, ARSpeedTestSource
 from asusrouter.modules.speedtest.enums import (
+    ARSpeedTestError,
     ARSpeedTestEventType,
     ARSpeedTestState,
 )
 from asusrouter.modules.speedtest.models import (
     EXE_TYPE_LIST,
     EXE_TYPE_RUN,
+    ARSpeedTestQuota,
     ARSpeedTestResult,
     ARSpeedTestServer,
     build_history_request,
     build_run_request,
     build_start_time_request,
+    failed_run_events,
     history_from_list,
+    quota_from_dict,
     raw_result_from_events,
     result_from_dict,
     result_from_events,
@@ -448,3 +452,86 @@ def test_action_and_source_differ() -> None:
     """An action never equals a source with the same server."""
 
     assert ARSpeedTestAction(server_id=1) != ARSpeedTestSource(server_id=1)
+
+
+@pytest.mark.parametrize(
+    ("quota", "expected"),
+    [
+        (ARSpeedTestQuota(remaining=0, reset_in=3600), True),
+        (ARSpeedTestQuota(remaining=0, reset_in=0), True),
+        (ARSpeedTestQuota(remaining=0), False),
+        (ARSpeedTestQuota(remaining=1, reset_in=3600), False),
+        (ARSpeedTestQuota(), False),
+    ],
+)
+def test_quota_exceeded(quota: ARSpeedTestQuota, expected: bool) -> None:
+    """The quota is exceeded with no runs left and a reset time."""
+
+    assert quota.exceeded is expected
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("quota exceeded", ARSpeedTestError.QUOTA_EXCEEDED),
+        ("boom", ARSpeedTestError.UNKNOWN),
+        (None, ARSpeedTestError.UNKNOWN),
+    ],
+)
+def test_failed_run_events(
+    message: str | None, expected: ARSpeedTestError
+) -> None:
+    """The built stream reads as a failed run."""
+
+    assert result_from_events(failed_run_events(message)) == ARSpeedTestResult(
+        error=expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (
+            {"remaining_cnt": 2, "reset_remaining": 3600},
+            ARSpeedTestQuota(remaining=2, reset_in=3600),
+        ),
+        (
+            {"remaining_cnt": "0", "reset_remaining": "60"},
+            ARSpeedTestQuota(remaining=0, reset_in=60),
+        ),
+        (
+            {"remaining_cnt": 0, "reset_remaining": 0},
+            ARSpeedTestQuota(remaining=0, reset_in=0),
+        ),
+        (
+            {"remaining_cnt": 100, "reset_remaining": -1},
+            ARSpeedTestQuota(remaining=100),
+        ),
+        ({}, ARSpeedTestQuota()),
+        (None, ARSpeedTestQuota()),
+    ],
+)
+def test_quota_from_dict(data: Any, expected: ARSpeedTestQuota) -> None:
+    """The raw quota is read, empty when missing."""
+
+    assert quota_from_dict(data) == expected
+
+
+@pytest.mark.parametrize(
+    ("events", "expected"),
+    [
+        ([{"error": "quota exceeded"}, {}], ARSpeedTestError.QUOTA_EXCEEDED),
+        ([{"error": "boom"}, {}], ARSpeedTestError.UNKNOWN),
+        ([{"type": "error"}, {}], ARSpeedTestError.UNKNOWN),
+        ([{"type": "log", "level": "error"}, _RESULT, {}], None),
+    ],
+)
+def test_result_error(
+    events: list[dict[str, Any]], expected: ARSpeedTestError | None
+) -> None:
+    """A failed run has its reason, a completed one has none."""
+
+    result = result_from_events(events)
+
+    assert result is not None
+    assert result.error is expected

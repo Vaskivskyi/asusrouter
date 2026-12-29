@@ -150,26 +150,12 @@ jobs:
             });
 
       - name: Draft release
-        env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token }}
-        run: |
-          gh release create "$VERSION" \
-            --repo "${{ github.repository }}" \
-            --verify-tag \
-            --draft \
-            --latest \
-            --title "$VERSION" \
-            --generate-notes
-
-      # The generated notes stay if this fails
-      - name: Write the release text
-        continue-on-error: true
         uses: actions/github-script@v9
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
             const notes = require(`${process.env.GITHUB_WORKSPACE}/automation/.github/scripts/release-notes.js`);
-            await notes.updateDraft({ github, context, core, version: process.env.VERSION });
+            await notes.createDraft({ github, context, core, version: process.env.VERSION });
 
       - name: Mirror rc to main
         env:

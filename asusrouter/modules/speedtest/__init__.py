@@ -5,6 +5,7 @@ from __future__ import annotations
 from asusrouter.modules.speedtest.action import ARSpeedTestAction, run_action
 from asusrouter.modules.speedtest.enums import (
     ARSpeedTestCapability,
+    ARSpeedTestError,
     ARSpeedTestEventType,
     ARSpeedTestState,
 )
@@ -14,8 +15,13 @@ from asusrouter.modules.speedtest.history import (
     ARSpeedTestHistorySourceUniversal,
 )
 from asusrouter.modules.speedtest.models import (
+    ARSpeedTestQuota,
     ARSpeedTestResult,
     ARSpeedTestServer,
+)
+from asusrouter.modules.speedtest.quota import (
+    ARSpeedTestQuotaSource,
+    ARSpeedTestQuotaSourceUniversal,
 )
 from asusrouter.modules.speedtest.servers import (
     ARSpeedTestServersSource,
@@ -31,10 +37,14 @@ from asusrouter.modules.speedtest.source import (
 __all__ = [
     "ARSpeedTestAction",
     "ARSpeedTestCapability",
+    "ARSpeedTestError",
     "ARSpeedTestEventType",
     "ARSpeedTestHistoryAction",
     "ARSpeedTestHistorySource",
     "ARSpeedTestHistorySourceUniversal",
+    "ARSpeedTestQuota",
+    "ARSpeedTestQuotaSource",
+    "ARSpeedTestQuotaSourceUniversal",
     "ARSpeedTestResult",
     "ARSpeedTestServer",
     "ARSpeedTestServersSource",

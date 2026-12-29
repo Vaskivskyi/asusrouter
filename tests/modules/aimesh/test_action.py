@@ -294,6 +294,20 @@ class TestRunAction:
         expire.assert_awaited_once()
         assert ARAiMeshSourceUniversal in expire.await_args.args
 
+    async def test_empty_reply(self) -> None:
+        """An empty reply is an accepted command."""
+
+        expire = AsyncMock()
+
+        success, _ = await _run(
+            ARAiMeshAction(command=ARAiMeshCommand.REBOOT),
+            poster=AsyncMock(return_value=""),
+            expire=expire,
+        )
+
+        assert success is True
+        expire.assert_awaited_once()
+
     async def test_failed_post(self) -> None:
         """A failed post fails and keeps the topology."""
 

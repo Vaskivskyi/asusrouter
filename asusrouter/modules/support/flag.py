@@ -133,6 +133,7 @@ class ARSupportValue(FromStrMixin, StrEnum):
     FIRMWARE_NO_MANUAL = "noFwManual"  # negative manual upload
     FIRMWARE_NO_UPDATE = "noupdate"  # negative update
     FIRMWARE_REVERT = "revertfw"
+    FIRMWARE_SYNC = "cfg_sync"
 
     # FTP
     FTP_NO_FTP = "noftp"  # negative FTP
@@ -171,6 +172,7 @@ class ARSupportValue(FromStrMixin, StrEnum):
     # SpeedTest
     SPEEDTEST = "ookla"
     SPEEDTEST_10G = "10g_speedTest"
+    SPEEDTEST_EOS = "ookla_eos"  # service ended, negative speedtest
 
     # USB
     USB = "usbX"

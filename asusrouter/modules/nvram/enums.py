@@ -349,6 +349,7 @@ class ARNvramIndexType(FromStrMixin, StrEnum):
     WGS_PEER_CAIPS = "wgs1_c{}_caips"
     WGS_PEER_ENABLE = "wgs1_c{}_enable"
     WGS_PEER_NAME = "wgs1_c{}_name"
+    WGS_PEER_PUB = "wgs1_c{}_pub"
 
     # WAN (per-unit)
     WAN_DOT1Q = "wan{}_dot1q"

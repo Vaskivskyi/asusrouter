@@ -53,18 +53,20 @@ def test_translate_firmware(data: Any, expected: bool) -> None:
             },
             {ARFirmwareCapability.MANUAL_UPLOAD: True},
         ),
-        # Auto upgrade, beta and revert
+        # Auto upgrade, beta, revert and group sync
         (
             {
                 ARSupportValue.FIRMWARE_AUTO_UPGRADE.value: 1,
                 ARSupportValue.FIRMWARE_BETA.value: 1,
                 ARSupportValue.FIRMWARE_REVERT.value: 1,
+                ARSupportValue.FIRMWARE_SYNC.value: 1,
                 ARSupportValue.FIRMWARE_NO_MANUAL.value: 1,
             },
             {
                 ARFirmwareCapability.AUTO_UPGRADE: True,
                 ARFirmwareCapability.BETA: True,
                 ARFirmwareCapability.REVERT: True,
+                ARFirmwareCapability.SYNC: True,
             },
         ),
     ],

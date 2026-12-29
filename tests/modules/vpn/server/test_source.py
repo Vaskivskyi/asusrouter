@@ -18,6 +18,7 @@ from asusrouter.modules.vpn.server.source import (
     fetch_state,
     translate_state,
 )
+from asusrouter.modules.vpn.server.wireguard import STATS_KEY
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from tests.helpers import make_identity
 
@@ -77,6 +78,26 @@ class TestGetState:
         )
 
         assert callback.call_count == 1
+
+    @pytest.mark.parametrize(("enabled", "calls"), [("1", 1), ("0", 0)])
+    async def test_wireguard_stats(self, enabled: str, calls: int) -> None:
+        """Only an enabled WireGuard server fetches the raw stats."""
+
+        callback = AsyncMock(return_value={"wgs_enable": enabled})
+        raw_callback = AsyncMock(return_value="peer: KEY=")
+        result = await fetch_state(
+            callback,
+            ARVpnServerSourceUniversal,
+            fetch_raw_callback=raw_callback,
+        )
+
+        assert raw_callback.call_count == calls
+        if calls:
+            raw_callback.assert_called_with(
+                endpoint=AREndpoint.FETCH_DATA,
+                request='hook=nvram_dump("wgs.log","")',
+            )
+        assert result.get(STATS_KEY) == ("peer: KEY=" if calls else None)
 
     async def test_non_dict_response(self) -> None:
         """A non-dict response is returned untouched, no extra call."""
