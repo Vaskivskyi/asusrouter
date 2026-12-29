@@ -120,14 +120,6 @@ class TestHelpers:
 
         assert translate._rate(value) == expected
 
-    def test_since_ts(self) -> None:
-        """Unix timestamp converts to a datetime; 0 -> None."""
-
-        assert translate._since_ts("1700000000") == datetime(
-            2023, 11, 14, 22, 13, 20, tzinfo=UTC
-        )
-        assert translate._since_ts("0") is None
-
     def test_name_precedence(self) -> None:
         """NickName wins over name; empty across entries -> None."""
 
@@ -337,9 +329,8 @@ class TestBuildClients:
         assert conn.security is ARWiFiAuth.WPA2_PSK
         assert conn.guest is False
         assert conn.mlo is False
-        assert conn.connected_since == datetime(
-            2023, 11, 14, 22, 13, 20, tzinfo=UTC
-        )
+        # The last access time of the database is not the start
+        assert conn.connected_since is None
         assert len(conn.links) == 1
         link = conn.links[0]
         assert link.frequency is ARWiFiFrequency.FREQ_5G
@@ -452,7 +443,7 @@ class TestConnection:
 
     @patch("asusrouter.modules.clients.translate.datetime")
     def test_wireless_connect_time(self, mock_datetime: Any) -> None:
-        """Without a database stamp, wlConnectTime gives connected_since."""
+        """The live connection duration gives connected_since."""
 
         mock_datetime.now.return_value = datetime(2023, 8, 15, tzinfo=UTC)
 
@@ -461,6 +452,7 @@ class TestConnection:
         assert conn.connected_since == datetime(
             2023, 8, 14, 22, 30, tzinfo=UTC
         )
+        assert conn.duration == timedelta(hours=1, minutes=30)
 
     @pytest.mark.parametrize(
         "extra",

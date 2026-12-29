@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from asusrouter.modules.common.connection import ARConnectionType
 from asusrouter.modules.common.device import ARDeviceType
@@ -43,6 +43,8 @@ class ARClientConnection:
     sdn: ARNetworkType | None = None
     mlo: bool = False
     connected_since: datetime | None = None
+    # As the device counts it, can stand still while connected
+    duration: timedelta | None = None
     links: list[ARClientLink] = field(default_factory=list)
 
 
