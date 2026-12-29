@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 import re
 from typing import Any
@@ -94,6 +95,40 @@ _KEY_MAC = "mac"
 _KEY_RSSI = "rssi"
 _KEY_RX = "rx"
 _KEY_TX = "tx"
+
+# The main link of an MLO client comes first, as in the device UI
+_MLO_ORDER_DEFAULT = (
+    ARWiFiBand.BAND_6G1,
+    ARWiFiBand.BAND_5G1,
+    ARWiFiBand.BAND_5G2,
+    ARWiFiBand.BAND_2G1,
+)
+_MLO_ORDER_BT = (
+    ARWiFiBand.BAND_5G2,
+    ARWiFiBand.BAND_5G1,
+    ARWiFiBand.BAND_2G1,
+)
+_MLO_ORDER = {
+    "BQ16": (
+        ARWiFiBand.BAND_6G1,
+        ARWiFiBand.BAND_5G2,
+        ARWiFiBand.BAND_5G1,
+        ARWiFiBand.BAND_2G1,
+    ),
+    "BQ16_PRO": (
+        ARWiFiBand.BAND_6G1,
+        ARWiFiBand.BAND_5G1,
+        ARWiFiBand.BAND_6G2,
+        ARWiFiBand.BAND_2G1,
+    ),
+    "BT6": _MLO_ORDER_BT,
+    "BT8": _MLO_ORDER_BT,
+    "RT-BE95U": (
+        ARWiFiBand.BAND_5G1,
+        ARWiFiBand.BAND_6G1,
+        ARWiFiBand.BAND_2G1,
+    ),
+}
 
 # Per-band MLO MAC fields of a database entry: `mlo_<band tag>_mac`
 _MLO_MAC_PREFIX = "mlo_"
@@ -286,8 +321,9 @@ def _build_links(
     )
     mlo_links = live.get(_KEY_MLO_LINKS)
 
-    if mlo and isinstance(mlo_links, dict) and mlo_links:
-        return True, _mlo_live_links(mlo_links)
+    # Also sent without the flag, the client's own signal is 0 then
+    if isinstance(mlo_links, dict) and mlo_links:
+        return mlo, _mlo_live_links(mlo_links)
     if mlo and (links := _mlo_db_links(db)):
         return True, links
     return False, _single_link(live, db, dualband=dualband)
@@ -438,6 +474,22 @@ def rule_types(raw: Any) -> dict[MacAddress, ARParentalControlType]:
     return result
 
 
+def _sort_links(clients: Iterable[ARClient], model: str | None) -> None:
+    """Sort the links of every client, the main one first."""
+
+    order = _MLO_ORDER.get(model or "", _MLO_ORDER_DEFAULT)
+    rank = {band: index for index, band in enumerate(order)}
+    for client in clients:
+        if client.connection is not None:
+            client.connection.links.sort(
+                key=lambda link: (
+                    len(rank)
+                    if link.band is None
+                    else rank.get(link.band, len(rank))
+                )
+            )
+
+
 def build_clients(
     raw: Any, identity: ARDeviceIdentity | None
 ) -> dict[MacAddress, ARClient]:
@@ -469,4 +521,7 @@ def build_clients(
             clients[mac] = _build_client(
                 mac, {}, entry, router, dualband=dualband
             )
+    _sort_links(
+        clients.values(), identity.model if identity is not None else None
+    )
     return clients
