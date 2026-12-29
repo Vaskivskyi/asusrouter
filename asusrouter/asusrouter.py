@@ -755,13 +755,13 @@ class AsusRouter:
         if not data_state:
             return None
 
-        # Data refreshed by this call counts even when the call took longer
-        # than the cache time
-        threshold = self._cache_threshold
+        # Data fresh at the start or refreshed by this call counts, even when
+        # the call took longer than the cache time
+        oldest = started - self._cache_threshold
         result = {
             key: state.content
             for key, state in data_state.items()
-            if state.updated_since(started) or state.is_fresh(threshold)
+            if state.updated_since(oldest)
         }
         return result or None
 
