@@ -134,6 +134,15 @@ class TestHelpers:
         assert translate._is_mesh_node({"amesh_isRe": "0"}) is False
         assert translate._is_mesh_node({}) is False
 
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("-45", -45), ("0", None), ("", None), (None, None)],
+    )
+    def test_signal(self, value: str | None, expected: int | None) -> None:
+        """A zero signal is no measurement."""
+
+        assert translate._signal(value) == expected
+
     def test_is_aiboard(self) -> None:
         """IsAiBoard marks the AI board."""
 
