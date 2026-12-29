@@ -29,6 +29,7 @@ ARClientsSourceUniversal: ARClientsSource = ARClientsSource()
 _REQUEST = hook_request(
     ARHook.CLIENTLIST,
     ARHook.CLIENTLIST_DATABASE,
+    ARHook.ALLCLIENTLIST,
     ARNvramType.PARENTAL_CONTROL_MAC,
     ARNvramType.PARENTAL_CONTROL_TYPE,
 )

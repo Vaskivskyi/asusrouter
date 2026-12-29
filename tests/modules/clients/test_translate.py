@@ -241,6 +241,40 @@ class TestBuildClients:
 
         assert build_clients(raw, make_identity(mac=_ROUTER)) == {}
 
+    def test_mesh_associations(self) -> None:
+        """A wireless association wins over the bridge view of a client."""
+
+        identity = make_identity(mac=_ROUTER)
+        identity.update_aimesh(
+            ARAiMeshTopology(
+                nodes={
+                    MacAddress(mac): ARAiMeshNode(
+                        mac=MacAddress(mac), online=True
+                    )
+                    for mac in (_NODE, _ROUTER)
+                }
+            )
+        )
+        live = {"isOnline": "1", "isWL": "2", "rssi": "-82"}
+        raw: dict[str, Any] = {
+            "get_clientlist": {_C1: live, _C2: live, _C3: live},
+            "get_allclientlist": {
+                _ROUTER: {"wired_mac": {_C1: {}}, "5G": {_C2: {}}},
+                _NODE: {"5G": {_C1: {"rssi": "-43"}, _C2: {}, _C3: {}}},
+                _C1: {"2G": {_C1: {}}},
+            },
+        }
+        clients = build_clients(raw, identity)
+        for mac, parent, strength in (
+            (_C1, _NODE, -43),
+            (_C2, _ROUTER, -82),
+            (_C3, _NODE, -82),
+        ):
+            conn = clients[MacAddress(mac)].connection
+            assert conn is not None
+            assert conn.node == MacAddress(parent)
+            assert conn.links[0].rssi == strength
+
     def test_excludes_topology_node_without_flag(self) -> None:
         """A topology node is excluded even when its entry lacks the flag."""
 

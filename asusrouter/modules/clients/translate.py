@@ -442,10 +442,35 @@ def rule_types(raw: Any) -> dict[MacAddress, ARParentalControlType]:
     return result
 
 
+def _mesh_associations(
+    raw: dict[str, Any], identity: ARDeviceIdentity | None
+) -> dict[MacAddress, tuple[MacAddress, int | None]]:
+    """Index unambiguous wireless associations on online AiMesh devices."""
+
+    result: dict[MacAddress, tuple[MacAddress, int | None]] = {}
+    if identity is None:
+        return result
+
+    ambiguous: set[MacAddress] = set()
+    for parent, bands in _entries(raw, ARHook.ALLCLIENTLIST).items():
+        node = identity.aimesh.get(parent)
+        if node is None or not node.online:
+            continue
+        # wired_mac includes the router's bridge view of satellite clients.
+        for band in ("2G", "5G", "5G1"):
+            for mac, info in _entries(bands, band).items():
+                if mac in result:
+                    ambiguous.add(mac)
+                result[mac] = parent, raw_to_int(info.get(_KEY_RSSI))
+    for mac in ambiguous:
+        del result[mac]
+    return result
+
+
 def build_clients(
     raw: Any, identity: ARDeviceIdentity | None
 ) -> dict[MacAddress, ARClient]:
-    """Build all clients from the two hook payloads, merged.
+    """Build all clients from the client hooks.
 
     `get_clientlist` is the primary (live) source; the database adds
     identity-only clients not present there. The router itself, AiMesh
@@ -461,6 +486,7 @@ def build_clients(
     live = _entries(raw, ARHook.CLIENTLIST)
     db = _entries(raw, ARHook.CLIENTLIST_DATABASE)
     excluded = _excluded(live, db, identity)
+    associations = _mesh_associations(raw, identity)
 
     clients: dict[MacAddress, ARClient] = {}
     for mac, entry in live.items():
@@ -468,6 +494,18 @@ def build_clients(
             clients[mac] = _build_client(
                 mac, entry, db.get(mac, {}), router, dualband=dualband
             )
+            connection = clients[mac].connection
+            if (
+                mac in associations
+                and connection is not None
+                and not connection.mlo
+                and connection.links
+                and not entry.get(_KEY_AMESH_PAP_MAC)
+            ):
+                parent, rssi = associations[mac]
+                connection.node = parent
+                if rssi is not None:
+                    connection.links[0].rssi = rssi
     for mac, entry in db.items():
         if mac not in excluded and mac not in clients:
             clients[mac] = _build_client(
