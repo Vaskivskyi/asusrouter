@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any, TypeVar, cast
 from unittest.mock import ANY, AsyncMock, Mock
@@ -807,42 +807,39 @@ class TestAsyncFetchData:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("updated", "is_fresh", "returned"),
-        [
-            (False, True, True),
-            (False, False, False),
-            (True, False, True),
-        ],
-        ids=["fresh", "stale", "refreshed-by-call"],
+        ("age", "returned"),
+        [(-1, True), (1, True), (3, False)],
+        ids=["refreshed-by-call", "fresh-at-start", "stale"],
     )
     async def test_filters_by_freshness(
         self,
         router: AsusRouter,
         source: ARDataSource,
         monkeypatch: pytest.MonkeyPatch,
-        updated: bool,
-        is_fresh: bool,
+        age: int,
         returned: bool,
     ) -> None:
-        """Returns states refreshed by the call or fresh; None otherwise."""
+        """Data counts by its age at the start, however long the call takes."""
+
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        clock = Mock(wraps=datetime)
+        clock.now.return_value = start
+        monkeypatch.setattr("asusrouter.asusrouter.datetime", clock)
 
         content = {"ok": 1}
-        fake_state = Mock()
-        fake_state.content = content
-        fake_state.updated_since = Mock(return_value=updated)
-        fake_state.is_fresh = Mock(return_value=is_fresh)
+        state = ARDataState(source=source)
+        state._content = content
+        state._last_update = start - timedelta(seconds=age)
 
+        monkeypatch.setattr(router, "_cache_threshold", timedelta(seconds=2))
         monkeypatch.setattr(
             router,
             "_async_get_data_state",
-            AsyncMock(return_value={source: fake_state}),
+            AsyncMock(return_value={source: state}),
         )
 
-        result = await router.async_fetch_data(
-            source, force=True, extra_kw="x"
-        )
+        result = await router.async_fetch_data(source)
 
-        fake_state.updated_since.assert_called_once_with(ANY)
         assert result == ({source: content} if returned else None)
 
     def _seed_identity(

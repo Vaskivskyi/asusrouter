@@ -2,6 +2,7 @@ name: Prepare release (reusable)
 
 # Brings a milestone onto `rc`: the repository files of `dev` in one commit,
 # then the pull requests of the milestone in the order they were merged.
+# A new minor release without a beta is all of `dev` instead.
 # `Cut release` is the next step. Called by `prepare-release.yml` in this and
 # the integration repository
 on:

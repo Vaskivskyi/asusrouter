@@ -120,14 +120,6 @@ class TestHelpers:
 
         assert translate._rate(value) == expected
 
-    def test_since_ts(self) -> None:
-        """Unix timestamp converts to a datetime; 0 -> None."""
-
-        assert translate._since_ts("1700000000") == datetime(
-            2023, 11, 14, 22, 13, 20, tzinfo=UTC
-        )
-        assert translate._since_ts("0") is None
-
     def test_name_precedence(self) -> None:
         """NickName wins over name; empty across entries -> None."""
 
@@ -141,6 +133,15 @@ class TestHelpers:
         assert translate._is_mesh_node({"amesh_isRe": "1"}) is True
         assert translate._is_mesh_node({"amesh_isRe": "0"}) is False
         assert translate._is_mesh_node({}) is False
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("-45", -45), ("0", None), ("", None), (None, None)],
+    )
+    def test_signal(self, value: str | None, expected: int | None) -> None:
+        """A zero signal is no measurement."""
+
+        assert translate._signal(value) == expected
 
     def test_is_aiboard(self) -> None:
         """IsAiBoard marks the AI board."""
@@ -337,9 +338,8 @@ class TestBuildClients:
         assert conn.security is ARWiFiAuth.WPA2_PSK
         assert conn.guest is False
         assert conn.mlo is False
-        assert conn.connected_since == datetime(
-            2023, 11, 14, 22, 13, 20, tzinfo=UTC
-        )
+        # The last access time of the database is not the start
+        assert conn.connected_since is None
         assert len(conn.links) == 1
         link = conn.links[0]
         assert link.frequency is ARWiFiFrequency.FREQ_5G
@@ -452,7 +452,7 @@ class TestConnection:
 
     @patch("asusrouter.modules.clients.translate.datetime")
     def test_wireless_connect_time(self, mock_datetime: Any) -> None:
-        """Without a database stamp, wlConnectTime gives connected_since."""
+        """The live connection duration gives connected_since."""
 
         mock_datetime.now.return_value = datetime(2023, 8, 15, tzinfo=UTC)
 
@@ -461,6 +461,7 @@ class TestConnection:
         assert conn.connected_since == datetime(
             2023, 8, 14, 22, 30, tzinfo=UTC
         )
+        assert conn.duration == timedelta(hours=1, minutes=30)
 
     @pytest.mark.parametrize(
         "extra",
@@ -525,6 +526,73 @@ class TestMLO:
         # Unmapped radio -> no band, unknown frequency
         assert conn.links[1].band is None
         assert conn.links[1].frequency is ARWiFiFrequency.UNKNOWN
+
+    @pytest.mark.parametrize(
+        ("model", "tags"),
+        [
+            (None, ["6G1", "5G1", "5G2", "2G", "6G2", "7G"]),
+            ("GT-BE98", ["6G1", "5G1", "5G2", "2G", "6G2", "7G"]),
+            ("BQ16", ["6G1", "5G2", "5G1", "2G", "6G2", "7G"]),
+            ("BQ16_PRO", ["6G1", "5G1", "6G2", "2G", "5G2", "7G"]),
+            ("BT6", ["5G2", "5G1", "2G", "6G1", "6G2", "7G"]),
+            ("BT8", ["5G2", "5G1", "2G", "6G1", "6G2", "7G"]),
+            ("RT-BE95U", ["5G1", "6G1", "2G", "5G2", "6G2", "7G"]),
+        ],
+    )
+    def test_mlo_links_order(self, model: str | None, tags: list[str]) -> None:
+        """The main link of the model comes first, unlisted bands last."""
+
+        raw = {
+            "get_clientlist": {
+                _C1: {
+                    "mac": _C1,
+                    "isOnline": "1",
+                    "isWL": "2",
+                    "mlo": "1",
+                    "mlo_links": {
+                        tag: {"mac": _C2}
+                        for tag in ("2G", "5G1", "5G2", "6G1", "6G2", "7G")
+                    },
+                }
+            }
+        }
+
+        conn = build_clients(raw, make_identity(mac=_ROUTER, model=model))[
+            MacAddress(_C1)
+        ].connection
+
+        assert conn is not None
+        assert [link.band for link in conn.links] == [
+            translate._tag_to_band(tag) for tag in tags
+        ]
+
+    def test_links_without_mlo_flag(self) -> None:
+        """The links are read without the flag, the client is not MLO."""
+
+        raw = {
+            "get_clientlist": {
+                _C1: {
+                    "mac": _C1,
+                    "isOnline": "1",
+                    "isWL": "4",
+                    "mlo": "0",
+                    "rssi": "0",
+                    "mlo_links": {
+                        "6G1": {"mac": _C2, "rssi": "-45", "mlo": "1"}
+                    },
+                }
+            }
+        }
+
+        conn = build_clients(raw, make_identity(mac=_ROUTER))[
+            MacAddress(_C1)
+        ].connection
+
+        assert conn is not None
+        assert conn.mlo is False
+        assert len(conn.links) == 1
+        assert conn.links[0].band is ARWiFiBand.BAND_6G1
+        assert conn.links[0].rssi == -45
 
     def test_offline_mlo_from_db_macs(self) -> None:
         """MLO without live links uses DB per-band MACs; junk is skipped."""

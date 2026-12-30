@@ -71,48 +71,18 @@ class TestActiveLink:
 
         assert active_link(ARClientConnection(links=[link])) is link
 
-    @pytest.mark.parametrize(
-        ("links", "expected"),
-        [
-            # The busiest link wins over the stronger one, as on the device
-            (
-                [
-                    ARClientLink(rssi=-63, tx_speed=1020.8),
-                    ARClientLink(rssi=-67, tx_speed=3629.6),
-                ],
-                1,
-            ),
-            (
-                [
-                    ARClientLink(rssi=-70, tx_speed=100.0),
-                    ARClientLink(rssi=-60, tx_speed=100.0),
-                ],
-                1,
-            ),
-            (
-                [
-                    ARClientLink(rssi=-40),
-                    ARClientLink(rssi=-80, tx_speed=0.0),
-                ],
-                1,
-            ),
-            (
-                [
-                    ARClientLink(rssi=-90, tx_speed=50.0),
-                    ARClientLink(tx_speed=50.0),
-                ],
-                0,
-            ),
-            ([ARClientLink(), ARClientLink()], 0),
-        ],
-        ids=["rate", "rssi_tiebreak", "no_rate", "no_rssi", "tie"],
-    )
-    def test_mlo_pick(self, links: list[ARClientLink], expected: int) -> None:
-        """MLO: the highest rate wins, then the strongest signal."""
+    def test_mlo_first_link(self) -> None:
+        """MLO: the first link wins, even over a faster one."""
 
-        connection = ARClientConnection(mlo=True, links=links)
+        links = [
+            ARClientLink(rssi=-53, tx_speed=1088.9),
+            ARClientLink(rssi=-48, tx_speed=2450.0),
+        ]
 
-        assert active_link(connection) is links[expected]
+        assert (
+            active_link(ARClientConnection(mlo=True, links=links))
+            is (links[0])
+        )
 
 
 _NODE = MacAddress.from_value("AA:BB:CC:00:00:01")
