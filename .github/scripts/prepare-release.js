@@ -63,6 +63,31 @@ const pick = ({ git, lines, ok }, sha) => {
   return [];
 };
 
+// A new minor release is all of `dev`, once a beta is out only fixes are added
+const takesDev = ({ lines }, version) => {
+  const betas = lines('tag', '-l', `${version}*`).filter((tag) => /^(a|b|rc)\d+$/.test(tag.slice(version.length)));
+  return milestones.parse(version)[2] === 0 && !betas.length;
+};
+
+// Reasons why `rc` cannot be replaced by `dev`
+const resetProblems = ({ lines }, { start, version, pulls }) => {
+  const problems = [];
+  if (!lines('tag', '--contains', start).length) {
+    problems.push(`rc head ${start} is in no released tag, its commits would be lost`);
+  }
+  const target = milestones.parse(version);
+  const later = pulls.filter((p) => {
+    const parsed = milestones.parse(p.milestone);
+    return parsed && milestones.compare(parsed, target) > 0;
+  });
+  if (later.length) {
+    problems.push(`dev has pull requests of a later milestone: ${later.map((p) => `#${p.number}`).join(', ')}`);
+  }
+  return problems;
+};
+
+const isRoutine = (pull) => pull.bot || pull.repositoryOnly;
+
 const link = (pull) => `#${pull.number} ${pull.title}`;
 
 const section = (title, entries) => (entries.length ? [`### ${title}`, '', ...entries.map((e) => `- ${e}`), ''] : []);
@@ -72,7 +97,7 @@ const folded = (title, entries) =>
     ? [`<details><summary>${title} (${entries.length})</summary>`, '', ...entries.map((e) => `- ${e}`), '', '</details>', '']
     : [];
 
-// Brings the content of a milestone onto `rc`. Pushes only when complete
+// Brings the content of a release onto `rc`. Pushes only when complete
 const prepareRelease = async ({ github, context, core, version, dryRun, cwd }) => {
   const repo = context.repo;
   const tools = createGit(cwd);
@@ -124,10 +149,13 @@ const prepareRelease = async ({ github, context, core, version, dryRun, cwd }) =
   }
 
   const start = git('rev-parse', 'HEAD');
-  const synced = syncRepositoryFiles(tools);
+  const whole = takesDev(tools, version);
+  const problems = whole ? resetProblems(tools, { start, version, pulls }) : [];
+  if (whole) git('reset', '-q', '--hard', 'origin/dev');
+  const synced = whole ? [] : syncRepositoryFiles(tools);
   const picked = [];
   let failed = null;
-  for (const pull of wanted) {
+  for (const pull of whole ? [] : wanted) {
     // Its files came with the sync
     if (pull.repositoryOnly) {
       picked.push(pull);
@@ -153,25 +181,29 @@ const prepareRelease = async ({ github, context, core, version, dryRun, cwd }) =
           ...section('Earlier changes of these files, not picked', failed.before.map((p) => `${link(p)} (${p.milestone || 'no milestone'})`)),
         ]
       : []),
+    ...section('Not possible, nothing is pushed', problems),
     ...section('Picked', picked.map(link)),
+    ...section('Taken from dev', whole ? pulls.filter((p) => !isRoutine(p)).map(link) : []),
+    ...folded('Taken from dev, by bots or repository files only', whole ? pulls.filter(isRoutine).map(link) : []),
     ...section('Merged, but not found on dev', lost.map(link)),
     ...section('Still open in the milestone', open.map(link)),
-    ...section('Not picked, no milestone', loose.filter((p) => !p.bot).map(link)),
-    ...folded('Not picked, by bots', loose.filter((p) => p.bot).map(link)),
-    `${synced.length} repository files taken from dev`,
+    ...section('Not picked, no milestone', whole ? [] : loose.filter((p) => !p.bot).map(link)),
+    ...folded('Not picked, by bots', whole ? [] : loose.filter((p) => p.bot).map(link)),
+    whole ? '`rc` is reset to `dev`' : `${synced.length} repository files taken from dev`,
     '',
   ].join('\n');
   core.info(summary);
   await core.summary.addRaw(summary).write();
 
   if (failed) throw new Error(`#${failed.pull.number} does not apply: ${failed.conflicts.join(', ')}`);
+  if (problems.length) throw new Error(problems.join('; '));
   if (lost.length) throw new Error(`Merged, but not found on dev: ${lost.map((i) => `#${i.number}`).join(', ')}`);
   if (git('rev-parse', 'HEAD') === start) {
     core.info('Nothing new for rc');
     return;
   }
   if (dryRun) return;
-  git('push', 'origin', 'HEAD:refs/heads/rc');
+  git('push', `--force-with-lease=refs/heads/rc:${start}`, 'origin', 'HEAD:refs/heads/rc');
   for (const { number } of picked) {
     await github.rest.issues.addLabels({ ...repo, issue_number: number, labels: [PICKED_LABEL] });
   }
