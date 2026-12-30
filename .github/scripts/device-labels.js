@@ -21,6 +21,8 @@ const PREFIX = 'device: ';
 const REGISTRY_FILE = { owner: 'Vaskivskyi', repo: 'docs-asusrouter', path: 'devices.json', ref: 'gh-pages' };
 const REGISTRY_URL = 'https://asusrouter.vaskivskyi.com/devices.json';
 const REVIEW = 'device-review';
+// GitHub asks for a second between writes
+const WRITE_DELAY = 1000;
 const UNKNOWN = 'device-unknown';
 
 const SPECIAL = {
@@ -324,6 +326,28 @@ const syncIssue = async ({ github, context, core, registry }) => {
   }
 };
 
+// A label for every registry device, so it can be set by hand
+const syncLabels = async ({ github, core, registry, repo }) => {
+  const labels = await github.paginate(github.rest.issues.listLabelsForRepo, { ...repo, per_page: 100 });
+  // Label names ignore case
+  const byLower = new Map(labels.map((label) => [label.name.toLowerCase(), label]));
+  for (const device of registry.devices) {
+    const name = labelOf(device);
+    const style = labelStyle(device);
+    const label = byLower.get(name.toLowerCase());
+    if (!label) {
+      core.info(`${repo.repo}: create ${name}`);
+      await github.rest.issues.createLabel({ ...repo, name, ...style });
+    } else if (label.name !== name || label.color !== style.color || (label.description || '') !== style.description) {
+      core.info(`${repo.repo}: update ${label.name}`);
+      await github.rest.issues.updateLabel({ ...repo, name: label.name, new_name: name, ...style });
+    } else {
+      continue;
+    }
+    await new Promise((resolve) => setTimeout(resolve, WRITE_DELAY));
+  }
+};
+
 const unknownText = (unknown) =>
   [
     MARKER,
@@ -346,4 +370,5 @@ module.exports = {
   relabelAll,
   section,
   syncIssue,
+  syncLabels,
 };

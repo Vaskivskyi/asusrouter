@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 import re
 from typing import Any
@@ -83,7 +84,6 @@ _KEY_WL_AUTH = "wlAuth"
 _KEY_WL_CONNECT_TIME = "wlConnectTime"
 
 # Fields read from a database entry
-_KEY_CONN_TS = "conn_ts"
 _KEY_MLO_ALL_MAC = "mlo_all_mac"
 _KEY_OS_TYPE = "os_type"
 _KEY_VENDOR_CLASS = "vendorclass"
@@ -95,6 +95,40 @@ _KEY_MAC = "mac"
 _KEY_RSSI = "rssi"
 _KEY_RX = "rx"
 _KEY_TX = "tx"
+
+# The main link of an MLO client comes first, as in the device UI
+_MLO_ORDER_DEFAULT = (
+    ARWiFiBand.BAND_6G1,
+    ARWiFiBand.BAND_5G1,
+    ARWiFiBand.BAND_5G2,
+    ARWiFiBand.BAND_2G1,
+)
+_MLO_ORDER_BT = (
+    ARWiFiBand.BAND_5G2,
+    ARWiFiBand.BAND_5G1,
+    ARWiFiBand.BAND_2G1,
+)
+_MLO_ORDER = {
+    "BQ16": (
+        ARWiFiBand.BAND_6G1,
+        ARWiFiBand.BAND_5G2,
+        ARWiFiBand.BAND_5G1,
+        ARWiFiBand.BAND_2G1,
+    ),
+    "BQ16_PRO": (
+        ARWiFiBand.BAND_6G1,
+        ARWiFiBand.BAND_5G1,
+        ARWiFiBand.BAND_6G2,
+        ARWiFiBand.BAND_2G1,
+    ),
+    "BT6": _MLO_ORDER_BT,
+    "BT8": _MLO_ORDER_BT,
+    "RT-BE95U": (
+        ARWiFiBand.BAND_5G1,
+        ARWiFiBand.BAND_6G1,
+        ARWiFiBand.BAND_2G1,
+    ),
+}
 
 # Per-band MLO MAC fields of a database entry: `mlo_<band tag>_mac`
 _MLO_MAC_PREFIX = "mlo_"
@@ -113,11 +147,11 @@ def _rate(value: Any) -> float | None:
     return _read_mbps(value) if raw_to_str(value) is not None else None
 
 
-def _since_ts(value: Any) -> datetime | None:
-    """Convert a unix connection timestamp to a datetime."""
+def _signal(value: Any) -> int | None:
+    """Read a signal strength in dBm, or None when the router has none."""
 
-    ts = raw_to_int(value)
-    return datetime.fromtimestamp(ts, UTC) if ts else None
+    # 0 is sent without a measurement, e.g. while the client roams
+    return raw_to_int(value) or None
 
 
 def _uptime_timedelta(value: str) -> timedelta:
@@ -132,25 +166,25 @@ def _uptime_timedelta(value: str) -> timedelta:
         return timedelta()
 
 
+def _since_duration(duration: timedelta) -> datetime:
+    """Convert a connection duration to its start."""
+
+    return datetime.now(UTC).replace(microsecond=0) - duration
+
+
 def _since_delta(value: Any) -> datetime | None:
     """Convert a `HH:MM:SS` connection duration to a datetime."""
 
     text = raw_to_str(value)
-    if not text:
-        return None
-
-    now = datetime.now(UTC).replace(microsecond=0)
-    return now - _uptime_timedelta(text)
+    return _since_duration(_uptime_timedelta(text)) if text else None
 
 
-def _wireless_since(live: dict[str, Any]) -> datetime | None:
+def _wireless_duration(live: dict[str, Any]) -> timedelta | None:
     """Read the live wireless connection duration, if reported."""
 
     # `00:00:00` is also the value for clients without wireless data
     text = raw_to_str(live.get(_KEY_WL_CONNECT_TIME))
-    if not text or not _uptime_timedelta(text):
-        return None
-    return _since_delta(text)
+    return (_uptime_timedelta(text) or None) if text else None
 
 
 def _band_frequency(band: ARWiFiBand) -> ARWiFiFrequency:
@@ -207,7 +241,7 @@ def _mlo_live_links(mlo_links: dict[str, Any]) -> list[ARClientLink]:
                 ),
                 band=band,
                 mac=MacAddress.from_value_safe(info.get(_KEY_MAC)),
-                rssi=raw_to_int(info.get(_KEY_RSSI)),
+                rssi=_signal(info.get(_KEY_RSSI)),
                 rx_speed=_rate(info.get(_KEY_RX)),
                 tx_speed=_rate(info.get(_KEY_TX)),
                 connected_since=_since_delta(info.get(_KEY_CONN_TIME)),
@@ -275,7 +309,7 @@ def _single_link(
         ARClientLink(
             frequency=frequency,
             band=band,
-            rssi=raw_to_int(live.get(_KEY_RSSI)),
+            rssi=_signal(live.get(_KEY_RSSI)),
             rx_speed=_rate(live.get(_KEY_CUR_RX)),
             tx_speed=_rate(live.get(_KEY_CUR_TX)),
         )
@@ -294,8 +328,9 @@ def _build_links(
     )
     mlo_links = live.get(_KEY_MLO_LINKS)
 
-    if mlo and isinstance(mlo_links, dict) and mlo_links:
-        return True, _mlo_live_links(mlo_links)
+    # Also sent without the flag, the client's own signal is 0 then
+    if isinstance(mlo_links, dict) and mlo_links:
+        return mlo, _mlo_live_links(mlo_links)
     if mlo and (links := _mlo_db_links(db)):
         return True, links
     return False, _single_link(live, db, dualband=dualband)
@@ -314,6 +349,9 @@ def _build_connection(
     mlo, links = (
         (False, []) if wired else _build_links(live, db, dualband=dualband)
     )
+
+    # The database `conn_ts` is the last access time, not the start
+    duration = None if wired else _wireless_duration(live)
 
     sdn_raw = raw_to_str(live.get(_KEY_SDN_TYPE))
     sdn = ARNetworkType.from_value(sdn_raw) if sdn_raw else None
@@ -341,9 +379,10 @@ def _build_connection(
         guest=guest,
         sdn=sdn,
         mlo=mlo,
-        # The database stamp first, else the live wireless duration
-        connected_since=_since_ts(db.get(_KEY_CONN_TS))
-        or (None if wired else _wireless_since(live)),
+        connected_since=(
+            None if duration is None else _since_duration(duration)
+        ),
+        duration=duration,
         links=links,
     )
 
@@ -442,6 +481,22 @@ def rule_types(raw: Any) -> dict[MacAddress, ARParentalControlType]:
     return result
 
 
+def _sort_links(clients: Iterable[ARClient], model: str | None) -> None:
+    """Sort the links of every client, the main one first."""
+
+    order = _MLO_ORDER.get(model or "", _MLO_ORDER_DEFAULT)
+    rank = {band: index for index, band in enumerate(order)}
+    for client in clients:
+        if client.connection is not None:
+            client.connection.links.sort(
+                key=lambda link: (
+                    len(rank)
+                    if link.band is None
+                    else rank.get(link.band, len(rank))
+                )
+            )
+
+
 def build_clients(
     raw: Any, identity: ARDeviceIdentity | None
 ) -> dict[MacAddress, ARClient]:
@@ -473,4 +528,7 @@ def build_clients(
             clients[mac] = _build_client(
                 mac, {}, entry, router, dualband=dualband
             )
+    _sort_links(
+        clients.values(), identity.model if identity is not None else None
+    )
     return clients
