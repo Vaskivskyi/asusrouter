@@ -102,8 +102,8 @@ jobs:
           pull-request-number: ${{ steps.create-pr.outputs.pull-request-number }}
           merge-method: squash
 
-  recheck-issues:
-    name: Recheck issue labels
+  issue-labels:
+    name: Update issue labels
     runs-on: ubuntu-latest
 
     steps:
@@ -122,7 +122,7 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
-      - name: Recheck issues without a known device
+      - name: Create device labels and recheck issues without a known device
         uses: actions/github-script@v9
         with:
           github-token: ${{ steps.app_token.outputs.token }}
@@ -131,5 +131,6 @@ jobs:
             const registry = await labels.Registry.loadFresh(github);
             for (const name of ['asusrouter', 'ha-asusrouter']) {
               const repo = { owner: context.repo.owner, repo: name };
+              await labels.syncLabels({ github, core, registry, repo });
               await labels.recheckIssues({ github, core, registry, repo });
             }
