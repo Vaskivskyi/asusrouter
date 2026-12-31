@@ -45,7 +45,8 @@ class TestARCsiMotionDetector:
 
         results = _run(ARCsiMotionDetector(MAC), _quiet, 0, 10)
 
-        assert 9 <= len(results) <= 10
+        # The first one needs a full window
+        assert 6 <= len(results) <= 7
         assert not any(result.motion for result in results)
 
     def test_two_kinds_of_packets(self) -> None:
@@ -129,6 +130,19 @@ class TestARCsiMotionDetector:
         )
 
         assert not results
+
+    def test_start_with_another_kind(self) -> None:
+        """A packet without another of its kind is not motion."""
+
+        def start(time: float) -> bytes:
+            return packet([wave(3 if time in (0, 100) else 0)] * ANTENNAS)
+
+        detector = ARCsiMotionDetector(MAC)
+        # Every start and every gap in the data begins a new window
+        for begin in (0, 100):
+            results = _run(detector, start, begin, 10)
+            assert results
+            assert not any(result.motion for result in results)
 
     def test_gap(self) -> None:
         """Packets before a gap are not compared."""
