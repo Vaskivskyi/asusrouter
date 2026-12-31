@@ -30,6 +30,7 @@ class ARCsiMotionDetector:
         self._shapes: deque[tuple[float, ARCsiShape]] = deque()
         self._last_motion: float | None = None
         self._last_result: float | None = None
+        self._window_start = 0.0
 
     def _get_threshold(self) -> float:
         """Get the set threshold or the one for the quiet level."""
@@ -73,9 +74,14 @@ class ARCsiMotionDetector:
         if change is None:
             return None
 
-        self._changes.append((time, change))
-        while time - self._changes[0][0] > config.window:
+        while self._changes and time - self._changes[0][0] > config.window:
             self._changes.popleft()
+        if not self._changes:
+            self._window_start = time
+        self._changes.append((time, change))
+        # The first packets can have nothing of their kind to compare with
+        if time - self._window_start < config.window:
+            return None
 
         if (
             self._last_result is not None
