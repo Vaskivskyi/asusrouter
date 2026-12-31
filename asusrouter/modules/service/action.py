@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 import json
 from typing import TYPE_CHECKING, Any
 
+from asusrouter.const import UNKNOWN_MEMBER_STR
 from asusrouter.modules.action import ARAction
 from asusrouter.modules.common.command import (
     RC_SERVICE_KEY,
@@ -17,6 +19,7 @@ from asusrouter.modules.common.status import MODIFY_KEY
 from asusrouter.modules.endpoint import AREndpoint, build_push_request
 from asusrouter.registry import ARCallableRegistry as ARCallReg
 from asusrouter.tools.converters.raw import raw_to_bool, raw_to_int
+from asusrouter.tools.enum import FromStrMixin
 from asusrouter.tools.types import ARCallbackType
 
 if TYPE_CHECKING:
@@ -71,6 +74,15 @@ def _service_names(
     return ";".join(str(service) for service in _as_list(services))
 
 
+class ARServiceError(FromStrMixin, StrEnum):
+    """Why a run was refused before anything was sent."""
+
+    UNKNOWN = UNKNOWN_MEMBER_STR
+
+    # The radio carries the connection of an AiMesh node
+    RADIO_IN_USE = "radio_in_use"
+
+
 @dataclass
 class ARServiceResult:
     """The outcome of a service run."""
@@ -78,6 +90,7 @@ class ARServiceResult:
     success: bool
     needed_time: int | None = None
     last_id: int | None = None
+    error: ARServiceError | None = None
 
     def __bool__(self) -> bool:
         """Truthy when the run succeeded."""

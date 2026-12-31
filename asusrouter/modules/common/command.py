@@ -9,7 +9,9 @@ from asusrouter.tools.enum import FromStrMixin
 
 # Keys of the apply/command request body
 ACTION_MODE_KEY = "action_mode"
+CONFIG_KEY = "config"
 DEVICE_LIST_KEY = "device_list"
+NODE_MAC_KEY = "re_mac"
 RC_SERVICE_KEY = "rc_service"
 
 

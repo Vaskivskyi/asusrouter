@@ -3,26 +3,41 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from asusrouter.modules.aimesh.action import ARAiMeshAction, run_action
+from asusrouter.modules.aimesh.action import (
+    ARAiMeshAction,
+    ARAiMeshRadioAction,
+    run_action,
+    run_radio_action,
+)
 from asusrouter.modules.aimesh.enums import (
     ARAiMeshCapability,
     ARAiMeshCommand,
     ARAiMeshFeature,
+    ARAiMeshMedium,
     ARAiMeshRole,
 )
 from asusrouter.modules.aimesh.source import ARAiMeshSourceUniversal
-from asusrouter.modules.aimesh.topology import ARAiMeshNode, ARAiMeshTopology
+from asusrouter.modules.aimesh.topology import (
+    ARAiMeshBackhaul,
+    ARAiMeshNode,
+    ARAiMeshRadio,
+    ARAiMeshTopology,
+)
 from asusrouter.modules.common.command import (
     ACTION_MODE_KEY,
+    CONFIG_KEY,
     DEVICE_LIST_KEY,
+    NODE_MAC_KEY,
     ARActionMode,
 )
 from asusrouter.modules.device.identity import ARDeviceIdentity
+from asusrouter.modules.service import ARServiceError, ARServiceResult
 from asusrouter.modules.support.flag import ARSupportType
+from asusrouter.modules.wifi import ARWiFiBand
 from asusrouter.tools.identifiers import MacAddress
 from tests.helpers import make_identity, pushed_payload
 
@@ -335,3 +350,184 @@ class TestRunAction:
 
         assert result.success is True
         callback.assert_awaited_once()
+
+
+_2G = ARWiFiBand.BAND_2G1
+_5G = ARWiFiBand.BAND_5G1
+
+
+def _radio_mesh(state: bool = True, **changes: Any) -> ARAiMeshTopology:
+    """Build a mesh with a node connected over 5 GHz."""
+
+    node = ARAiMeshNode(
+        mac=_NODE_1,
+        **{
+            "role": ARAiMeshRole.NODE,
+            "online": True,
+            "features": frozenset(
+                {ARAiMeshFeature.WIFI_RADIO_0, ARAiMeshFeature.WIFI_RADIO_1}
+            ),
+            "backhaul": ARAiMeshBackhaul(
+                medium=ARAiMeshMedium.WIRELESS, band=_5G
+            ),
+            "radios": {
+                band: ARAiMeshRadio(band=band, unit=unit, state=state)
+                for unit, band in enumerate((_2G, _5G))
+            },
+        }
+        | changes,
+    )
+    return ARAiMeshTopology(nodes={node.mac: node})
+
+
+async def _run_radio(
+    action: ARAiMeshRadioAction,
+    *reads: Any,
+    response: Any = "",
+    identity: ARDeviceIdentity | None = None,
+) -> tuple[ARServiceResult, AsyncMock, AsyncMock, AsyncMock]:
+    """Run the action, return the result, poster, reads and expiry."""
+
+    poster = AsyncMock(return_value=response)
+    data = AsyncMock(
+        side_effect=[{ARAiMeshSourceUniversal: read} for read in reads]
+    )
+    expire = AsyncMock()
+    with patch("asusrouter.tools.poll.asyncio.sleep", AsyncMock()):
+        result = await run_radio_action(
+            AsyncMock(),
+            action,
+            fetch_data_callback=data,
+            fetch_raw_callback=poster,
+            expire_callback=expire,
+            identity=identity or _identity(),
+        )
+    return result, poster, data, expire
+
+
+class TestRunRadioAction:
+    """Tests for run_radio_action."""
+
+    def test_equal(self) -> None:
+        """Same radio and state are equal."""
+
+        one = ARAiMeshRadioAction(node=_NODE_1, band=_2G, state=True)
+        two = ARAiMeshRadioAction(node=_NODE_1, band=_2G, state=True)
+        other = ARAiMeshRadioAction(node=_NODE_1, band=_2G, state=False)
+
+        assert one == two
+        assert one != other
+
+    @pytest.mark.parametrize(
+        ("band", "state", "config"),
+        [
+            (_2G, False, '{"wl0_radio":0}'),
+            (_2G, True, '{"wl0_radio":1}'),
+            # Turning on is safe for the radio in use as well
+            (_5G, True, '{"wl1_radio":1}'),
+        ],
+    )
+    async def test_sends(
+        self, band: ARWiFiBand, state: bool, config: str
+    ) -> None:
+        """The setting is sent to the node, then its new state awaited."""
+
+        result, poster, data, expire = await _run_radio(
+            ARAiMeshRadioAction(node=_NODE_1, band=band, state=state),
+            _radio_mesh(not state),
+            _radio_mesh(not state),
+            _radio_mesh(state),
+        )
+
+        assert result.success is True
+        assert pushed_payload(poster) == {
+            ACTION_MODE_KEY: ARActionMode.AIMESH_NODE_CONFIG_CHANGE,
+            NODE_MAC_KEY: _NODE_1.as_asus(),
+            CONFIG_KEY: config,
+        }
+        assert data.await_count == 3
+        expire.assert_awaited_once()
+
+    async def test_state_not_reported(self) -> None:
+        """A sent setting is a success, even when not reported in time."""
+
+        result, _, data, _ = await _run_radio(
+            ARAiMeshRadioAction(node=_NODE_1, band=_2G, state=False),
+            _radio_mesh(),
+            *([None, ARAiMeshTopology()] + [_radio_mesh()] * 3),
+        )
+
+        assert result.success is True
+        assert data.await_count == 6
+
+    async def test_refuses_radio_in_use(self) -> None:
+        """The radio connecting the node stays on."""
+
+        result, poster, _, _ = await _run_radio(
+            ARAiMeshRadioAction(node=_NODE_1, band=_5G, state=False),
+            _radio_mesh(),
+        )
+
+        assert result.success is False
+        assert result.error is ARServiceError.RADIO_IN_USE
+        poster.assert_not_awaited()
+
+    async def test_wired_node(self) -> None:
+        """Every radio of a wired node can be turned off."""
+
+        wired = ARAiMeshBackhaul(medium=ARAiMeshMedium.WIRED)
+        result, poster, _, _ = await _run_radio(
+            ARAiMeshRadioAction(node=_NODE_1, band=_5G, state=False),
+            _radio_mesh(backhaul=wired),
+            _radio_mesh(state=False, backhaul=wired),
+        )
+
+        assert result.success is True
+        poster.assert_awaited_once()
+
+    @pytest.mark.parametrize(
+        "topology",
+        [
+            None,
+            ARAiMeshTopology(),
+            _radio_mesh(online=False),
+            _radio_mesh(features=frozenset()),
+            _radio_mesh(role=ARAiMeshRole.ROUTER),
+        ],
+        ids=["unread", "no_node", "offline", "no_feature", "router"],
+    )
+    async def test_refuses_node(self, topology: Any) -> None:
+        """Only an online node able to switch the radio is sent."""
+
+        result, poster, _, _ = await _run_radio(
+            ARAiMeshRadioAction(node=_NODE_1, band=_2G, state=True), topology
+        )
+
+        assert result.success is False
+        assert result.error is None
+        poster.assert_not_awaited()
+
+    async def test_refuses_not_router(self) -> None:
+        """Only the AiMesh router can send a setting to a node."""
+
+        result, poster, data, _ = await _run_radio(
+            ARAiMeshRadioAction(node=_NODE_1, band=_2G, state=True),
+            identity=_identity(router=False),
+        )
+
+        assert result.success is False
+        data.assert_not_awaited()
+        poster.assert_not_awaited()
+
+    async def test_failed_post(self) -> None:
+        """A failed post fails and waits for nothing."""
+
+        result, _, data, expire = await _run_radio(
+            ARAiMeshRadioAction(node=_NODE_1, band=_2G, state=True),
+            _radio_mesh(state=False),
+            response=None,
+        )
+
+        assert result.success is False
+        data.assert_awaited_once()
+        expire.assert_not_awaited()

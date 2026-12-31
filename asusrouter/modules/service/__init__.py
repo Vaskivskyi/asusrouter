@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from asusrouter.modules.service.action import (
     ARServiceAction,
+    ARServiceError,
     ARServiceInput,
     ARServiceResult,
     async_run_service,
@@ -14,6 +15,7 @@ from asusrouter.modules.service.action import (
 
 __all__ = [
     "ARServiceAction",
+    "ARServiceError",
     "ARServiceInput",
     "ARServiceResult",
     "async_run_service",
