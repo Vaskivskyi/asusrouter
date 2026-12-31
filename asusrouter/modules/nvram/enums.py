@@ -53,6 +53,14 @@ class ARNvramType(ARDataType):
     AI_RESCUE_TIME = "ai_rescue_ts"
     AI_STATUS = "ai_prog_status"
 
+    # CSI
+    CSI_ENABLE = "csi_enable"
+    CSI_HOST = "csi_dst_ip_addr"
+    CSI_INTERFACE = "csi_ifname"
+    CSI_MAC = "csi_sta_mac"
+    CSI_PORT = "csi_dst_udp_port"
+    CSI_RADIO = "csi_netlink_id"
+
     # DDNS
     DDNS_HOSTNAME = "ddns_hostname_x"
     DDNS_HOSTNAME_OLD = "ddns_hostname_old"
@@ -438,6 +446,7 @@ class ARNvramIndexType(FromStrMixin, StrEnum):
     WL_EXPIRE = "wl{}_expire"
     WL_EXPIRE_TMP = "wl{}_expire_tmp"
     WL_HWADDR = "wl{}_hwaddr"
+    WL_IFNAME = "wl{}_ifname"
     WL_LANACCESS = "wl{}_lanaccess"
     WL_MACLIST = "wl{}_maclist"
     WL_MACLIST_X = "wl{}_maclist_x"

@@ -81,6 +81,10 @@ class ARService(FromStrMixin, StrEnum):
     # Cloud
     CLOUDSYNC_RESTART = "restart_cloudsync"
 
+    # CSI
+    CSI_START = "start_csi_monitor"
+    CSI_STOP = "stop_csi_monitor"
+
     # DDNS
     DDNS_CLIENT = "ddnsclient"  # not an rc service, ignored
     DDNS_LE_RESTART = "restart_ddns_le"  # DDNS restart incl. Let's Encrypt
