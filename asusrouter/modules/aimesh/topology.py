@@ -121,6 +121,15 @@ _BAND_STA: dict[ARWiFiBand, str] = {
     ARWiFiBand.BAND_6G2: "6g",
 }
 
+# wifi band -> feature of a node which can switch its radio
+_BAND_FEATURE: dict[ARWiFiBand, ARAiMeshFeature] = {
+    ARWiFiBand.BAND_2G1: ARAiMeshFeature.WIFI_RADIO_0,
+    ARWiFiBand.BAND_5G1: ARAiMeshFeature.WIFI_RADIO_1,
+    ARWiFiBand.BAND_5G2: ARAiMeshFeature.WIFI_RADIO_2,
+    ARWiFiBand.BAND_6G1: ARAiMeshFeature.WIFI_RADIO_3,
+    ARWiFiBand.BAND_6G2: ARAiMeshFeature.WIFI_RADIO_4,
+}
+
 # band_info index -> ap field suffix
 _BAND_INFO_SUFFIX: dict[str, str] = {
     "0": "2g",
@@ -397,6 +406,20 @@ class ARAiMeshBackhaul:
     link_rate: ARPortSpeed = ARPortSpeed.UNKNOWN
 
 
+def _uses_band(backhaul: ARAiMeshBackhaul, band: ARWiFiBand) -> bool:
+    """Whether the backhaul can run over the frequency of the band."""
+
+    # The links of an MLO backhaul are not reported
+    if backhaul.medium is ARAiMeshMedium.MLO:
+        return True
+    if backhaul.medium is not ARAiMeshMedium.WIRELESS:
+        return False
+    # Which of two radios of a frequency is used is not always known
+    return backhaul.band is None or _BAND_STA.get(
+        backhaul.band
+    ) == _BAND_STA.get(band)
+
+
 def _parent_wired(
     raw: dict[str, Any], nodes: list[dict[str, Any]]
 ) -> MacAddress | None:
@@ -548,6 +571,27 @@ class ARAiMeshNode:
         return (
             self.firmware_available if self.firmware_update else self.firmware
         )
+
+    def can_switch_radio(self, band: ARWiFiBand) -> bool:
+        """Whether the router can switch the radio, even of an offline node."""
+
+        return (
+            self.role is ARAiMeshRole.NODE
+            and _BAND_FEATURE.get(band) in self.features
+        )
+
+    def get_switchable_radio(self, band: ARWiFiBand) -> ARAiMeshRadio | None:
+        """Get the radio the router can switch, None while not reported."""
+
+        radio = self.radios.get(band)
+        if (
+            radio is None
+            or radio.unit is None
+            or radio.state is None
+            or not self.can_switch_radio(band)
+        ):
+            return None
+        return radio
 
 
 def _config_flag(
@@ -758,6 +802,35 @@ class ARAiMeshTopology:
                 and (other.online or other.role is ARAiMeshRole.ROUTER)
             )
         )
+
+    def is_radio_in_use(self, mac: Any, band: ARWiFiBand) -> bool:
+        """Whether the radio of a node can carry an AiMesh connection."""
+
+        node = self.get(mac)
+        if node is None:
+            return False
+
+        # An online node with an unknown backhaul can depend on any radio
+        if node.online and (
+            node.backhaul is None or _uses_band(node.backhaul, band)
+        ):
+            return True
+        return any(
+            other.backhaul is not None
+            and _uses_band(other.backhaul, band)
+            and self._can_be_parent(node, other)
+            for other in self.nodes.values()
+            if other is not node and other.online
+        )
+
+    def _can_be_parent(self, node: ARAiMeshNode, other: ARAiMeshNode) -> bool:
+        """Whether the other node can be connected to the node."""
+
+        parent = self.parent(other.mac)
+        if parent is not None:
+            return parent is node
+        # An unresolved parent is always closer to the router
+        return other.level > node.level
 
     def macs(self) -> list[MacAddress]:
         """All node MACs (for `all nodes` discovery)."""

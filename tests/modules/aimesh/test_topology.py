@@ -12,6 +12,7 @@ from asusrouter.modules.aimesh.topology import (
     ARAiMeshBackhaul,
     ARAiMeshMedium,
     ARAiMeshNode,
+    ARAiMeshRadio,
     ARAiMeshRole,
     ARAiMeshTopology,
     ARAiMeshVif,
@@ -371,6 +372,20 @@ _OFFERED: dict[str, Any] = {
 }
 
 
+_2G = ARWiFiBand.BAND_2G1
+_5G1 = ARWiFiBand.BAND_5G1
+_5G2 = ARWiFiBand.BAND_5G2
+_BANDS = (_2G, _5G1, _5G2, ARWiFiBand.BAND_6G1)
+
+
+def _backhaul(
+    medium: ARAiMeshMedium, band: ARWiFiBand | None = None
+) -> ARAiMeshBackhaul:
+    """Build a backhaul."""
+
+    return ARAiMeshBackhaul(medium=medium, band=band)
+
+
 class TestTopologyHelpers:
     """Tests for the ARAiMeshTopology reconstruction helpers."""
 
@@ -420,6 +435,157 @@ class TestTopologyHelpers:
         )
 
         assert topo.is_only_update(node) is expected
+
+    @pytest.mark.parametrize(
+        ("band", "changes", "expected"),
+        [
+            (ARWiFiBand.BAND_2G1, {}, True),
+            # Known, but the node cannot switch it
+            (ARWiFiBand.BAND_5G1, {}, False),
+            (ARWiFiBand.BAND_6G1, {}, False),
+            (ARWiFiBand.BAND_2G1, {"role": ARAiMeshRole.ROUTER}, False),
+            (
+                ARWiFiBand.BAND_2G1,
+                {"radios": {_2G: ARAiMeshRadio(band=_2G, unit=0)}},
+                False,
+            ),
+            (
+                ARWiFiBand.BAND_2G1,
+                {"radios": {_2G: ARAiMeshRadio(band=_2G, state=True)}},
+                False,
+            ),
+        ],
+        ids=["yes", "no_feature", "no_radio", "router", "no_state", "no_unit"],
+    )
+    def test_get_switchable_radio(
+        self, band: ARWiFiBand, changes: dict[str, Any], expected: bool
+    ) -> None:
+        """A radio needs its feature, unit and state."""
+
+        node = ARAiMeshNode(
+            mac=MacAddress(_WL),
+            **{
+                "role": ARAiMeshRole.NODE,
+                "features": frozenset({ARAiMeshFeature.WIFI_RADIO_0}),
+                "radios": {
+                    item: ARAiMeshRadio(band=item, unit=unit, state=False)
+                    for unit, item in enumerate((_2G, ARWiFiBand.BAND_5G1))
+                },
+            }
+            | changes,
+        )
+
+        radio = node.get_switchable_radio(band)
+
+        assert radio is (node.radios[band] if expected else None)
+
+    @pytest.mark.parametrize(
+        ("band", "role", "expected"),
+        [
+            (_2G, ARAiMeshRole.NODE, True),
+            (_5G1, ARAiMeshRole.NODE, False),
+            (ARWiFiBand.UNKNOWN, ARAiMeshRole.NODE, False),
+            (_2G, ARAiMeshRole.ROUTER, False),
+        ],
+    )
+    def test_can_switch_radio(
+        self, band: ARWiFiBand, role: ARAiMeshRole, expected: bool
+    ) -> None:
+        """An offline node keeps its features, not its radios."""
+
+        node = ARAiMeshNode(
+            mac=MacAddress(_WL),
+            role=role,
+            features=frozenset({ARAiMeshFeature.WIFI_RADIO_0}),
+        )
+
+        assert node.can_switch_radio(band) is expected
+        assert node.get_switchable_radio(band) is None
+
+    @pytest.mark.parametrize(
+        ("backhaul", "used"),
+        [
+            (_backhaul(ARAiMeshMedium.WIRED), ()),
+            (_backhaul(ARAiMeshMedium.MOCA), ()),
+            (_backhaul(ARAiMeshMedium.WIRELESS, _2G), (_2G,)),
+            # Which of two radios of a frequency is used is not certain
+            (_backhaul(ARAiMeshMedium.WIRELESS, _5G2), (_5G1, _5G2)),
+            (_backhaul(ARAiMeshMedium.WIRELESS), _BANDS),
+            (_backhaul(ARAiMeshMedium.MLO), _BANDS),
+            (None, _BANDS),
+        ],
+        ids=["wired", "moca", "2g", "5g", "no_band", "mlo", "unknown"],
+    )
+    def test_is_radio_in_use(
+        self, backhaul: Any, used: tuple[ARWiFiBand, ...]
+    ) -> None:
+        """The radios a wireless backhaul can run over are in use."""
+
+        mac = MacAddress(_WL)
+        node = ARAiMeshNode(mac=mac, online=True, backhaul=backhaul)
+        topo = ARAiMeshTopology(nodes={mac: node})
+
+        assert [
+            band for band in _BANDS if topo.is_radio_in_use(mac, band)
+        ] == list(used)
+
+    def test_is_radio_in_use_unknown_node(self) -> None:
+        """An unknown node has no radios."""
+
+        assert not ARAiMeshTopology().is_radio_in_use(_WL, _2G)
+
+    @pytest.mark.parametrize(
+        ("child", "expected"),
+        [
+            ({}, True),
+            ({"online": False}, False),
+            ({"backhaul": None}, False),
+            ({"backhaul": _backhaul(ARAiMeshMedium.WIRED)}, False),
+            ({"backhaul": _backhaul(ARAiMeshMedium.WIRELESS, _2G)}, False),
+            # Connected to the router
+            ({"parent": _ROOT}, False),
+            # A parent not found is closer to the router
+            ({"parent": None, "level": 2}, True),
+            ({"parent": None, "level": 1}, False),
+        ],
+        ids=[
+            "child",
+            "offline",
+            "unknown",
+            "wired",
+            "other_band",
+            "other_parent",
+            "deeper",
+            "same_level",
+        ],
+    )
+    def test_is_radio_in_use_child(
+        self, child: dict[str, Any], expected: bool
+    ) -> None:
+        """A radio can carry the connection of a node behind it."""
+
+        root, mac, other = map(MacAddress, (_ROOT, _WIRED, _WL))
+        changes = dict(child)
+        backhaul = _backhaul(ARAiMeshMedium.WIRELESS, _5G1)
+        parent = changes.pop("parent", _WIRED)
+        backhaul.mac_parent = None if parent is None else MacAddress(parent)
+        topo = ARAiMeshTopology(
+            nodes={
+                root: ARAiMeshNode(mac=root, online=True),
+                mac: ARAiMeshNode(
+                    mac=mac,
+                    online=True,
+                    level=1,
+                    backhaul=_backhaul(ARAiMeshMedium.WIRED),
+                ),
+                other: ARAiMeshNode(
+                    mac=other,
+                    **{"online": True, "backhaul": backhaul} | changes,
+                ),
+            }
+        )
+
+        assert topo.is_radio_in_use(mac, _5G1) is expected
 
     @pytest.mark.parametrize(
         "changes",

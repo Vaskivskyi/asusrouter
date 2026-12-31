@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from asusrouter.modules.aimesh.action import ARAiMeshAction, run_action
+from asusrouter.modules.aimesh.action import (
+    ARAiMeshAction,
+    ARAiMeshRadioAction,
+    run_action,
+    run_radio_action,
+)
 from asusrouter.modules.aimesh.enums import (
     ARAiMeshCapability,
     ARAiMeshCommand,
@@ -43,6 +48,7 @@ __all__ = [
     "ARAiMeshOnboardingStatus",
     "ARAiMeshPort",
     "ARAiMeshRadio",
+    "ARAiMeshRadioAction",
     "ARAiMeshRole",
     "ARAiMeshSource",
     "ARAiMeshSourceUniversal",
@@ -50,6 +56,7 @@ __all__ = [
     "ARAiMeshVif",
     "fetch_state",
     "run_action",
+    "run_radio_action",
     "translate_onboarding_status",
     "translate_topology",
     "translate_state",
