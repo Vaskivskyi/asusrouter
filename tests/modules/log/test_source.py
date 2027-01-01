@@ -487,7 +487,9 @@ class TestYearAnchor:
     def test_host_year_without_a_device_clock(self) -> None:
         """With no device clock the host's year is the only anchor."""
 
-        result = translate_state(_log("Jul 21 15:08:01 kernel: boot"))
+        now = datetime.now().astimezone()
+
+        result = translate_state(_log(f"{now:%b %d %H:%M:%S} kernel: boot"))
 
         entry = result[ARLogField.ENTRY_LIST][0]
-        assert entry.timestamp.year == datetime.now(UTC).year
+        assert entry.timestamp.year == now.year
