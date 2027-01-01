@@ -9,3 +9,6 @@ contact_links:
   - name: Question
     url: https://github.com/Vaskivskyi/asusrouter/discussions/new?category=q-a
     about: Ask how to use the library in Discussions
+  - name: Discord
+    url: https://discord.gg/SepFHSj2nw
+    about: Get quick help with the library or chat with other users

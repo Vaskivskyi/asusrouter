@@ -9,7 +9,7 @@
 
 </div>
 
-[☕ Buy Me A Coffee](https://www.buymeacoffee.com/vaskivskyi) | [📖 Docs](https://asusrouter.vaskivskyi.com/library/) | [📑 Changelog](https://asusrouter.vaskivskyi.com/changelog/library/) | ⭐️ Star: [Library](https://github.com/Vaskivskyi/asusrouter) & [Integration](https://github.com/Vaskivskyi/ha-asusrouter)
+[☕ Buy Me A Coffee](https://www.buymeacoffee.com/vaskivskyi) | [📖 Docs](https://asusrouter.vaskivskyi.com/library/) | [📑 Changelog](https://asusrouter.vaskivskyi.com/changelog/library/) | [💬 Discord](https://discord.gg/SepFHSj2nw) | ⭐️ Star: [Library](https://github.com/Vaskivskyi/asusrouter) & [Integration](https://github.com/Vaskivskyi/ha-asusrouter)
 
 ## AsusRouter
 
@@ -143,7 +143,7 @@ AsusRouter supports virtually every ASUSWRT-powered device. The list below is ba
 
 ### Issues and pull requests
 
-If you have found an issue, open an [issue](https://github.com/Vaskivskyi/asusrouter/issues/new/choose). Feature ideas and questions are welcome in [Discussions](https://github.com/Vaskivskyi/asusrouter/discussions). [Pull requests](https://github.com/Vaskivskyi/asusrouter/pulls) are welcome as well
+If you have found an issue, open an [issue](https://github.com/Vaskivskyi/asusrouter/issues/new/choose). Feature ideas and questions are welcome in [Discussions](https://github.com/Vaskivskyi/asusrouter/discussions). For quick help or a chat, join the [Discord server](https://discord.gg/SepFHSj2nw). [Pull requests](https://github.com/Vaskivskyi/asusrouter/pulls) are welcome as well
 
 ### Other support
 
