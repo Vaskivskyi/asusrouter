@@ -11,6 +11,7 @@ from asusrouter.tools.readers.raw import (
     is_redirect_page,
     is_true_in_dict,
     read_json_content,
+    read_json_list,
 )
 from asusrouter.tools.security import ARSecurityLevel, Sensitive
 
@@ -204,3 +205,20 @@ def test_is_redirect_page(content: str | None, expected: bool) -> None:
     """A meta-refresh HTML bounce is detected, real content is not."""
 
     assert is_redirect_page(content) is expected
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ('[{"a": 1}]', [{"a": 1}]),
+        ("\t[1,\t2]\x00", [1, 2]),
+        ("[]", []),
+        ('{"a": 1}', []),
+        ("[1, 2", []),
+        ("", []),
+    ],
+)
+def test_read_json_list(content: str, expected: list[Any]) -> None:
+    """Only a valid array is read."""
+
+    assert read_json_list(content) == expected

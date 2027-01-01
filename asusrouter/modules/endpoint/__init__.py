@@ -16,6 +16,7 @@ from asusrouter.tools.enum import FromStrMixin
 from asusrouter.tools.readers import (
     read_js_variables,
     read_json_content,
+    read_json_list,
     read_netdev,
 )
 from asusrouter.tools.security import ARSecurityLevel
@@ -30,6 +31,8 @@ class AREndpoint(FromStrMixin, StrEnum):
     UNKNOWN = UNKNOWN_MEMBER_STR
 
     # Read endpoints
+    FETCH_AI_BOARD_APPS = "get_ai_docker_container.cgi"
+    FETCH_AI_BOARD_ASSISTANT = "ai_board_slm.cgi"
     FETCH_CLIENTS_UPDATE = "update_clients.asp"
     FETCH_DATA = "appGet.cgi"
     FETCH_DEVICEMAP = "ajax_status.xml"
@@ -107,6 +110,12 @@ _ENDPOINT_META: dict[AREndpoint, AREndpointMeta] = {
     AREndpoint.CHPASS: _RAW_POST_SENSITIVE_META,
     AREndpoint.DDNS_CLEAN: _GET_META,
     AREndpoint.DDNS_UNREGISTER: _GET_META,
+    AREndpoint.FETCH_AI_BOARD_APPS: _GET_META,
+    # The question is written by the user
+    AREndpoint.FETCH_AI_BOARD_ASSISTANT: AREndpointMeta(
+        request_type=RequestType.GET,
+        payload_sensitivity=ARSecurityLevel.UNSAFE,
+    ),
     AREndpoint.FETCH_DIAGNOSTICS_ACTIVE_CLIENT: _GET_META,
     AREndpoint.FETCH_DIAGNOSTICS_DATA: _GET_META,
     AREndpoint.FETCH_NETWORK: _GET_META,
@@ -133,6 +142,8 @@ _ENDPOINT_META: dict[AREndpoint, AREndpointMeta] = {
 # Endpoints that only read: repeating a request changes nothing on the device
 _READ_ENDPOINTS: frozenset[AREndpoint] = frozenset(
     {
+        AREndpoint.FETCH_AI_BOARD_APPS,
+        AREndpoint.FETCH_AI_BOARD_ASSISTANT,
         AREndpoint.FETCH_CLIENTS_UPDATE,
         AREndpoint.FETCH_DATA,
         AREndpoint.FETCH_DEVICEMAP,
@@ -205,6 +216,7 @@ def build_push_request(
 
 
 _ENDPOINT_READER: dict[AREndpoint, Callable[[str], Any]] = {
+    AREndpoint.FETCH_AI_BOARD_APPS: read_json_list,
     AREndpoint.FETCH_FIRMWARE_UPDATE: read_js_variables,
     AREndpoint.FETCH_ONBOARDING: read_js_variables,
     AREndpoint.FETCH_SYSINFO: read_js_variables,

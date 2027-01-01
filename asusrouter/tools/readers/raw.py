@@ -94,6 +94,16 @@ def read_json_content(content: str | None) -> dict[str, Any]:
         return {}
 
 
+def read_json_list(content: str) -> list[Any]:
+    """Get the content of a JSON array."""
+
+    try:
+        data = json.loads(content.translate(_STRIP_CONTROL))
+    except json.JSONDecodeError:
+        return []
+    return data if isinstance(data, list) else []
+
+
 def _as_dict(data: Any) -> dict[str, Any]:
     """Return the decoded JSON if it is an object, else empty."""
 
