@@ -66,6 +66,11 @@ class ARService(FromStrMixin, StrEnum):
     LOGGER_STOP = "stop_logger"  # syslogd
     REBOOT = "reboot"
 
+    # AI board
+    AI_BOARD_FIRMWARE_UPGRADE = "start_webs_ai_upgrade"
+    AI_BOARD_REBOOT = "start_ai_reboot"
+    AI_BOARD_REQUEST = "start_ai_request"  # takes the request as an argument
+
     # AiMesh
     CFGSYNC_START = "start_cfgsync"  # config sync
     STA_BINDING_UPDATE = "update_sta_binding"

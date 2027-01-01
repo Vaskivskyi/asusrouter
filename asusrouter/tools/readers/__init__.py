@@ -16,6 +16,7 @@ from asusrouter.tools.readers.raw import (
     is_redirect_page,
     is_true_in_dict,
     read_json_content,
+    read_json_list,
 )
 from asusrouter.tools.readers.table import read_table
 
@@ -27,6 +28,7 @@ __all__ = [
     "read_js_section",
     "read_js_variables",
     "read_json_content",
+    "read_json_list",
     "read_netdev",
     "read_table",
     "split_fields",

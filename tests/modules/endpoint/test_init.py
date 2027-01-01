@@ -22,11 +22,14 @@ from asusrouter.tools.converters.raw import raw_to_str
 from asusrouter.tools.readers import (
     read_js_variables,
     read_json_content,
+    read_json_list,
     read_netdev,
 )
 from asusrouter.tools.security import ARSecurityLevel
 
 GET_ENDPOINTS = (
+    AREndpoint.FETCH_AI_BOARD_APPS,
+    AREndpoint.FETCH_AI_BOARD_ASSISTANT,
     AREndpoint.FETCH_DIAGNOSTICS_DATA,
     AREndpoint.FETCH_NETWORK,
     AREndpoint.FETCH_PORT_STATUS,
@@ -96,6 +99,7 @@ def test_get_endpoint_meta_login_sensitive() -> None:
 
 _SENSITIVE = (
     AREndpoint.CHPASS,
+    AREndpoint.FETCH_AI_BOARD_ASSISTANT,
     AREndpoint.LOGIN,
     AREndpoint.START_APPLY,
     AREndpoint.WRITE_SPEEDTEST_HISTORY,
@@ -171,6 +175,7 @@ def test_get_endpoint_raw_payload_default() -> None:
 
 
 _CUSTOM_READERS = {
+    AREndpoint.FETCH_AI_BOARD_APPS: read_json_list,
     AREndpoint.FETCH_FIRMWARE_UPDATE: read_js_variables,
     AREndpoint.FETCH_ONBOARDING: read_js_variables,
     AREndpoint.FETCH_SYSINFO: read_js_variables,

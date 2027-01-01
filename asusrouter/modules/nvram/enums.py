@@ -49,9 +49,28 @@ class ARNvramType(ARDataType):
     # Categories go in alphabetical order, same for items in categories
 
     # AI Board
+    AI_APP_STATUS = "ai_app_prog_status"
+    AI_BOARD_FIRMWARE = "ai_sys_fw_version"
+    AI_BOARD_FIRMWARE_AVAILABLE = "webs_state_ai_info"
+    AI_BOARD_FIRMWARE_BUILD = "ai_buildno"
+    AI_BOARD_FIRMWARE_FLAG = "webs_state_ai_flag"
+    AI_BOARD_FIRMWARE_HASH = "ai_sys_fw_commit_hash"
+    AI_BOARD_FIRMWARE_NUMBER = "ai_sys_fw_commit_number"
+    AI_BOARD_HARDWARE = "ai_sys_hw_version"
+    AI_BOARD_IP = "ai_sys_ip_address"
+    AI_BOARD_MAC = "ai_sys_mac_address"
+    AI_BOARD_MEMORY_FREE = "ai_sys_free_memory_kb"
+    AI_BOARD_MEMORY_TOTAL = "ai_sys_total_memory_kb"
+    AI_BOARD_SDK_HASH = "ai_sys_sdk_commit_hash"
+    AI_BOARD_SDK_NUMBER = "ai_sys_sdk_commit_number"
+    AI_BOARD_STATUS = "ai_sys_status"
+    AI_ERROR_CODE = "ai_prog_error_code"
     AI_FW_PATH = "ai_fw_path"
+    AI_PROGRESS = "ai_prog_current_percent"
     AI_RESCUE_TIME = "ai_rescue_ts"
     AI_STATUS = "ai_prog_status"
+    AI_STEP = "ai_prog_current_step"
+    AI_STEPS = "ai_prog_total_steps"
 
     # CSI
     CSI_ENABLE = "csi_enable"
