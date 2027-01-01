@@ -18,9 +18,11 @@ from asusrouter.modules.clients import (
     translate_state,
 )
 from asusrouter.modules.common.parental_control import ARParentalControlType
+from asusrouter.modules.device.identity import ARDeviceIdentity
 from asusrouter.modules.endpoint import AREndpoint
 from asusrouter.modules.endpoint.hooks import ARHook
 from asusrouter.modules.source import ARDataSource
+from asusrouter.modules.support.flag import ARSupportType
 from asusrouter.tools.identifiers import MacAddress
 from tests.helpers import make_identity
 
@@ -56,13 +58,34 @@ class TestSource:
 class TestFetchState:
     """Tests for fetch_state."""
 
-    async def test_fetches_hooks_and_rules(self) -> None:
-        """The two hooks and the rule lists come in one request."""
+    @pytest.mark.parametrize(
+        ("identity", "radio"),
+        [
+            pytest.param(None, True, id="no_identity"),
+            pytest.param(make_identity(), True, id="unknown"),
+            pytest.param(
+                make_identity(support={ARSupportType.AIMESH: True}),
+                True,
+                id="aimesh",
+            ),
+            pytest.param(
+                make_identity(support={ARSupportType.AIMESH: False}),
+                False,
+                id="no_aimesh",
+            ),
+        ],
+    )
+    async def test_fetches_hooks_and_rules(
+        self, identity: ARDeviceIdentity | None, radio: bool
+    ) -> None:
+        """One request for all, the radio list only with AiMesh."""
 
         raw = {"get_clientlist": {}}
         callback = AsyncMock(return_value=raw)
 
-        result = await fetch_state(callback, ARClientsSource())
+        result = await fetch_state(
+            callback, ARClientsSource(), identity=identity
+        )
 
         assert result is raw
         assert callback.await_args is not None
@@ -71,6 +94,7 @@ class TestFetchState:
         assert kwargs["request"] == (
             "hook=get_clientlist();get_clientlist_from_json_database();"
             "nvram_get(MULTIFILTER_MAC);nvram_get(MULTIFILTER_ENABLE)"
+            + (";get_allclientlist()" if radio else "")
         )
 
 
@@ -277,6 +301,170 @@ class TestTranslateState:
         result = translate_state({**_RAW, **rules}, previous=previous)
 
         assert result[MacAddress(_C2)].parental_control is expected
+
+
+class TestOfflineSince:
+    """Tests for the start of the offline state."""
+
+    def _read(self, online: bool, previous: Any) -> dict[MacAddress, ARClient]:
+        """Translate one read of a wired client."""
+
+        raw = {ARHook.CLIENTLIST: {_C1: {"isOnline": online, "isWL": "0"}}}
+        return translate_state(raw, previous=previous)
+
+    def test_set_once_and_cleared(self) -> None:
+        """The first offline read sets it, later ones keep it."""
+
+        mac = MacAddress(_C1)
+        online = self._read(True, None)
+        left = self._read(False, online)
+        later = self._read(False, left)
+        back = self._read(True, later)
+
+        assert online[mac].offline_since is None
+        assert left[mac].offline_since is not None
+        assert later[mac].offline_since == left[mac].offline_since
+        assert back[mac].offline_since is None
+
+    def test_unknown_on_first_read(self) -> None:
+        """A client that was never seen online has no start."""
+
+        first = self._read(False, None)
+
+        assert first[MacAddress(_C1)].offline_since is None
+        assert self._read(False, first)[MacAddress(_C1)].offline_since is None
+
+    def test_vanished_client(self) -> None:
+        """A client missing in the reply is offline from then on."""
+
+        previous = self._read(True, None)
+        result = translate_state({ARHook.CLIENTLIST: {}}, previous=previous)
+
+        assert result[MacAddress(_C1)].offline_since is not None
+
+
+class TestStaleClient:
+    """Tests for clients the firmware marks online after they left."""
+
+    def _return(
+        self,
+        radio: Any,
+        *,
+        minutes: float | None = 2,
+        live: dict[str, Any] | None = None,
+        database: dict[str, Any] | None = None,
+    ) -> ARClient:
+        """Read a client as online some minutes after it left."""
+
+        mac = MacAddress(_C1)
+        since = (
+            None
+            if minutes is None
+            else datetime.now(UTC) - timedelta(minutes=minutes)
+        )
+        raw = {
+            ARHook.CLIENTLIST: {
+                _C1: {"isOnline": "1", "isWL": "2", **(live or {})}
+            },
+            ARHook.CLIENTLIST_DATABASE: {_C1: database or {}},
+            ARHook.ALLCLIENTLIST: radio,
+        }
+        client = translate_state(
+            raw, previous={mac: ARClient(mac=mac, offline_since=since)}
+        )[mac]
+        assert client.online is (client.connection is not None)
+        assert client.offline_since == (None if client.online else since)
+        return client
+
+    def test_not_on_a_radio_stays_offline(self) -> None:
+        """A client no radio lists did not come back."""
+
+        assert self._return({_ROUTER: {"5G": {_C2: {}}}}).online is False
+
+    @pytest.mark.parametrize("radio", ["2G", "5G", "5G_1", "6G_1"])
+    def test_on_a_radio_is_back(self, radio: str) -> None:
+        """A client on any radio of any node is back at once."""
+
+        listed = {_ROUTER: {"2G": {_C2: {}}}, _C3: {radio: {_C1: {}}}}
+
+        assert self._return(listed).online is True
+
+    def test_wired_list_is_no_radio(self) -> None:
+        """The wired clients of a node do not count."""
+
+        listed = {_ROUTER: {"2G": {_C2: {}}, "wired_mac": {_C1: {}}}}
+
+        assert self._return(listed).online is False
+
+    @pytest.mark.parametrize(
+        ("live", "database"),
+        [
+            ({"mlo_links": {"5G1": {"mac": _C3}}}, {}),
+            ({}, {"mlo": "0", "mlo_5G_mac": _C3}),
+        ],
+        ids=["live", "database"],
+    )
+    def test_mlo_link_on_a_radio_is_back(
+        self, live: dict[str, Any], database: dict[str, Any]
+    ) -> None:
+        """An MLO client is listed with the MACs of its links."""
+
+        listed = {_ROUTER: {"5G_1": {_C3: {}}}}
+
+        assert (
+            self._return(listed, live=live, database=database).online is True
+        )
+
+    @pytest.mark.parametrize(
+        "radio",
+        [
+            None,
+            "broken",
+            {},
+            {_ROUTER: "broken"},
+            {_ROUTER: {"5G": "broken"}},
+            {_ROUTER: {"5G": {}}},
+            {_ROUTER: {"5G": {"broken": {}}}},
+        ],
+    )
+    def test_no_radio_data_changes_nothing(self, radio: Any) -> None:
+        """Without a usable radio list the online flag decides."""
+
+        assert self._return(radio).online is True
+
+    @pytest.mark.parametrize(
+        ("minutes", "online"), [(5.9, False), (6.1, True), (None, True)]
+    )
+    def test_only_shortly_after_leaving(
+        self, minutes: float | None, online: bool
+    ) -> None:
+        """A later return counts at once."""
+
+        listed = {_ROUTER: {"5G": {_C2: {}}}}
+
+        assert self._return(listed, minutes=minutes).online is online
+
+    def test_wired_client_is_back(self) -> None:
+        """A wired client is on no radio."""
+
+        listed = {_ROUTER: {"5G": {_C2: {}}}}
+
+        assert self._return(listed, live={"isWL": "0"}).online is True
+
+    def test_online_client_is_never_marked_offline(self) -> None:
+        """A client missing in the radio list stays online."""
+
+        mac = MacAddress(_C1)
+        raw = {
+            ARHook.CLIENTLIST: {_C1: {"isOnline": "1", "isWL": "2"}},
+            ARHook.ALLCLIENTLIST: {_ROUTER: {"5G": {_C2: {}}}},
+        }
+
+        result = translate_state(
+            raw, previous={mac: ARClient(mac=mac, online=True)}
+        )
+
+        assert result[mac].online is True
 
 
 def test_registers_callable(monkeypatch: pytest.MonkeyPatch) -> None:
