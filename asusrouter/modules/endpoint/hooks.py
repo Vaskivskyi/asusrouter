@@ -17,6 +17,7 @@ class ARHook(FromStrMixin, StrEnum):
     UNKNOWN = UNKNOWN_MEMBER_STR
 
     # Clients
+    ALLCLIENTLIST = "get_allclientlist"
     CFG_CLIENTLIST = "get_cfg_clientlist"
     CLIENTLIST = "get_clientlist"
     CLIENTLIST_DATABASE = "get_clientlist_from_json_database"

@@ -54,6 +54,8 @@ class ARClient:
 
     mac: MacAddress
     online: bool = False
+    # When it was first seen offline after being online, None when not seen
+    offline_since: datetime | None = None
     # False when only kept from an earlier read
     reported: bool = True
     name: str | None = None

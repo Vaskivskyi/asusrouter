@@ -462,6 +462,36 @@ def _excluded(
     return excluded
 
 
+def radio_macs(raw: Any) -> set[MacAddress]:
+    """Collect the MACs the radios of the router and its nodes list."""
+
+    nodes = raw.get(ARHook.ALLCLIENTLIST) if isinstance(raw, dict) else None
+    if not isinstance(nodes, dict):
+        return set()
+    return {
+        mac
+        for node in nodes.values()
+        if isinstance(node, dict)
+        for radio, listed in node.items()
+        if _BAND_TAG_RE.match(radio.partition("_")[0])
+        and isinstance(listed, dict)
+        for mac_raw in listed
+        if (mac := MacAddress.from_value_safe(mac_raw)) is not None
+    }
+
+
+def link_macs(raw: dict[str, Any], mac: MacAddress) -> set[MacAddress]:
+    """Get the MACs a client uses on the radios, its own and of MLO links."""
+
+    live = _entries(raw, ARHook.CLIENTLIST).get(mac, {})
+    db = _entries(raw, ARHook.CLIENTLIST_DATABASE).get(mac, {})
+    links = _mlo_db_links(db)
+    mlo_links = live.get(_KEY_MLO_LINKS)
+    if isinstance(mlo_links, dict):
+        links += _mlo_live_links(mlo_links)
+    return {mac, *(link.mac for link in links if link.mac is not None)}
+
+
 def rule_types(raw: Any) -> dict[MacAddress, ARParentalControlType]:
     """Map each parental control rule's MAC to its rule type."""
 
