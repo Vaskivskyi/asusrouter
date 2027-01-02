@@ -57,6 +57,7 @@ class AREndpoint(FromStrMixin, StrEnum):
 
     # Write endpoints
     CHPASS = "chpass.cgi"
+    CLIENT_REMOVE = "deleteOfflineClient.cgi"
     DDNS_CLEAN = "clean_ddns.cgi"
     DDNS_UNREGISTER = "unreg_ASUSDDNS.cgi"
     PUSH_DATA = "applyapp.cgi"
@@ -108,6 +109,7 @@ _RAW_POST_SENSITIVE_META = AREndpointMeta(
 
 _ENDPOINT_META: dict[AREndpoint, AREndpointMeta] = {
     AREndpoint.CHPASS: _RAW_POST_SENSITIVE_META,
+    AREndpoint.CLIENT_REMOVE: _RAW_POST_SENSITIVE_META,
     AREndpoint.DDNS_CLEAN: _GET_META,
     AREndpoint.DDNS_UNREGISTER: _GET_META,
     AREndpoint.FETCH_AI_BOARD_APPS: _GET_META,
