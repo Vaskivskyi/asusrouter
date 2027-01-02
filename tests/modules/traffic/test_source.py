@@ -103,6 +103,42 @@ class TestGetState:
         types = {type(s) for s in requested}
         assert types == {ARTrafficAiMeshSource, ARTrafficInterfaceSource}
 
+    async def test_reconnected_port(self) -> None:
+        """After a port reconnected, interface wins over AiMesh speeds."""
+
+        callback, _ = _callback(
+            aimesh={
+                T.WIRED: {
+                    M.PHY_RX_SPEED: 1.0,
+                    M.RX_SPEED: 4000.0,
+                    M.RX_SPEED_AVG: 400.0,
+                },
+            },
+            interface={
+                T.WIRED: {M.RX: 10, M.RX_SPEED: 2.0, M.RX_SPEED_AVG: None},
+            },
+        )
+
+        result = await fetch_state(
+            AsyncMock(),
+            ARTrafficSource(link=T.WIRED),
+            identity=make_identity(mac=_ROUTER),
+            fetch_data_callback=callback,
+        )
+
+        assert result == {
+            T.WIRED: {
+                M.PHY_RX_SPEED: 1.0,
+                M.PHY_UPLOAD_SPEED: 1.0,
+                M.RX: 10,
+                M.RX_SPEED: 2.0,
+                M.RX_SPEED_AVG: None,
+                M.UPLOAD: 10,
+                M.UPLOAD_SPEED: 2.0,
+                M.UPLOAD_SPEED_AVG: None,
+            }
+        }
+
     async def test_self_by_mac(self) -> None:
         """A target equal to the router MAC is treated as self."""
 

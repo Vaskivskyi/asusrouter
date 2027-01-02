@@ -93,6 +93,36 @@ class TestNeedsLinks:
         assert not total.needs_links({"WIRED": {"rx": 102}})
 
 
+class TestReturned:
+    """Tests for ARTrafficWiredTotal.returned."""
+
+    @pytest.mark.parametrize("links", [None, {"L1": True}])
+    def test_only_when_bytes_return(
+        self, links: dict[str, bool] | None
+    ) -> None:
+        """Set by the sample with the returned bytes only."""
+
+        total = ARTrafficWiredTotal()
+        _update(total, {"rx": 100}, 10)
+        assert not total.returned
+        _update(total, {"rx": 40}, 11, {"L1": False})
+        assert not total.returned
+        _update(total, {"rx": 101}, 12, links)
+        assert total.returned
+        _update(total, {"rx": 102}, 13, links)
+        assert not total.returned
+
+    def test_restart(self) -> None:
+        """A router restart returns nothing."""
+
+        total = ARTrafficWiredTotal()
+        _update(total, {"rx": 100}, 10)
+        _update(total, {"rx": 40}, 11)
+        _update(total, {"rx": 1}, 1)
+
+        assert not total.returned
+
+
 class TestUpdateLinks:
     """Tests for ARTrafficWiredTotal.update with the port links."""
 

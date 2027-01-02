@@ -64,6 +64,10 @@ _LACP_PARTS = ("LACP1", "LACP2")
 # the name goes this long without a repeat, then it counts as single
 _REPEAT_GRACE = timedelta(minutes=5)
 
+# The firmware counts the bytes of a reconnected port as new traffic. Its
+# wired speed is wrong for a minute, the average for up to 10 minutes
+_WIRED_RETURN_GRACE = timedelta(minutes=11)
+
 # WAN unit behind each WAN name; a new protocol ends the repeat at once
 _WAN_UNITS: dict[str, int] = {"INTERNET": 0, "INTERNET1": 1}
 _WAN_PROTOCOLS = {
@@ -79,6 +83,7 @@ class _FetchKey(Enum):
     DELTA_TIME = "delta_time"
     NOW = "now"
     PREV = "prev"
+    WIRED_RETURNED = "wired_returned"
 
 
 _Counters = dict[str, dict[str, int]]
@@ -93,6 +98,7 @@ _SPEEDS: dict[str, ARMetricType] = {
     "rx": ARMetricType.RX_SPEED,
     "tx": ARMetricType.TX_SPEED,
 }
+_AVERAGES = (ARMetricType.RX_SPEED_AVG, ARMetricType.TX_SPEED_AVG)
 
 INTERFACE_METRICS: frozenset[ARMetricType] = frozenset(
     {*_COUNTERS.values(), *_SPEEDS.values()}
@@ -119,6 +125,8 @@ class ARTrafficInterfaceSource(ARTrafficSource):
         self._repeated: dict[str, datetime] = {}
         # WAN name -> its last known protocol
         self._protocols: dict[str, ARConnectionMethod] = {}
+        # When a reconnected port last brought its bytes back
+        self._wired_returned: datetime | None = None
 
     @property
     def wired_total(self) -> ARTrafficWiredTotal:
@@ -166,6 +174,16 @@ class ARTrafficInterfaceSource(ARTrafficSource):
         prev, prev_ts = self._prev, self._prev_ts
         self._prev, self._prev_ts = counters, timestamp
         return prev, prev_ts
+
+    def wired_returned(self, timestamp: datetime) -> bool:
+        """Check if a port brought its bytes back a short time ago."""
+
+        if self.wired_total.returned:
+            self._wired_returned = timestamp
+        return (
+            self._wired_returned is not None
+            and timestamp - self._wired_returned < _WIRED_RETURN_GRACE
+        )
 
 
 async def _fetch(
@@ -254,6 +272,7 @@ async def fetch_state(
         _FetchKey.NOW: now,
         _FetchKey.PREV: prev,
         _FetchKey.DELTA_TIME: delta_time,
+        _FetchKey.WIRED_RETURNED: source.wired_returned(now_ts),
     }
 
 
@@ -345,6 +364,10 @@ def translate_state(
             continue
         prev_iface = prev.get(iface) if prev else None
         result[link] = _metrics(counters, prev_iface, delta_time)
+
+    # No average of its own, None marks the firmware one as wrong
+    if data.get(_FetchKey.WIRED_RETURNED) and ARTrafficType.WIRED in result:
+        result[ARTrafficType.WIRED] |= dict.fromkeys(_AVERAGES)
 
     # Cumulative LACP from its physical members
     lacp_now = _sum_counters(now, _LACP_PARTS)
