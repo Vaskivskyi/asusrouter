@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from asusrouter.modules.clients.action import ARClientsRescanAction, run_action
+from asusrouter.modules.clients.action import (
+    ARClientRemoveAction,
+    ARClientsRescanAction,
+    run_action,
+    run_remove_action,
+)
 from asusrouter.modules.clients.count import (
     ARClientsCountSource,
     ARClientsCountSourceUniversal,
@@ -39,6 +44,7 @@ __all__ = [
     "ARClientLink",
     "ARClientLinkRate",
     "ARClientPort",
+    "ARClientRemoveAction",
     "ARClientsCount",
     "ARClientsCountSource",
     "ARClientsCountSourceUniversal",
@@ -52,6 +58,7 @@ __all__ = [
     "fetch_state",
     "read_link_rate",
     "run_action",
+    "run_remove_action",
     "summarize_client_group",
     "summarize_clients",
     "translate_state",

@@ -79,6 +79,8 @@ class ARServiceError(FromStrMixin, StrEnum):
 
     UNKNOWN = UNKNOWN_MEMBER_STR
 
+    # The client is connected to the network
+    CLIENT_ONLINE = "client_online"
     # The radio carries the connection of an AiMesh node
     RADIO_IN_USE = "radio_in_use"
 

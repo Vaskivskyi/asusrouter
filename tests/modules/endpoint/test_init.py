@@ -99,6 +99,7 @@ def test_get_endpoint_meta_login_sensitive() -> None:
 
 _SENSITIVE = (
     AREndpoint.CHPASS,
+    AREndpoint.CLIENT_REMOVE,
     AREndpoint.FETCH_AI_BOARD_ASSISTANT,
     AREndpoint.LOGIN,
     AREndpoint.START_APPLY,
@@ -157,6 +158,7 @@ def test_get_endpoint_payload_sensitivity_others(
     "endpoint",
     [
         AREndpoint.CHPASS,
+        AREndpoint.CLIENT_REMOVE,
         AREndpoint.RUN_SPEEDTEST,
         AREndpoint.SET_SPEEDTEST_START_TIME,
         AREndpoint.START_APPLY,
