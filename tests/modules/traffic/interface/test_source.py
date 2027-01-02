@@ -31,6 +31,7 @@ from asusrouter.modules.traffic.interface import (
 )
 from asusrouter.modules.traffic.interface.source import (
     _REPEAT_GRACE,
+    _WIRED_RETURN_GRACE,
     _FetchKey,
 )
 from asusrouter.modules.wifi import ARWiFiBand
@@ -120,6 +121,26 @@ class TestWiredTotal:
             "last": self._AFTER,
             "lost": [{"counter": {"rx": 20, "tx": 20}, "ports": []}],
         }
+
+
+class TestWiredReturned:
+    """Tests for ARTrafficInterfaceSource.wired_returned."""
+
+    def test_grace(self) -> None:
+        """True from the return of the bytes until the grace ends."""
+
+        source = ARTrafficInterfaceSource()
+        source.wired_total.update({"WIRED": _PORT, "BRIDGE": _PPP})
+        source.wired_total.update({"WIRED": _PPP, "BRIDGE": _PORT})
+        assert not source.wired_returned(_T0)
+
+        source.wired_total.update({"WIRED": _PORT, "BRIDGE": _PORT})
+        assert source.wired_returned(_T0)
+
+        source.wired_total.update({"WIRED": _PORT, "BRIDGE": _PORT})
+        end = _T0 + _WIRED_RETURN_GRACE
+        assert source.wired_returned(end - timedelta(seconds=1))
+        assert not source.wired_returned(end)
 
 
 class TestPick:
@@ -381,6 +402,24 @@ class TestGetState:
 
         assert result[_FetchKey.NOW] == {"WIRED": _PORT, "BRIDGE": _PORT}
 
+    async def test_reconnected_port(self) -> None:
+        """The sample with the returned bytes is marked."""
+
+        source = ARTrafficInterfaceSource()
+        callback = AsyncMock(
+            side_effect=[
+                {"WIRED": [wired], "BRIDGE": [{"rx": bridge}]}
+                for bridge, wired in enumerate((_PORT, _PPP, _PORT), 1)
+            ]
+        )
+
+        result = [
+            (await fetch_state(callback, source))[_FetchKey.WIRED_RETURNED]
+            for _ in range(3)
+        ]
+
+        assert result == [False, False, True]
+
     async def test_links_only_when_needed(self) -> None:
         """The ports are read while bytes of the wired total are missing."""
 
@@ -441,6 +480,25 @@ class TestTranslateState:
         assert translate_state(data, identity=None) == {
             T.WIRED: {M.RX: 100, M.TX: 200, M.RX_SPEED: 0.0, M.TX_SPEED: 0.0}
         }
+
+    @pytest.mark.parametrize("now", [{"WIRED": {"rx": 100}}, {}])
+    def test_wired_returned(self, now: dict[str, Any]) -> None:
+        """A reconnected port marks the wired average as unknown."""
+
+        data = {_FetchKey.NOW: now, _FetchKey.WIRED_RETURNED: True}
+
+        assert translate_state(data) == (
+            {
+                T.WIRED: {
+                    M.RX: 100,
+                    M.RX_SPEED: 0.0,
+                    M.RX_SPEED_AVG: None,
+                    M.TX_SPEED_AVG: None,
+                }
+            }
+            if now
+            else {}
+        )
 
     def test_full_map_with_speeds(self) -> None:
         """All interfaces map to links with counters and speeds."""

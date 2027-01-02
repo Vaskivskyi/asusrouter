@@ -219,7 +219,13 @@ async def fetch_state(
         key: dict(value) for key, value in interface.items()
     }
     for key, value in aimesh.items():
-        merged[key] = {**merged.get(key, {}), **value}
+        base = merged.get(key, {})
+        # Interface has an average only to mark the firmware speeds as wrong
+        merged[key] = (
+            {**value, **base}
+            if ARMetricType.RX_SPEED_AVG in base
+            else {**base, **value}
+        )
     # Directions only after the merge, so they follow the winning source
     wireless_backhaul = is_wireless_backhaul(
         target or (identity.mac if identity is not None else None), identity

@@ -55,6 +55,7 @@ class ARTrafficWiredTotal:
         # Last raw sample of every interface
         self._last: _Counters = {}
         self._lost: list[_Lost] = []
+        self._returned = False
 
     def __deepcopy__(self, memo: dict[int, Any]) -> Self:
         """Stay shared, so the owner can save what the source updates."""
@@ -91,6 +92,12 @@ class ARTrafficWiredTotal:
             ],
         }
 
+    @property
+    def returned(self) -> bool:
+        """Whether the last sample brought lost bytes back."""
+
+        return self._returned
+
     def needs_links(self, counters: _Counters) -> bool:
         """Check if the port links are needed to read the raw sample."""
 
@@ -104,6 +111,7 @@ class ARTrafficWiredTotal:
     ) -> _Counters:
         """Take a raw sample and return it with the lost bytes added."""
 
+        self._returned = False
         wired = counters.get(_WIRED)
         if wired is None:
             return counters
@@ -162,6 +170,7 @@ class ARTrafficWiredTotal:
                     kind: min(value, max(change.get(kind, 0), 0))
                     for kind, value in lost.counter.items()
                 }
+                self._returned |= any(back.values())
                 lost.counter = {
                     kind: value - back[kind]
                     for kind, value in lost.counter.items()
@@ -190,6 +199,7 @@ class ARTrafficWiredTotal:
                 for kind, value in lost.counter.items()
             ):
                 self._lost.remove(lost)
+                self._returned = True
                 change = {
                     kind: value - lost.counter.get(kind, 0)
                     for kind, value in change.items()
